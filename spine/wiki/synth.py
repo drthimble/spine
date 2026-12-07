@@ -52,6 +52,24 @@ _SURROGATE = re.compile(r"[\ud800-\udfff]")
 # Thalamus reads a line of 300 characters or more as no heading; one line of front matter or a
 # heading stays well below that.
 MAX_LINE = 200
+# The prompt asks for a description of MAX_LINE characters; a model cannot count them, so one
+# that is somewhat longer is valid (Thalamus shortens it in its list by itself).
+MAX_DESCRIPTION = 400
+# The lists that get entries with every chat, and how many each may hold. Without a limit the
+# model copies a long list and appends, and the page outgrows `max_output_tokens`: the answer
+# is the whole page. The page prompt names the same numbers and asks the model to merge the
+# oldest entries; where it does not, validate_page_content merges them itself (_within).
+MAX_ENTRIES = {"decisions": 30, "rejected": 20, "history": 20}
+# How long a text of an entry that Spine merged may get (see _within).
+MERGED_CHARS = 400
+# How long a text of an entry that Spine merged may get (see _within).
+MERGED_CHARS = 400
+# What the model is told to do about a list over its limit (the repair round carries it).
+_MERGE = {"decisions": "merge the oldest decisions into one entry per period with all their "
+                       "sources",
+          "rejected": "merge the options rejected longest ago into one entry per period with "
+                      "all their sources",
+          "history": "merge the oldest entries into one line per period with all their sources"}
 
 # A source's author in the user message when it has none.
 _NO_AUTHOR = "unknown"
@@ -123,9 +141,9 @@ def validate_page_content(data: object, allowed: Collection[str],
     (`state[2].sources`), on the first problem:
     - a missing key, a value of the wrong type;
     - `title`, `description` or a section heading that is empty, not one line, has a control
-      character or is longer than MAX_LINE characters; an entry's text that is not one line or
-      has a control character; `overview` or a section text with a control character other than
-      line end and tab;
+      character or is longer than MAX_LINE characters (`description`: MAX_DESCRIPTION); an
+      entry's text that is not one line or has a control character; `overview` or a section
+      text with a control character other than line end and tab;
     - a line of `overview`, a section text or an entry that starts like a heading (`## `, any
       blank after the `#`s), or a code block left open;
     - a link or image in any text whose target is not `http://`, `https://` or `mailto:`
@@ -139,12 +157,16 @@ def validate_page_content(data: object, allowed: Collection[str],
     - a section heading used twice or taken by the template, compared as pagefile reads it back
       (blanks made one, a closing run of `#` dropped) and ignoring case.
     So valid content always renders into a page that pagefile.validate_page accepts. `data` is
-    not changed."""
+    not changed.
+    `decisions`, `rejected` or `history` with more entries than MAX_ENTRIES are put right
+    instead of refused, since the model cannot be brought to merge reliably: their oldest
+    entries are merged into one (_within)."""
     if not isinstance(data, dict):
         raise PageResultError("page: not a JSON object")
     check = _Check(frozenset(allowed))
     title = check.line(_get(data, "title", "title"), "title")
-    description = check.line(_get(data, "description", "description"), "description")
+    description = check.line(_get(data, "description", "description"), "description",
+                             MAX_DESCRIPTION)
     overview = check.prose(_get(data, "overview", "overview"), "overview")
     entries = {key: _list(_get(data, key, key), key) for key in _ENTRIES}
 
@@ -174,12 +196,15 @@ def validate_page_content(data: object, allowed: Collection[str],
                            check.sources(e["sources"], f"{at}.sources"))
                      for at, e in read(key))
 
-    decisions = dated("decisions")
+    decisions = _within(dated("decisions"), MAX_ENTRIES["decisions"], _merged_dated,
+                        age=lambda entry: entry.date)
     rejected = tuple(Rejection(check.item(e["option"], f"{at}.option"),
                                check.item(e["reason"], f"{at}.reason"),
                                check.sources(e["sources"], f"{at}.sources"))
                      for at, e in read("rejected"))
-    history = dated("history")
+    rejected = _within(rejected, MAX_ENTRIES["rejected"], _merged_rejected)
+    history = _within(dated("history"), MAX_ENTRIES["history"], _merged_dated,
+                      age=lambda entry: entry.date)
     conflicts = []
     for at, e in read("conflicts"):
         subject = check.line(e["subject"], f"{at}.subject")
@@ -423,21 +448,68 @@ def _chat_block(chat: SourceChat) -> str:
             f"Labels for this topic: {labels}\n{body}")
 
 
+def _within[T](entries: tuple[T, ...], limit: int, merged: Callable[[list[T]], T], *,
+               age: Callable[[T], str] | None = None) -> tuple[T, ...]:
+    """`entries` in at most `limit` of them: the oldest ones, as many as needed, become one
+    entry, `merged(them)` (oldest first), where the first of them stood. The oldest are those
+    with the smallest `age`, of two of an age the earlier one; without `age` the first ones (the
+    model appends, so they are the oldest). Nothing leaves the page without a trace that way: the
+    merged entry says in short what its entries said and keeps their sources, each a link to the
+    chat that says it in full; and no page fails because the model did not merge."""
+    surplus = len(entries) - limit
+    if surplus <= 0:
+        return entries
+    places = range(len(entries))
+    oldest = sorted(places, key=lambda at: age(entries[at])) if age else list(places)
+    oldest = oldest[:surplus + 1]
+    one, first = merged([entries[at] for at in oldest]), min(oldest)
+    return tuple(one if at == first else entries[at] for at in places
+                 if at == first or at not in oldest)
+
+
+def _merged_dated(entries: list[Dated]) -> Dated:
+    """One entry for `entries` (see _within): dated by the newest of them."""
+    return Dated(max(entry.date for entry in entries), _joined(entry.text for entry in entries),
+                 _sources(entries))
+
+
+def _merged_rejected(entries: list[Rejection]) -> Rejection:
+    return Rejection(_joined(entry.option for entry in entries),
+                     _joined(entry.reason for entry in entries), _sources(entries))
+
+
+def _sources(entries) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(ref for entry in entries for ref in entry.sources))
+
+
+def _joined(texts) -> str:
+    """`texts` as one line, "a; b; c": the first one, then whole texts while the line stays
+    within MERGED_CHARS, then "…" for the rest."""
+    first, *more = texts
+    line = first
+    for at, text in enumerate(more):
+        rest = len("; …") if at + 1 < len(more) else 0
+        if len(line) + len("; ") + len(text) + rest > MERGED_CHARS:
+            return f"{line}; …"
+        line = f"{line}; {text}"
+    return line
+
+
 class _Check:
     """The checks of the texts of one answer; `allowed` are the refs it may cite."""
 
     def __init__(self, allowed: frozenset[str]):
         self._allowed = allowed
 
-    def line(self, value, where: str) -> str:
-        """A title, description or heading: one line, not empty, at most MAX_LINE characters,
+    def line(self, value, where: str, limit: int = MAX_LINE) -> str:
+        """A title, description or heading: one line, not empty, at most `limit` characters,
         no source marker (render_page links none there)."""
         text = self._text(value, where, cite=False)
         if not text.strip():
             raise PageResultError(f"{where}: must not be empty")
         self._single_line(text, where)
-        if len(text) > MAX_LINE:
-            raise PageResultError(f"{where}: too long (at most {MAX_LINE} characters)")
+        if len(text) > limit:
+            raise PageResultError(f"{where}: too long (at most {limit} characters)")
         return text
 
     def item(self, value, where: str) -> str:

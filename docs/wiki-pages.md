@@ -152,6 +152,28 @@ on, the run ends with rc 2, and the next run tries it again. Before it is writte
 checked (its front matter, one H1, every heading of the template once, every link inside the
 repo leads to a file or a heading); a page that fails the check fails the same way.
 
+**The lists do not grow forever.** A page holds at most 30 decisions, 20 rejected options and
+20 lines of history. The prompt tells the model to merge when there are more: the oldest
+entries of each list into one entry per period (a month, a quarter, a year), with the sources
+of all of them. Where a list of its answer still has more, Spine merges the oldest entries
+itself, as many as needed, into one entry where the first of them stood: their texts in a row
+("a; b; c", whole texts while they fit into 400 characters, then "…"), dated by the newest of
+them, with the sources of all of them. The oldest are those with the earliest date; rejected
+options have no date, so there it is the first ones (the model appends). So no page fails over
+a list, and nothing leaves a page without a trace: the merged entry names what its entries
+were about, and each of its sources is a link to the chat file that says it in full (its own
+decisions, state changes and rejected options). The numbers are fixed.
+
+Without the limits the model copies a long list and appends, and since every answer is the
+whole page, a page with many chats would outgrow `[enrich] max_output_tokens` and never be
+written. The limits hold a page small while it grows; they do not shrink one that is too large
+already: there the answer is cut off before Spine can merge anything. Such a page (its fold
+fails with `output cut off at max_output_tokens`, and its lists in `_meta/pages/<topic>.json`
+are far over the limits) is rebuilt once with `spine wiki regen <topic>`.
+
+The prompt asks for a `description` of at most 200 characters; one of up to 400 is valid, since
+a model cannot count characters (Thalamus shortens a long one in its list by itself).
+
 A topic that is no longer promoted (its chats moved elsewhere) loses its page and its JSON on the
 next run (`pages_deleted`).
 

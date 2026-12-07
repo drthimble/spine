@@ -61,9 +61,19 @@ Rules:
   The page has its own parts for the current state, subtopics, decisions, rejected options,
   history, conflicts and sources; no section repeats them.
 - state: the current state, one short statement per entry.
-- decisions: only those that still hold, each with the date of the source that made it.
-- rejected: each option with the reason it was rejected.
-- history: dated, one line per change, saying what changed and what it replaced.
+- decisions: only those that still hold, each with the date of the source that made it. At most
+  30: when there are more, merge the oldest decisions into one entry per period (a month, a
+  quarter, a year), with the date of the newest of them and the sources of all of them.
+- rejected: each option with the reason it was rejected. At most 20: when there are more, merge
+  the options rejected longest ago (by the dates of their sources) into one entry per period:
+  the option names the period and the options, the reason their reasons, with the sources of
+  all of them.
+- history: dated, one line per change, saying what changed and what it replaced. At most 20:
+  when there are more, merge the oldest entries into one line per period (a month, a quarter, a
+  year), dated by the last change in it, with the sources of all of them.
+- Where one of these three lists still has more entries, its oldest entries are joined into
+  one line as they are, which reads worse than your merge. What a merged entry leaves out
+  stays in the chats.
 - The date of an entry is the date of its source: a chat's date, a page's date; for a page
   without one, the newest date among the sources.
 - Dates are YYYY-MM-DD. Titles, headings, entries, subjects and claims are one line each. No line

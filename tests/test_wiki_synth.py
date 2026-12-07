@@ -1,4 +1,5 @@
 import dataclasses
+import datetime
 import inspect
 import json
 from string import Template
@@ -13,7 +14,7 @@ from spine.wiki.pagefile import (Conflict, Dated, PageContent, PageContext, Page
                                  validate_page)
 from spine.wiki.plan import PageRules
 from spine.wiki.records import PageRecord
-from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PageError,
+from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, MAX_ENTRIES, MERGED_CHARS, PageError,
                               PageResultError, PageWriter, SourceChat, Splitter, load_wiki_prompt,
                               page_format, validate_page_content)
 from spine.wiki.topics import ChatRecord
@@ -519,7 +520,6 @@ def test_relative_links_and_anchors_in_the_text_are_invalid():
     ({"title": "Hermes\x7f"}, "title: control characters are not allowed"),
     ({"description": "Ein\x85Satz"}, "description: control characters are not allowed"),
     ({"title": "H" * 201}, "title: too long (at most 200 characters)"),
-    ({"description": "x" * 201}, "description: too long (at most 200 characters)"),
     ({"overview": "Text\x00"}, "overview: control characters are not allowed"),
     ({"overview": "Text\r\nmehr"}, "overview: control characters are not allowed"),
     ({"overview": "Text\ud83d"}, "overview: lone surrogates are not allowed"),
@@ -572,6 +572,116 @@ def test_a_marker_in_a_sources_list_counts_as_its_ref():
     for written in ("[2026/a] ", "[[2026/a]]", "[2026/a][2026/b]", "[2026/a"):
         assert _invalid(_page("2026/a", state=[_claim("x", written)]), allowed) == (
             f"state[0].sources: {written!r} is not a source of this page")
+
+
+def _dated(count: int) -> list[dict]:
+    """`count` valid dated entries, a day apart from 2026-07-01 on, each with a source of its
+    own (2026/c0, 2026/c1, ...)."""
+    first = datetime.date(2026, 7, 1)
+    return [{"date": (first + datetime.timedelta(days=n)).isoformat(), "text": f"Eintrag {n}",
+             "sources": [f"2026/c{n}"]} for n in range(count)]
+
+
+def _options(count: int) -> list[dict]:
+    return [{"option": f"Option {n}", "reason": f"Grund {n}", "sources": [f"2026/c{n}"]}
+            for n in range(count)]
+
+
+_MANY = ["2026/a", *(f"2026/c{n}" for n in range(40))]
+
+
+@pytest.mark.parametrize("key", ["decisions", "history"])
+def test_spine_merges_the_oldest_entries_of_a_dated_list_that_is_too_long(key):
+    # The model is asked to merge and often does not; a page must not fail for it, and nothing
+    # may leave the page without a trace: the merged line keeps what the entries said, in
+    # short, and every source, which is a link to the chat that says it in full.
+    limit = MAX_ENTRIES[key]
+    fits = validate_page_content(_page("2026/a", **{key: _dated(limit)}), _MANY, RESERVED)
+    assert getattr(fits, key) == tuple(
+        Dated(e["date"], e["text"], tuple(e["sources"])) for e in _dated(limit))
+    entries = getattr(validate_page_content(_page("2026/a", **{key: _dated(limit + 3)}), _MANY,
+                                            RESERVED), key)
+    assert len(entries) == limit
+    # The four oldest are one entry now, dated by the newest of them, where the first stood.
+    assert entries[0] == Dated("2026-07-04", "Eintrag 0; Eintrag 1; Eintrag 2; Eintrag 3",
+                               ("2026/c0", "2026/c1", "2026/c2", "2026/c3"))
+    assert entries[1:] == tuple(Dated(e["date"], e["text"], tuple(e["sources"]))
+                                for e in _dated(limit + 3)[4:])
+
+
+def test_the_oldest_entries_are_the_oldest_by_date_not_by_place():
+    late = {"date": "2026-06-01", "text": "Nachzügler", "sources": ["2026/a"]}
+    data = _page("2026/a", history=[*_dated(MAX_ENTRIES["history"]), late])
+    history = validate_page_content(data, _MANY, RESERVED).history
+    assert len(history) == MAX_ENTRIES["history"]
+    # 2026-06-01 and 2026-07-01 are the two oldest; the merged entry stands where the first of
+    # them stood, and an entry of a date keeps its place before a later one of that date.
+    assert history[0] == Dated("2026-07-01", "Nachzügler; Eintrag 0", ("2026/a", "2026/c0"))
+    assert history[-1].text == f"Eintrag {MAX_ENTRIES['history'] - 1}"
+
+
+def test_spine_merges_the_first_rejected_options_of_a_list_that_is_too_long():
+    # A rejected option has no date: the model appends, so the first are the oldest.
+    limit = MAX_ENTRIES["rejected"]
+    rejected = validate_page_content(_page("2026/a", rejected=_options(limit + 2)), _MANY,
+                                     RESERVED).rejected
+    assert len(rejected) == limit
+    assert rejected[0] == Rejection("Option 0; Option 1; Option 2", "Grund 0; Grund 1; Grund 2",
+                                    ("2026/c0", "2026/c1", "2026/c2"))
+    assert rejected[1] == Rejection("Option 3", "Grund 3", ("2026/c3",))
+
+
+def test_a_merged_entry_names_what_fits_and_keeps_every_source():
+    long = [{"option": f"Option {n} " + "x" * 90, "reason": "y" * 150, "sources": [f"2026/c{n}"]}
+            for n in range(MAX_ENTRIES["rejected"] + 9)]
+    first = validate_page_content(_page("2026/a", rejected=long), _MANY, RESERVED).rejected[0]
+    # Whole texts while they fit into MERGED_CHARS, then "…": a reader sees there was more.
+    assert first.option == "; ".join(e["option"] for e in long[:3]) + "; …"
+    assert first.reason == "y" * 150 + "; " + "y" * 150 + "; …"
+    assert len(first.option) <= MERGED_CHARS and len(first.reason) <= MERGED_CHARS
+    assert first.sources == tuple(f"2026/c{n}" for n in range(10))
+    # The first text stays whole, however long it is.
+    one = [{"option": "z" * 500, "reason": "kurz", "sources": ["2026/a"]}, *_options(20)]
+    whole = validate_page_content(_page("2026/a", rejected=one), _MANY, RESERVED).rejected[0]
+    assert whole.option == "z" * 500 + "; …" and whole.reason == "kurz; Grund 0"
+
+
+def test_a_merged_entry_is_merged_again_and_names_each_source_once():
+    # The next fold brings the page back with its merged entry and more entries.
+    earlier = {"date": "2026-06-30", "text": "Alt A; Alt B", "sources": ["2026/a", "2026/c0"]}
+    history = validate_page_content(
+        _page("2026/a", history=[earlier, *_dated(MAX_ENTRIES["history"])]), _MANY,
+        RESERVED).history
+    assert history[0] == Dated("2026-07-01", "Alt A; Alt B; Eintrag 0", ("2026/a", "2026/c0"))
+
+
+def test_a_description_may_be_longer_than_the_prompt_asks_for():
+    # The prompt asks for 200 characters, but a model cannot count them: on a page of 100
+    # chats the description came out a little longer, twice, and the page failed for it.
+    # Thalamus shortens a long description in its list by itself.
+    for length in (201, 230, 400):
+        text = "x" * length
+        assert validate_page_content(_page("2026/a", description=text), ["2026/a"],
+                                     RESERVED).description == text
+    assert _invalid(_page("2026/a", description="x" * 401)) == (
+        "description: too long (at most 400 characters)")
+    assert _invalid(_page("2026/a", title="H" * 201)) == "title: too long (at most 200 characters)"
+
+
+def test_only_the_lists_that_grow_per_chat_have_a_limit():
+    assert MAX_ENTRIES == {"decisions": 30, "rejected": 20, "history": 20}
+    many = [{"text": f"Stand {n}", "sources": ["2026/a"]} for n in range(60)]
+    assert len(validate_page_content(_page("2026/a", state=many), ["2026/a"], RESERVED).state) == 60
+
+
+def test_the_shipped_page_prompt_names_every_limit():
+    # The numbers stand written out in the prompt (its only placeholder is $language), so
+    # they must not drift from the check's.
+    text = " ".join(DEFAULT_PAGE_PROMPT.read_text(encoding="utf-8").split()).lower()
+    for key, limit in MAX_ENTRIES.items():
+        rule = text[text.index(f"- {key}:"):]
+        rule = rule[:rule.index(" - ", 1)]
+        assert f"at most {limit}" in rule, key
 
 
 def test_conflicts():
