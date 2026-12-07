@@ -70,6 +70,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from spine.enrich.schema import TOPIC_PATH
+from spine.enrich.tags import TAG_SLUG
 from spine.facts.edits import front_matter_length
 from spine.wiki.chatfile import (FrontMatterError, front_matter_end, front_matter_line,
                                  parse_page_front_matter)
@@ -78,7 +79,6 @@ from spine.wiki.git import WikiRepoError
 from spine.wiki.pagefile import hrefs, link_target, render_wiki_schema
 from spine.wiki.repo import LinkedFileError, check_repo, refuse_linked
 from spine.wiki.settings import SETTINGS_FILE, WikiSettings, WikiSettingsError, dump_settings
-from spine.wiki.sources import SEGMENT
 from spine.wiki.topics import normalize_label
 
 COMMIT_MESSAGE = "facts wiki: page model (author, tags, templates, old README/SCHEMA kept, _meta/wiki.toml)"
@@ -490,7 +490,7 @@ def _folder_tag(rel: str) -> tuple[str | None, str | None]:
     if len(parts) < 2:
         return None, None
     tag = normalize_label(parts[0])
-    return (tag if SEGMENT.fullmatch(tag) else None), parts[0]
+    return (tag if TAG_SLUG.fullmatch(tag) else None), parts[0]
 
 
 def _no_topic(text: str) -> str:
@@ -509,7 +509,7 @@ def _no_topic(text: str) -> str:
     if not isinstance(value, list):
         return f"no list: {value}"
     labels = [normalize_label(tag) for tag in value if isinstance(tag, str)]
-    if not any(SEGMENT.fullmatch(label) or TOPIC_PATH.fullmatch(label) for label in labels):
+    if not any(TAG_SLUG.fullmatch(label) or TOPIC_PATH.fullmatch(label) for label in labels):
         return "no valid tag"
     return ""
 
