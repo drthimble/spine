@@ -237,10 +237,10 @@ needed. **Remove** removes both, once no wiki and no bank with **with author** n
 
 **Wiki** lists the wiki sinks, the home wiki first, each with **Check**, **Create working
 copy** (while its working copy is missing; beside it the box **Build topic pages**, ticked, and
-the boxes of what the wiki accepts, **chats** ticked, which the home wiki lacks: it never builds
-pages and accepts chats), **Remove** and **Edit**. Once a wiki has its working
+the boxes of what the wiki accepts, **chat summaries** ticked, which the home wiki lacks: it never
+builds pages and accepts chats), **Remove** and **Edit**. Once a wiki has its working
 copy, its row has a second line with its settings, read from its `_meta/wiki.toml`: **Topic
-pages: yes · Maintainer: … · accepts: chats · Agents: no**, or that the file cannot be read,
+pages: yes · Maintainer: … · accepts: chat summaries · Agents: no**, or that the file cannot be read,
 and why, or that it is missing: a working copy kept from a wiki removed and added again, or from
 before the settings, has **Set up settings** (with the box, but not for the home wiki) in place
 of **Create working copy**, the same `spine wiki init`, which writes them into it. The app does
@@ -281,7 +281,8 @@ file or cannot be read. Without a language model there are no summaries and no c
    GitLab, subgroups too; no `.git`, no user or password): Spine clones it as `web_url` + `.git`
    and builds the links to the pages from it. Then a name, the branch (default `main`), the
    **Language of the wiki**, the token, **Build topic pages**, what the wiki **Accepts**
-   (**chats** ticked; a wiki for facts ticks only **facts**, so no chats are pushed into it),
+   (**chat summaries** ticked; a wiki for facts ticks only **facts**, so no chat summaries are
+   pushed into it),
    approval and tags, and save. Forge, address, branch and token go into the connection
    `[wikis.<name>]`, the rest into the sink `[sinks.<name>]`, which names the connection with
    `wiki = "<name>"`. The card's help says which token each forge needs, and what GitLab needs

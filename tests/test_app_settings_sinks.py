@@ -1734,7 +1734,7 @@ def _settings_form(card: Node, name: str) -> Node | None:
 
 def _wiki_settings(client, name: str, **sent):
     """Post the settings form of the wiki `name` as the page sends it: the maintainer AUTHOR and
-    the box "Chats" unless given; a box given as None is not sent (unticked)."""
+    the box "Chat-Zusammenfassungen" unless given; a box given as None is not sent (unticked)."""
     data = {"maintainer": AUTHOR, "accepts": ["chats"], **sent}
     data = {key: value for key, value in data.items() if value is not None}
     return client.post(f"{BASE}/settings/wiki/{name}/settings", data=data, headers=OWN)
@@ -1750,12 +1750,12 @@ def test_a_wiki_row_shows_its_settings_from_the_repository(client, complete):
     write_wiki_settings(repo, maintainer="Bo Other", pages=False, accepts=["chats", "facts"])
     card = _card(_page(client), "wiki")
     assert _settings_line(card, HOME) == (
-        "Themenseiten: nein · Maintainer: Bo Other · nimmt an: Chats, Fakten · Agenten: nein")
+        "Themenseiten: nein · Maintainer: Bo Other · nimmt an: Chat-Zusammenfassungen, Fakten · Agenten: nein")
     assert _settings_form(card, HOME) is None             # only the maintainer changes them
     write_wiki_settings(repo, agents=True)                # the author is the maintainer
     card = _card(_page(client), "wiki")
     assert _settings_line(card, HOME) == (
-        f"Themenseiten: ja · Maintainer: {AUTHOR} · nimmt an: Chats · Agenten: ja")
+        f"Themenseiten: ja · Maintainer: {AUTHOR} · nimmt an: Chat-Zusammenfassungen · Agenten: ja")
     form_ = _settings_form(card, HOME)
     assert form_.closest(".sink-item")["id"] == f"sink-{HOME}"
     assert fields(form_) == {"maintainer": AUTHOR, "accepts": "chats", "topic_pages": "on",
@@ -1832,7 +1832,7 @@ def test_the_settings_of_a_wiki_render_in_english(client, complete):
         f"Topic pages: yes · Maintainer: {AUTHOR} · accepts: facts · Agents: no")
     form_ = _settings_form(card, HOME)
     assert [label.text for label in form_.all("label")] == [
-        "Maintainer", "chats", "facts", "Build topic pages", "Agents may write"]
+        "Maintainer", "chat summaries", "facts", "Build topic pages", "Agents may write"]
     assert form_.one("button[type=submit]").text == "Change settings"
 
 
@@ -1936,7 +1936,7 @@ def test_the_home_wiki_waits_for_the_author_and_comes_with_it(client, inst, runn
     assert (settings.maintainer, settings.pages) == (AUTHOR, False)
     card = _card(_page(client), "wiki")
     assert _infos(card) == [] and _settings_line(card, "home") == (
-        f"Themenseiten: nein · Maintainer: {AUTHOR} · nimmt an: Chats · Agenten: nein")
+        f"Themenseiten: nein · Maintainer: {AUTHOR} · nimmt an: Chat-Zusammenfassungen · Agenten: nein")
 
 
 def test_creating_a_working_copy_asks_for_the_topic_pages(client, inst, runner):
@@ -1983,7 +1983,7 @@ def test_creating_a_working_copy_asks_what_the_wiki_accepts(client, inst, runner
     boxes = add.all("input[type=checkbox][name=init_accepts]")
     assert [(box["value"], box.has("checked")) for box in boxes] == [
         ("chats", True), ("facts", False)]
-    assert [box.closest("label").text for box in boxes] == ["Chats", "Fakten"]
+    assert [box.closest("label").text for box in boxes] == ["Chat-Zusammenfassungen", "Fakten"]
     assert "Ein Wiki nur für Fakten nimmt nur Fakten an" in add.text
     sent = fields(add) | {"name": "facts", "web_url": TEAM_WEB, "init_accepts": "facts"}
     assert client.post(f"{BASE}/settings/wiki", data=sent, headers=OWN).status_code == 303
