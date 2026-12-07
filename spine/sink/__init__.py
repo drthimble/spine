@@ -22,14 +22,12 @@ class ResolvedSink:
     constructor's default holds. `author` is the top-level author for a wiki (its chat files name
     it; load_config makes sure there is one) and a with_author sink, else None;
     `commit_author` the author of a wiki's commits (spine.toml's author and author_email,
-    git.author_of; None without both); `instance` spine.toml's instance for a wiki (it names
-    the instance's facts file; None without one), else None; `home` is the home wiki's sink for a sink that takes the
+    git.author_of; None without both); `home` is the home wiki's sink for a sink that takes the
     home wiki's chat files (another wiki, v2-wiki-team-app-design §5.5.5, and a summary sink:
     provider "hindsight" with content = "summary"), else None."""
     config: SinkConfig
     author: str | None = None
     commit_author: Author | None = None
-    instance: str | None = None
     home: SinkConfig | None = None
 
 
@@ -66,15 +64,16 @@ def _build_radar(resolved: ResolvedSink, prepared: dict) -> RadarSink:
 def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
     """The WikiSink of a resolved wiki sink: from its config the name, the repo, the forge (None for
     a local wiki) and the thresholds `wiki_rules`; the home wiki's working copy (`resolved.home`'s
-    repo: another wiki copies from it; None for the home wiki), the author its chat files name,
-    the instance that names its facts file and the author of its commits (`commit_author`, the Publisher's too); the rest from `prepared`,
+    repo: another wiki copies from it; None for the home wiki), the author its chat files and its
+    facts file name and the author of its commits (`commit_author`, the Publisher's too); the
+    rest from `prepared`,
     what wiring._prepare_wiki returns (wiring._prepare_wiki_forge to delete or check). For a config
     with a `forge`, prepared's `forge`, `token` and `token_source` build the Publisher (a KeyError
     where they are missing), with the sink's name, `clone_url`, `branch` and `push_attempts`
     (load_config gives a wiki with a forge all of them); without a forge the wiki has none. Every
     other key is a WikiSink keyword: the enrichment lookup, the checked chat template, the page
     setup (`pages`; without it the wiki maintains no pages, as a wiki built to delete or check),
-    the setup of the instance's facts file (`facts`; without it the run writes none, as a wiki built
+    the setup of the author's facts file (`facts`; without it the run writes none, as a wiki built
     to delete or check). A keyword it lacks keeps the default (no enrichment:
     _no_enrichment)."""
     c = resolved.config
@@ -87,7 +86,7 @@ def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
                               author=resolved.commit_author)
     return WikiSink(c.repo, rules=Rules(**c.wiki_rules), publisher=publisher,
                     home=resolved.home.repo if resolved.home is not None else None,
-                    author=resolved.author, instance=resolved.instance,
+                    author=resolved.author,
                     commit_author=resolved.commit_author, name=c.name,
                     forge=c.forge, **keywords)
 

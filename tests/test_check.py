@@ -1156,27 +1156,36 @@ def test_the_test_question_holds_no_secret(tmp_path, monkeypatch):
 # --- a facts wiki is a wiki sink: `spine check` says nothing of its own about facts ---
 
 @needs_git
-def test_check_a_wiki_with_facts_in_accepts_needs_an_instance(tmp_path, monkeypatch):
-    """A wiki whose _meta/wiki.toml has facts in its accepts is checked as any wiki (its forge's
-    rights and its settings' line) once spine.toml names the instance; without `instance` it
-    fails with the coded wiki.instance_missing (its facts step would fail). A wiki without facts
-    in its accepts needs none."""
+def test_check_a_wiki_with_facts_in_accepts_says_nothing_of_facts(tmp_path, monkeypatch):
+    """A wiki whose _meta/wiki.toml has facts in its accepts is checked as any wiki: its forge's
+    rights and its settings' line, nothing about facts (no line of the gone facts sink)."""
     from tests.wiki_helpers import write_wiki_settings
     wiki = _ForgeWiki(tmp_path, monkeypatch)
     wiki.forge.rights = (False, True)
     ok = CheckResult("ok", "sink 'wiki'", "can push to main")
-    named = 'instance = "laptop"\n' + wiki.text
     write_wiki_settings(wiki.repo, accepts=["facts"])
-    assert _sinks(tmp_path, named, "wiki") == [ok]
+    assert _sinks(tmp_path, wiki.text, "wiki") == [ok]
     write_wiki_settings(wiki.repo, accepts=["chats", "facts"], pages=False)
-    assert _sinks(tmp_path, named, "wiki") == [
-        ok, CheckResult("ok", "sink 'wiki'", "no topic pages (pages = false)")]
-    missing = _sinks(tmp_path, wiki.text, "wiki")
-    assert missing == [ok, CheckResult(
-        "fail", "sink 'wiki'", "this wiki accepts facts: spine.toml needs a top-level instance "
-        '= "...", the name of this instance\'s facts file _facts/<instance>.json (one name per '
-        "instance; the author may be the same)")]
-    assert [m.code for m in missing[1].detail.messages] == ["wiki.instance_missing"]
-    write_wiki_settings(wiki.repo, accepts=["chats"], pages=False)
     assert _sinks(tmp_path, wiki.text, "wiki") == [
         ok, CheckResult("ok", "sink 'wiki'", "no topic pages (pages = false)")]
+
+
+@needs_git
+def test_check_a_wiki_with_facts_needs_an_author_that_can_name_a_file(tmp_path, monkeypatch):
+    """A wiki that accepts facts keeps them in `_facts/<author>.json`: an author whose name
+    cannot be a file's fails with the coded wiki.facts_author (its facts step would fail). A
+    wiki without facts in its accepts does not mind."""
+    from dataclasses import replace
+    from tests.wiki_helpers import write_wiki_settings
+    wiki = _ForgeWiki(tmp_path, monkeypatch)
+    wiki.forge.rights = (False, True)
+    write_wiki_settings(wiki.repo, maintainer="a/b", accepts=["chats", "facts"])
+    cfg = replace(_config(tmp_path, wiki.text), author="a/b")
+    results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sink:wiki"}))
+    assert results[1] == CheckResult(
+        "fail", "sink 'wiki'", "this wiki accepts facts: the author 'a/b' cannot name the facts "
+        "file _facts/<author>.json: the name has a slash or a backslash")
+    assert [m.code for m in results[1].detail.messages] == ["wiki.facts_author"]
+    write_wiki_settings(wiki.repo, maintainer="a/b", accepts=["chats"])
+    assert [r.status for r in _checks(cfg, db=str(tmp_path / "d.db"),
+                                      parts=frozenset({"sink:wiki"}))] == ["ok"]

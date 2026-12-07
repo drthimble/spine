@@ -317,6 +317,11 @@ diesen Änderungen:
   geteilten Fakten ihres Nutzers in `_facts/<name>.json`, ein Eintrag je Schlüssel und Scope, und schreibt die Datei
   nur, wenn sich etwas ändert. Ein Nutzer schreibt nur seine eigene Datei: keine Merge-Konflikte, wie bei den
   Chat-Dateien. Das braucht es, weil die harten Fakten nicht mehr in den Chat-Dateien stehen.
+  - **Mehrere Instanzen eines Nutzers** (User, 2026-12-07; die absolute Ausnahme): Sie pflegen dieselbe Datei und
+    erweitern sie, statt sie zu ersetzen; einen Instanznamen gibt es nicht. Eine Instanz entscheidet nur über die
+    Chats, die sie kennt (in ihrer SSOT, auch gelöschte), und lässt die Einträge fremder Chats stehen; je Schlüssel
+    gewinnt der neueste Chat. Ein fremder Eintrag verlässt die Datei, wenn seine Instanz ihn herausnimmt oder sein
+    Chat zu alt ist. Schreiben beide zugleich, führt der Merge-Konflikt in der Datei beide Seiten zusammen.
   - **Neuer Wert:** Ein neuerer Chat überschreibt den Wert eines Fakts in der Datei (wie heute im Korb).
   - **Raus aus der Datei:** wenn der Nutzer den Fakt nicht mehr teilt (Tags, `approval`) oder wenn er zu alt ist
     (`max_chat_age_days`), dazu die übrigen Regeln des Korbs, nach denen ein Fakt ihn heute verlässt.

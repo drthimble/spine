@@ -145,8 +145,7 @@ def _resolve(cfg: Config, sink: SinkConfig) -> ResolvedSink:
     read from its api_key_env or api_key_file (read_secret; None without either, so the sink's
     constructor holds its default). The author is the top-level `author` for a wiki (its chat
     files name it) and a `with_author` sink, else None; the commit author is `author` and
-    `author_email` (git.author_of) and the instance the top-level `instance` for a wiki, else
-    None; the home is the home
+    `author_email` (git.author_of) for a wiki, else None; the home is the home
     wiki's sink (home_wiki; as configured, unchecked: prepared_sink_for checks it) for a sink
     that takes the home wiki's chat files — another wiki than the home wiki
     (v2-wiki-team-app-design §5.5.5) and a summary sink (provider "hindsight", content =
@@ -166,13 +165,11 @@ def _resolve(cfg: Config, sink: SinkConfig) -> ResolvedSink:
     author = cfg.author if config.provider == "wiki" or config.with_author else None
     commit_author = (author_of(cfg.author, cfg.author_email)
                      if config.provider == "wiki" else None)
-    instance = cfg.instance if config.provider == "wiki" else None
     takes_home = config.provider == "wiki" or is_summary_sink(config)
     home = home_wiki(cfg) if takes_home else None
     if home is not None and home.name == name:
         home = None                                    # the home wiki itself
-    return ResolvedSink(config, author=author, commit_author=commit_author, instance=instance,
-                        home=home)
+    return ResolvedSink(config, author=author, commit_author=commit_author, home=home)
 
 
 def check_home(resolved: ResolvedSink) -> None:
@@ -312,8 +309,8 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None, enrich_st
     (preconditions_for refuses a sink that needs the enrichment), and without the pages the
     page template, the prompts, the LLM and the wiki's pack are left alone (another instance
     builds them, or none). A wiki whose `accepts` has "facts" gets, with [enrich], `facts`, the
-    FactsSetup of the instance's facts file `_facts/<instance>.json` (the sink's `instance`;
-    without one its facts step says so, a `facts_error`): the author, the chats enriched since a
+    FactsSetup of the author's facts file `_facts/<author>.json` (an author that cannot name a
+    file: its facts step says so, a `facts_error`): the author, the chats enriched since a
     date (enrich_store.recent) and the sink's max_chat_age_days; where the resolved author
     decides the wiki's facts (decides_facts: the maintainer, pages or not) also the LLM client
     of [enrich] in strict mode (llm_client) and the SSOT file `db` of its basket."""
@@ -572,8 +569,9 @@ def gate_for(cfg: Config, sink: SinkConfig, *, log: EventLog, enrich_store: Enri
     it is now: its gate gets HomeWikiCurrent as a delivery precondition, checked past the tags
     filter. spine.approval_view gates with this alone: nothing is written. `db` is the SSOT
     file of a wiki maintainer's basket (prepared_sink_for). A built sink with
-    `use_gate` (a wiki: its instance's facts file follows what the gate would deliver) gets the
-    gate's verdict."""
+    `use_gate` (a wiki: its author's facts file follows what the gate would deliver) gets the
+    gate's verdict and whether this SSOT knows a chat (EventLog.knows: the entries of a chat it
+    does not know are another instance's of the author and stay in the file)."""
     resolved, built = prepared_sink_for(cfg, sink, enrich_store=enrich_store, db=db)
     enrich = cfg.enrich
     preconditions = preconditions_for(resolved, built, log, enrich_store, enrich,
@@ -588,7 +586,7 @@ def gate_for(cfg: Config, sink: SinkConfig, *, log: EventLog, enrich_store: Enri
                 approvals=approvals)
     use_gate = getattr(built, "use_gate", None)
     if use_gate is not None:
-        use_gate(gate.verdict)
+        use_gate(gate.verdict, log.knows)
     return resolved, built, gate
 
 

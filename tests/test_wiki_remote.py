@@ -727,24 +727,53 @@ def _remove(repo, message, *paths):
     return _head(repo)
 
 
-def test_conflict_in_the_own_facts_file_takes_spines_side(tmp_path):
-    """A second writer of this instance's facts file (two instances of one `instance` name, or a
-    hand edit): the file differs on both sides. The merge takes this side's file (the next run
-    writes it anew anyway), with the forge's other changes, and names it in `facts_kept`."""
-    facts = "_facts/laptop.json"
-    origin, a, b = _base(tmp_path, {facts: '{"facts": []}\n', "README.md": "base\n"})
-    remote = _commit(a, "remote", {facts: '{"facts": ["remote"]}\n',
-                                   "chats/2026/c-2.md": "chat 2\n"})
+def _facts_file(author: str, *values: tuple[str, str, str]) -> str:
+    """A facts file of `author` with one fact per (key, value, chat_date)."""
+    from spine.facts.shared import render_facts_file
+    from spine.facts.store import Fact
+    return render_facts_file(author, [
+        Fact(f"perplexity:{key}{day}", day, "homelab", "port", key, value, "nas", "confirmed",
+             "observed", ("homelab",), author, "Ports", None) for key, value, day in values])
+
+
+def test_conflict_in_the_authors_facts_file_merges_both_sides(tmp_path):
+    """Two instances of one author wrote the author's facts file at once: the file differs on
+    both sides. The merge keeps what each added, per key the newest chat, with the forge's other
+    changes; nothing is named in `facts_kept`."""
+    facts = "_facts/otto.json"
+    origin, a, b = _base(tmp_path, {facts: _facts_file("otto"), "README.md": "base\n"})
+    remote = _commit(a, "remote", {
+        facts: _facts_file("otto", ("a", "1", "2026-11-10"), ("b", "remote", "2026-11-20")),
+        "chats/2026/c-2.md": "chat 2\n"})
     assert push(a, "main", None).ok
-    local = _commit(b, "local", {facts: '{"facts": ["local"]}\n'})
+    local = _commit(b, "local", {
+        facts: _facts_file("otto", ("b", "local", "2026-11-12"), ("c", "3", "2026-11-11"))})
+    fetch(b, None)
+    kept: list[str] = []
+    assert merge_remote(b, "main", facts_kept=kept) == "merged"
+    assert kept == []
+    assert git(b, "rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:] == [local, remote]
+    assert _status(b) == "" and not _merging(b)
+    assert (b / facts).read_text(encoding="utf-8") == _facts_file(
+        "otto", ("a", "1", "2026-11-10"), ("b", "remote", "2026-11-20"), ("c", "3", "2026-11-11"))
+    assert (b / "chats/2026/c-2.md").exists()
+
+
+def test_conflict_in_a_facts_file_that_cannot_be_merged_takes_spines_side(tmp_path):
+    """A side that is no facts file of this author (a hand edit): the merge takes this side's
+    file (the next run writes it anew anyway) and names it in `facts_kept`."""
+    facts = "_facts/otto.json"
+    origin, a, b = _base(tmp_path, {facts: _facts_file("otto"), "README.md": "base\n"})
+    _commit(a, "remote", {facts: '{"facts": ["by hand"]}\n'})
+    assert push(a, "main", None).ok
+    mine = _facts_file("otto", ("b", "local", "2026-11-12"))
+    _commit(b, "local", {facts: mine})
     fetch(b, None)
     kept: list[str] = []
     assert merge_remote(b, "main", facts_kept=kept) == "merged"
     assert kept == [facts]
-    assert git(b, "rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:] == [local, remote]
     assert _status(b) == "" and not _merging(b)
-    assert (b / facts).read_text(encoding="utf-8") == '{"facts": ["local"]}\n'
-    assert (b / "chats/2026/c-2.md").exists()
+    assert (b / facts).read_text(encoding="utf-8") == mine
 
 
 def test_conflict_in_generated_files_only_takes_spines_side(tmp_path, monkeypatch):

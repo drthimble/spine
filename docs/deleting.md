@@ -44,7 +44,7 @@ Then each chat is deleted in this order; one whose sink fails does not stop the 
 2. Every sink that can delete removes those branch documents (status `deleted`). Hindsight
    deletes the documents and the chat's summary document (`<chat id>#summary`), whatever the
    sink's `content` (see [What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content));
-   each wiki removes the chat's file and its facts from this instance's `_facts/<instance>.json` (where the
+   each wiki removes the chat's file and its facts from your `_facts/<author>.json` (where the
    wiki has it), commits that and, with a forge, publishes it; its pages are
    rebuilt by the next sync. A sink that cannot delete, like the radar, is reported as
    `unsupported`; the preview lists it as `<name> (cannot delete)`.
@@ -55,7 +55,7 @@ Then each chat is deleted in this order; one whose sink fails does not stop the 
 
 The facts basket lives in the SSOT of the wiki maintainer's instance; a delete cleans only the
 local SSOT. When you delete a chat on your own instance and someone else maintains the wiki, the
-chat's facts leave this instance's `_facts/<instance>.json` (step 2), and the maintainer's basket
+chat's facts leave your `_facts/<author>.json` (step 2), and the maintainer's basket
 follows at the maintainer's next run: an open entry whose key no facts file has any more is
 deleted, with its proposal (if another chat still has the key, the entry stays with that chat
 as its evidence). Another instance of yours that has the same chat keeps sharing its facts

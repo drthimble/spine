@@ -2,8 +2,8 @@
 
 Your chats mention hard facts: a port, a path, a host's address, how often a plant gets water.
 The enrichment pulls them out of every chat (`hard_facts`). A wiki whose `_meta/wiki.toml` has
-`facts` in `accepts` takes them: every instance shares its facts with the wiki in a file
-`_facts/<instance>.json`, and the maintainer's instance compares the facts of all those files with
+`facts` in `accepts` takes them: every author shares their facts with the wiki in a file
+`_facts/<author>.json`, and the maintainer's instance compares the facts of all those files with
 the wiki's human pages and proposes exact edits. The maintainer confirms or rejects each
 proposal; Spine never changes a human page on its own.
 
@@ -48,16 +48,15 @@ spine check --sink facts             # the clone, origin, the token, the right t
   decides the wiki's facts, whether it builds topic pages or not.
 - The wiki needs `[enrich]`: the facts come from the enrichment, and the maintainer's proposals
   from its language model.
-- spine.toml's top-level `instance` names this instance's facts file `_facts/<instance>.json`.
-  **One name per instance; the author may be the same**: your laptop and your Mac mini both
-  have `author = "Your Name"`, but one has `instance = "laptop"`, the other
-  `instance = "mac-mini"`. The name follows the rules of `author` (no colon, not `spine`, no
-  surrounding spaces) and is a file name: no `/` or `\`, no leading `.`, at most 200 bytes with
-  `.json` (else `spine.toml` does not load). A wiki that accepts facts needs it: without it the
-  run's facts step writes no file and runs no basket (`FACTS ERROR this wiki accepts facts:
-  spine.toml needs a top-level instance = "..." …`, rc 2; the chat files and pages run all the
-  same), and `spine check` fails for that wiki. It is checked there, not when `spine.toml`
-  loads, because only the wiki's `_meta/wiki.toml` says whether it accepts facts.
+- spine.toml's `author` names your facts file `_facts/<author>.json`: there is nothing else to
+  set, also when you run Spine on a second machine (see
+  [One author, several instances](#one-author-several-instances)). For a wiki that accepts
+  facts the name must be a file name too: no `/` or `\`, no leading `.`, at most 200 bytes with
+  `.json`. With a name that is not, the run's facts step writes no file and runs no basket
+  (`FACTS ERROR this wiki accepts facts: the author '…' cannot name the facts file …`, rc 2;
+  the chat files and pages run all the same), and `spine check` fails for that wiki. It is
+  checked there, not when `spine.toml` loads, because only the wiki's `_meta/wiki.toml` says
+  whether it accepts facts.
 - `max_chat_age_days` (on the wiki sink, default 30, at least 1): see
   [below](#max_chat_age_days).
 - Facts follow their chat: the wiki gets the facts of the chats it would get, by its `tags`,
@@ -66,11 +65,11 @@ spine check --sink facts             # the clone, origin, the token, the right t
   alike; there is no pull request. The token's user must be allowed to push to that branch,
   protected or not; `spine check` says whether it may. A local wiki without a forge works too.
 
-## Your facts file: `_facts/<instance>.json`
+## Your facts file: `_facts/<author>.json`
 
 Every run of `spine sync` (and `spine run`) writes your facts file in each wiki that accepts
 facts, before the pages, and commits and pushes it with the run. It holds the facts you share
-with that wiki now, computed anew each run:
+with that wiki now, computed anew each run from the chats this instance knows:
 
 - the hard facts of each chat the wiki would get now (its gate delivers it) whose enrichment
   has them with `status = "confirmed"`, a scope and `origin` `observed` or `user`;
@@ -105,24 +104,37 @@ regen|relabel|rewrite`) leave it as it is.
 }
 ```
 
-`author` is spine.toml's `author` of the instance that writes the file: the user of each of its
-facts, who said it (the file's name is the instance's, not the user's). `chat_date` is the day
+`author` is spine.toml's `author`, the user of each of its facts, who said it; it is the file's
+name (a file whose `author` is another name is refused). `chat_date` is the day
 only; `chat_path` is the chat's
 file in this wiki, `null` when the wiki has none (a wiki that takes no chats). Entries are
 sorted by key and scope, keys sorted, indented by two spaces. A file is refused when it is over
 5 MB, holds more than 10,000 entries, or breaks this format (no `author`, or one that is no
 author's name; an unknown or missing field, a wrong type, an empty key or `chat_id`, a
-`chat_date` that is no date). Each instance writes only its own file, named by its `instance`,
-and a merge conflict in it (a second writer: two instances of one name, or a hand edit)
-resolves itself: the pushing instance's side wins. `_facts/` is Spine's: `SCHEMA.md` names it, and Thalamus' wiki
-check leaves it out.
+`chat_date` that is no date). An instance writes only its author's file. `_facts/` is Spine's:
+`SCHEMA.md` names it, and Thalamus' wiki check leaves it out.
 
-Two instances of one author that both have the same chat (say, both import one synced folder)
-both share its facts, each in its own file. The maintainer's basket still gets one entry per
-key and scope: the newest chat wins as ever, and for the same chat in two files with different
-values (one instance enriched it anew) the greater entry, the same whichever file is read
-first. Deleting the chat on one instance takes its facts out of that instance's file only; they
-stay in the basket as long as the other instance still shares them.
+### One author, several instances
+
+Running Spine on a second machine (a laptop and a Mac mini) with the same `author` is rare, and
+needs no setting: both instances write the one file `_facts/<author>.json`, each extending it
+instead of replacing it.
+
+- An instance decides only on the chats it knows (those in its database, deleted ones too). The
+  entries of a chat it does not know are the other instance's: it leaves them as they are and
+  does not ask its gate about them.
+- Per key and scope the newest chat wins, whichever instance has it. Both instances having the
+  same chat (say, both import one synced folder) gives one entry; with different values (one
+  enriched it anew) the greater entry, the same on both.
+- An entry leaves the file when the instance that knows its chat no longer shares it (at that
+  instance's next sync, not at the other's), or when its chat is older than
+  `max_chat_age_days`, whoever shares it. So an entry of a chat that no instance knows any
+  more stays for at most that long.
+- When both push at once, the merge conflict in the file merges both sides (per key the newest
+  chat): nothing either added is lost. An entry one side had just taken out comes back from
+  the other and leaves again with the next sync of the instance that knows its chat. Only a
+  side that is no facts file of this author (a hand edit) cannot be merged: this instance's
+  side wins then, with a warning (see [The run log](#the-run-log)).
 
 ## The maintainer's run
 
@@ -341,9 +353,11 @@ new_events=12 conversations=3 items=5 deferred=0 excluded=0 failed=0 unapproved=
 - `FACTS DROPPED <page>: <reason>`, one line per edit left out of an answer whose other edits
   were kept; no failure, the rc stays.
 - `FACTS ERROR <reason>`, a failed routing call or a basket that cannot be used; rc 2.
-- `WARNING: _facts/<instance>.json was changed elsewhere: is the instance name used twice?`, a
-  merge conflict in a facts file that took this instance's side (in a pull or a push, of any
-  command that pulls the wiki: sync, `spine wiki`, delete, reject); a warning of the run, rc 2.
+- `WARNING: _facts/<author>.json was changed elsewhere and could not be merged: this instance's
+  facts stay, the other side's are gone`, a merge conflict in a facts file whose other side
+  was no facts file of this author (a hand edit), so it took this instance's side (in a pull
+  or a push, of any command that pulls the wiki: sync, `spine wiki`, delete, reject); a warning
+  of the run, rc 2. Two instances of one author writing at once merge without it.
 
 ## The language model
 

@@ -12,11 +12,11 @@ from spine.wiki import git
 from spine.wiki.authors import file_kind, owned_by_spine
 from spine.wiki.git import WikiRepoError
 from spine.wiki.paths import PATHS_FILE, PathsFileError, load_paths, parse_paths
-from spine.wiki.repo import commit_all
+from spine.wiki.repo import commit_all, write_file
 
-# The files spine generates and rewrites (the WIKI_PATHS but the chat files, and the instances'
-# facts files `_facts/<instance>.json`: each instance writes only its own, so a conflict there
-# means a second writer, two instances of one name or a hand edit): a merge
+# The files spine generates and rewrites (the WIKI_PATHS but the chat files, and the authors'
+# facts files `_facts/<author>.json`: only an author's instances write one, so a conflict there
+# is two of them writing at once, or a hand edit): a merge
 # whose conflicts all lie in them or in spine's topic pages (_topic_pages: told by their head and
 # _meta/paths.toml, not by their path) resolves itself (_resolve). Never a chat file or
 # _meta/topics.toml, which are the user's too. A topic page takes the merged side when that
@@ -24,7 +24,8 @@ from spine.wiki.repo import commit_all
 _GENERATED = re.compile(r"README\.md|INDEX\.md|SCHEMA\.md|wiki-schema\.toml|_meta/mapping\.toml"
                         r"|_meta/review\.md|_meta/candidates\.md|_meta/paths\.toml"
                         r"|chats/[0-9]{4}/README\.md|_meta/pages/.+|_facts/[^/]+\.json")
-# An instance's facts file: only that instance writes it, so a conflict there is a second writer.
+# An author's facts file: only the author's instances write it, so a conflict there is two of
+# them writing at once; both sides are merged (_merged_facts).
 _FACTS_FILE = re.compile(r"_facts/[^/]+\.json")
 # git's status line of a push it refused itself because origin has commits HEAD lacks: "fetch
 # first" while the repo has not seen them, "non-fast-forward" once it has. A line of its own,
@@ -112,9 +113,11 @@ def merge_remote(repo: Path, branch: str, *, author: git.Author | None = None,
     next run makes a new page next to it). Any other conflict aborts the merge, leaving the tree
     as before, and raises WikiRepoError naming the files; so does a merge left unfinished in
     `repo`, which stays as it is. Any other failure raises WikiRepoError with git's message. A
-    merge commit names `author` (git.Author; None: git's identity) as its author. The facts
-    files (`_facts/<instance>.json`) whose conflict took spine's side are added to `facts_kept`:
-    a second writer (an instance name used twice, a hand edit) the caller must name."""
+    merge commit names `author` (git.Author; None: git's identity) as its author. A facts file
+    (`_facts/<author>.json`) in conflict gets both sides merged (two instances of the author
+    wrote it at once: facts.shared.merge_facts_files); one that cannot be merged (a side is no
+    facts file of this author: a hand edit) takes spine's side and is added to `facts_kept`,
+    for the caller to name."""
     files = _unfinished_merge(repo)
     if files is not None:
         raise _conflict(repo, branch, files)
@@ -132,9 +135,9 @@ def merge_remote(repo: Path, branch: str, *, author: git.Author | None = None,
         pages = _topic_pages(repo, files)
         if files and all(_GENERATED.fullmatch(name) or name in pages for name in files):
             try:
-                _resolve(repo, files, _adopted(repo, pages), author)
+                kept = _resolve(repo, files, _adopted(repo, pages), author)
                 if facts_kept is not None:
-                    facts_kept.extend(name for name in files if _FACTS_FILE.fullmatch(name))
+                    facts_kept.extend(kept)
                 return "merged"
             except WikiRepoError as exc:
                 failure = str(exc)
@@ -252,18 +255,23 @@ def _stages(repo: Path, files: list[str]) -> dict[str, dict[str, str]]:
 
 
 def _resolve(repo: Path, files: list[str], adopted: set[str],
-             author: git.Author | None) -> None:
+             author: git.Author | None) -> list[str]:
     """Resolve the conflict of a merge in `repo` in `files` (each of _GENERATED or a topic page
     of spine's: _topic_pages) and commit the
     merge with git's message and `author`: the pages of `adopted` (each held by the merged side,
-    stage 3: _adopted) with the merged side, every other file with the current branch's side
-    (removed where it deleted the file). Raises WikiRepoError with git's message when a step
-    fails; the caller aborts the merge."""
+    stage 3: _adopted) with the merged side, a facts file with both sides merged
+    (_merged_facts), every other file with the current branch's side (removed where it deleted
+    the file). Returns the facts files that could not be merged and so kept the current
+    branch's side. Raises WikiRepoError with git's message when a step fails; the caller aborts
+    the merge."""
     # Each path literally: a page's name may hold a glob character.
     specs = {name: f":(literal){name}" for name in files}
     stages = _stages(repo, files)
+    merged = _merged_facts(repo, [name for name in files if _FACTS_FILE.fullmatch(name)],
+                           stages)
+    unmerged = [name for name in files if _FACTS_FILE.fullmatch(name) and name not in merged]
     theirs = [specs[name] for name in files if name in adopted]
-    ours = [name for name in files if name not in adopted]
+    ours = [name for name in files if name not in adopted and name not in merged]
     kept = [specs[name] for name in ours if "2" in stages.get(name, ())]
     gone = [specs[name] for name in ours if "2" not in stages.get(name, ())]
     steps = []
@@ -273,10 +281,38 @@ def _resolve(repo: Path, files: list[str], adopted: set[str],
         steps += [("checkout", "--ours", "--", *kept), ("add", "--", *kept)]
     if gone:
         steps.append(("rm", "-q", "--", *gone))
+    for name, text in merged.items():
+        write_file(repo / name, text, repo=repo)
+    if merged:
+        steps.append(("add", "--", *(specs[name] for name in merged)))
     # --cleanup=strip: without it --no-edit keeps git's "# Conflicts:" lines in the message.
     steps.append(("commit", "-q", "--no-edit", "--cleanup=strip"))
     for args in steps:
         git.output(repo, *args, author=author if args[0] == "commit" else None)
+    return unmerged
+
+
+def _merged_facts(repo: Path, names: list[str],
+                  stages: dict[str, dict[str, str]]) -> dict[str, str]:
+    """The merged text of each facts file of `names` in conflict whose two sides (stages 2 and
+    3) are facts files of one author (facts.shared.merge_facts_files): two instances of the
+    author wrote it at once, and nothing either added is lost. A file one side deleted, or with
+    a side that cannot be read or merged, is not in the result."""
+    # Imported here: spine.facts.shared loads spine.wiki modules.
+    from spine.facts.shared import merge_facts_files
+    merged = {}
+    for name in names:
+        held = stages.get(name, {})
+        if "2" not in held or "3" not in held:
+            continue
+        try:
+            sides = [git.output(repo, "cat-file", "blob", held[stage]) for stage in ("2", "3")]
+        except WikiRepoError:
+            continue
+        text = merge_facts_files(*sides)
+        if text is not None:
+            merged[name] = text
+    return merged
 
 
 def head_commit(repo: Path) -> str | None:

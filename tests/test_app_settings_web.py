@@ -980,13 +980,12 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
     assert ids and len(ids) == len(set(ids))
     targets = [node["aria-describedby"] for node in page.all("[aria-describedby]")]
     # 3 wiki forms with their address and language, 2 bank forms, the summaries' language at
-    # the home wiki, the author's name, e-mail and instance, the language model's two token
-    # limits and
+    # the home wiki, the author's name and e-mail, the language model's two token limits and
     # its sampling table of two rows of six fields (each also at its help in "Erweitert"), the
     # five page rules of each wiki form with pages (team, wiki, the one that adds; not the
     # home wiki), and the box of the topic pages and the group of what it accepts of each wiki
     # form without working copy (team, wiki, the one that adds)
-    assert len(targets) == 15 + 2 + 2 * 6 + 3 * 5 + 3 * 2
+    assert len(targets) == 14 + 2 + 2 * 6 + 3 * 5 + 3 * 2
     assert sum("tokens_help" in target for target in targets) == 2
     assert sum("advanced_help" in target for target in targets) == 2 * 6
     for target in targets:
@@ -1396,18 +1395,13 @@ def test_sinks_renders_in_english(client, complete):
     card = _card(page, "author")
     assert card.one("h3").text == "Author" and card.one("[data-state]").text == AUTHOR
     author = form(card, "/settings/author")
-    name, email, instance = author.all("label")
+    name, email = author.all("label")
     assert name.text == "Name" and name.one("input")["placeholder"] == "Jane Doe"
     assert email.text == "E-mail (optional)"
     assert email.one("input")["placeholder"] == "jane@example.org"
-    assert instance.text == "Name of this instance"
-    assert instance.one("input")["placeholder"] == "laptop"
-    commits, named = author.all(".hint")
-    assert commits.text.startswith(
+    assert author.one(".hint").text.startswith(
         "Shown as the author of every commit Spine makes in a wiki, self-declared and not "
         "checked")
-    assert named.text.startswith("Names this Spine's facts file _facts/<name>.json in every "
-                                 "wiki that accepts facts")
     assert _help(card).text.startswith("The name in the chat files and commits of every wiki, "
                                        "the maintainer of a new wiki, and the name a bank with "
                                        "“with author” adds (author at the top of spine.toml)")

@@ -11,7 +11,7 @@ of the home wiki (home_chat_file), author line included, with the labels of the 
 (chat_labels); a summary sink sends its body (chat_file_body), and a page keeps the fingerprint of
 the body of each source (fingerprint of body_of). `spine wiki edit` replaces the body of a home
 wiki's chat file (replace_body). A chat file holds no hard facts: they go to the instance's
-`_facts/<instance>.json` of every wiki whose _meta/wiki.toml has facts in its accepts."""
+`_facts/<author>.json` of every wiki whose _meta/wiki.toml has facts in its accepts."""
 from __future__ import annotations
 
 import hashlib

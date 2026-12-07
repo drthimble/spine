@@ -12,6 +12,7 @@ from spine.facts.shared import (
     FactsFileError,
     FactsSetup,
     facts_path,
+    merge_facts_files,
     newest,
     own_facts,
     parse_facts_file,
@@ -91,12 +92,14 @@ def test_parse_refuses(text):
 
 
 def test_read_facts_files(tmp_path):
-    """The user of a fact is its file's `author`, not the file's name (the instance's); a file
-    without an author, or with a bad one, is a problem like any file that cannot be read."""
+    """One file per author, named after them: the user of a fact is its file's `author`, which
+    is the file's name; a file without an author, with a bad one or with another one than its
+    name is a problem like any file that cannot be read."""
     assert read_facts_files(tmp_path) == ([], [])
     folder = tmp_path / "_facts"
     folder.mkdir()
-    (folder / "laptop.json").write_text(render_facts_file("otto", [fact()]), encoding="utf-8")
+    (folder / "otto.json").write_text(render_facts_file("otto", [fact()]), encoding="utf-8")
+    (folder / "eve.json").write_text(render_facts_file("otto", [fact("e")]), encoding="utf-8")
     (folder / "karl.json").write_text('{"facts": [', encoding="utf-8")
     (folder / "x:y.json").write_text(render_facts_file("otto", [fact("other")]),
                                      encoding="utf-8")
@@ -114,27 +117,15 @@ def test_read_facts_files(tmp_path):
     facts, problems = read_facts_files(tmp_path)
     assert facts == [fact(user="otto")]
     assert [path for path, _ in problems] == [
-        "_facts/karl.json", "_facts/latin.json", "_facts/link.json", "_facts/nameless.json",
-        "_facts/reserved.json", "_facts/x:y.json"]
+        "_facts/eve.json", "_facts/karl.json", "_facts/latin.json", "_facts/link.json",
+        "_facts/nameless.json", "_facts/reserved.json", "_facts/x:y.json"]
     reasons = dict(problems)
+    assert reasons["_facts/eve.json"] == "its author 'otto' is not the file's name"
     assert reasons["_facts/link.json"] == LINKED_FILE
     assert "UTF-8" in reasons["_facts/latin.json"]
     assert "colon" in reasons["_facts/x:y.json"]
     assert "author" in reasons["_facts/nameless.json"]
     assert "the author 'spine' is no author's name" in reasons["_facts/reserved.json"]
-
-
-def test_read_facts_files_of_two_instances_of_one_author(tmp_path):
-    """A laptop and a Mac mini of one author each write their own file: both files' facts are
-    read, each with the author as its user."""
-    folder = tmp_path / "_facts"
-    folder.mkdir()
-    (folder / "laptop.json").write_text(render_facts_file("otto", [fact("a")]), encoding="utf-8")
-    (folder / "mini.json").write_text(render_facts_file("otto", [fact("b", chat="perplexity:m")]),
-                                      encoding="utf-8")
-    facts, problems = read_facts_files(tmp_path)
-    assert problems == []
-    assert facts == [fact("a", user="otto"), fact("b", chat="perplexity:m", user="otto")]
 
 
 def test_parse_refuses_too_many_facts(monkeypatch):
@@ -196,10 +187,10 @@ def test_read_facts_files_refuses_a_linked_folder(tmp_path):
     assert read_facts_files(tmp_path) == ([], [("_facts", LINKED_FILE)])
 
 
-def test_facts_path_names_the_instances_file():
-    assert facts_path("laptop") == "_facts/laptop.json"
+def test_facts_path_names_the_authors_file():
+    assert facts_path("otto") == "_facts/otto.json"
     with pytest.raises(ValueError, match="'a/b' cannot name a facts file "
-                                         "_facts/<instance>.json: the name has a slash"):
+                                         "_facts/<author>.json: the name has a slash"):
         facts_path("a/b")
 
 
@@ -228,11 +219,11 @@ def test_newest_across_users():
     assert newest([stamped, otto]) == [otto]
 
 
-def test_newest_of_one_chat_in_two_instances_files():
-    """Two instances of one author share the same chat (the same document_id in both files):
-    one fact per key, never two (take would refuse a key twice) and never none, whatever the
-    order of the files. The same entry is kept once; different values of that chat (one
-    instance enriched it anew) go by the greater entry, so the basket does not flap."""
+def test_newest_of_one_chat_from_two_instances():
+    """Two instances of one author know the same chat: one fact per key, never two (take would
+    refuse a key twice) and never none, whatever the order. The same entry is kept once;
+    different values of that chat (one instance enriched it anew) go by the greater entry, so
+    the file does not flap."""
     laptop = fact("Port", "8888", chat="perplexity:s", chat_date="2026-11-10", user="otto")
     mini = replace(laptop)
     assert newest([laptop, mini]) == [laptop]
@@ -243,6 +234,7 @@ def test_newest_of_one_chat_in_two_instances_files():
     # A later state of the chat on one instance (a newer chat_date) wins as any newer chat.
     grown = replace(laptop, value="7777", chat_date="2026-11-12")
     assert newest([anew, grown]) == newest([grown, anew]) == [grown]
+
 
 def test_own_facts_verdicts():
     """Review focus: a chat that waits keeps its entries from the previous file; one that is
@@ -268,9 +260,52 @@ def test_own_facts_verdicts():
         return [fact(chat[-1], "new", chat=chat, chat_date=dates.get(chat, "2026-11-15"),
                      user="otto")]
 
-    got = own_facts(previous, ["perplexity:a", "perplexity:c"], verdict, facts_of, oldest)
+    got = own_facts(previous, ["perplexity:a", "perplexity:c"], verdict, facts_of, oldest,
+                    known=lambda chat: True)
     assert got == [facts_of("perplexity:a")[0], old("perplexity:b")]
     assert sorted(asked) == sorted(kinds)                       # one verdict per chat
+
+
+def test_own_facts_keeps_the_entries_of_chats_this_instance_does_not_know():
+    """An author with a second instance: both write the one file `_facts/<author>.json`. An
+    instance decides only on the chats it knows; the entries of a chat it does not know stay
+    as they are (the other instance's, which takes them out itself), until the chat is too
+    old. Per key the newest chat wins, whichever instance it is from. The gate is never asked
+    about a chat this instance does not know."""
+    oldest = "2026-11-01"
+    mine = fact("a", "1", chat="perplexity:mine", chat_date="2026-11-10", user="otto")
+    theirs = fact("b", "2", chat="perplexity:theirs", chat_date="2026-11-12", user="otto")
+    stale = fact("c", "3", chat="perplexity:stale", chat_date="2026-10-01", user="otto")
+    newer = fact("a", "9", chat="perplexity:newer", chat_date="2026-11-20", user="otto")
+    asked: list[str] = []
+
+    def verdict(chat):
+        asked.append(chat)
+        return "deliver"
+
+    got = own_facts([theirs, stale, newer], ["perplexity:mine"], verdict,
+                    {"perplexity:mine": [mine]}.get, oldest,
+                    known=lambda chat: chat == "perplexity:mine")
+    assert got == [newer, theirs]                 # a: the other instance's newer chat wins
+    assert asked == ["perplexity:mine"]
+    # A chat this instance knows and no longer shares leaves; the unknown one stays.
+    got = own_facts([mine, theirs], [], lambda chat: "excluded", lambda chat: [], oldest,
+                    known=lambda chat: chat == "perplexity:mine")
+    assert got == [theirs]
+
+
+def test_merge_facts_files_takes_the_newest_of_both_sides():
+    """A merge conflict in the author's file (two instances wrote it at once): both sides are
+    merged, per key the newest chat; nothing a side added is lost. A side that is no facts
+    file, or of another author, cannot be merged (None)."""
+    a = fact("a", "1", chat="perplexity:x", chat_date="2026-11-10", user="otto")
+    b = fact("b", "2", chat="perplexity:y", chat_date="2026-11-12", user="otto")
+    a_new = fact("a", "9", chat="perplexity:z", chat_date="2026-11-20", user="otto")
+    ours, theirs = render_facts_file("otto", [a, b]), render_facts_file("otto", [a_new])
+    assert merge_facts_files(ours, theirs) == render_facts_file("otto", [a_new, b])
+    assert merge_facts_files(theirs, ours) == render_facts_file("otto", [a_new, b])
+    assert merge_facts_files(ours, "{") is None
+    assert merge_facts_files(ours, render_facts_file("karl", [a])) is None
 
 
 def test_own_facts_newest_per_key():
@@ -278,11 +313,13 @@ def test_own_facts_newest_per_key():
     older = fact(chat="perplexity:a", chat_date="2026-11-10", value="1")
     newer = fact(chat="perplexity:b", chat_date="2026-11-20", value="2")
     got = own_facts([], ["perplexity:a", "perplexity:b"], lambda chat: "deliver",
-                    {"perplexity:a": [older], "perplexity:b": [newer]}.get, "2026-11-01")
+                    {"perplexity:a": [older], "perplexity:b": [newer]}.get, "2026-11-01",
+                    known=lambda chat: True)
     assert got == [newer]
     broken = replace(newer, value="\ud800")           # cannot be written: the older one stays
     got = own_facts([], ["perplexity:a", "perplexity:b"], lambda chat: "deliver",
-                    {"perplexity:a": [older], "perplexity:b": [broken]}.get, "2026-11-01")
+                    {"perplexity:a": [older], "perplexity:b": [broken]}.get, "2026-11-01",
+                    known=lambda chat: True)
     assert got == [older]
 
 

@@ -79,7 +79,7 @@ class FactStore:
     """The facts inbox (the basket) and the open proposals of a wiki sink, in the SSOT file (mutable
     tables, like ApprovalStore; the events table stays append-only). One inbox entry per (sink,
     norm(topic + " " + key), norm(scope)), with its evidence (chat, date, user, title, chat file)
-    and its chat's tags; take sets it from the instances' facts files. An open entry belongs to at
+    and its chat's tags; take sets it from the authors' facts files. An open entry belongs to at
     most one proposal, an edit of one of the wiki's human pages, confirmed or rejected later. An
     entry that is done with (fact_inbox.settled: decided, `same`, `unrouted`, `failed`) stays as
     a tombstone until it ages out (expire): the same fact delivered again neither comes back nor
@@ -96,7 +96,7 @@ class FactStore:
 
     def take(self, sink: str, facts: Sequence[Fact]) -> tuple[int, int]:
         """Set the basket of `sink` from `facts`, the newest fact per key and scope of all the
-        instances' facts files (at most one per norm(topic + " " + key) and norm(scope), else
+        authors' facts files (at most one per norm(topic + " " + key) and norm(scope), else
         ValueError): the files are the truth, whatever the dates. A fact without an entry is added,
         open. One with the same value, exactly, only takes the evidence (chat, date, user, title,
         chat file, tags, kind, status, origin): its proposal stays, and a settled entry stays

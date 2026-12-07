@@ -32,8 +32,8 @@ _meta/paths.toml                where each topic page lies, written by spine
 _meta/review.md                 what wants a look: new topics, merges, pages written, problems
 _meta/candidates.md             the topic candidates with few chats, linked from INDEX.md
 _meta/pages/<topic>.json        the content and the sources of each generated page
-_facts/<instance>.json          the facts a person shares with this wiki (accepts facts), spine's
-                                internals: one file per spine instance, with its author
+_facts/<author>.json            the facts a person shares with this wiki (accepts facts), spine's
+                                internals: one file per author
 ```
 
 All names are kebab-case, all links relative. Front matter is one `key: <JSON>` line per key,

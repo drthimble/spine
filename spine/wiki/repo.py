@@ -170,8 +170,8 @@ def commit_all(repo: Path, message: str, *, author: git.Author | None = None,
     """Stage and commit the WIKI_PATHS present in `repo` (new, changed and deleted files), the
     topic pages `pages` (paths relative to `repo`, taken literally: those of _meta/paths.toml,
     and those deleted or moved away in this run) and spine's own files `own` that are no
-    Markdown (paths relative to `repo`, taken literally: the instance's facts file
-    `_facts/<instance>.json`, which only this instance writes) as one commit with `message`;
+    Markdown (paths relative to `repo`, taken literally: the author's facts file
+    `_facts/<author>.json`, which only the author's instances write) as one commit with `message`;
     False, without a commit, when nothing changed. Only spine's files: a chat file below chats/
     (but a year list) or a page of `pages` goes in when it is gone or spine's (may_change), so a
     file a person adopted (its `author` names them) is never committed, also not while the

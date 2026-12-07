@@ -232,12 +232,8 @@ it `author_email` (optional). A wiki needs it: without one the **Wiki** card say
 here, its form is refused, and the home wiki waits (saving the language model says so); saving
 the author sets the home wiki up. Every commit Spine makes in a wiki names both as
 its git author, self-declared and not checked; with a forge token the team shares, the forge
-shows the token's owner as the pusher. Below them, the **Name of this instance** sets the
-top-level `instance`: it names this instance's facts file `_facts/<instance>.json` in every wiki
-that accepts facts, and such a wiki needs it (its row says so while it is missing). One name per
-instance; a laptop and a Mac mini of the same author each get their own. A field left empty
-removes its key; one of them is needed. **Remove** removes all three, once no wiki and no bank
-with **with author** needs the author.
+shows the token's owner as the pusher. A field left empty removes its key; one of the two is
+needed. **Remove** removes both, once no wiki and no bank with **with author** needs it.
 
 **Wiki** lists the wiki sinks, the home wiki first, each with **Check**, **Create working
 copy** (while its working copy is missing; beside it the box **Build topic pages**, ticked, and

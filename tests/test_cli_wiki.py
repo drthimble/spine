@@ -1150,12 +1150,13 @@ def test_cli_delete_pulls_first_and_publishes(tmp_path, monkeypatch, capsys):
     assert log_state(w.db, w.doc) == (0, True)
 
 
-FACTS_KEPT = "WARNING: _facts/mini.json was changed elsewhere: is the instance name used twice?"
+FACTS_KEPT = ("WARNING: _facts/mini.json was changed elsewhere and could not be merged: this "
+              "instance's facts stay, the other side's are gone")
 
 
 def _facts_conflict(w) -> None:
-    """The forge and the clone each committed another _facts/mini.json: the next merge takes
-    the clone's."""
+    """The forge and the clone each committed another _facts/mini.json, of two authors: the
+    sides cannot be merged, so the next merge takes the clone's."""
     from tests.wiki_helpers import git
     w.web_commit({"_facts/mini.json": '{"author": "Otto", "facts": []}\n'})
     (w.repo / "_facts").mkdir()
@@ -1167,8 +1168,9 @@ def _facts_conflict(w) -> None:
 
 @needs_git
 def test_a_facts_file_changed_elsewhere_is_a_warning_of_the_run(tmp_path, monkeypatch, capsys):
-    """Ruling: a merge conflict in a facts file takes this side, and the run names it once: a
-    WARNING line (coded), a warning of the run record, rc 2. The next run names nothing."""
+    """Ruling: a merge conflict in a facts file that cannot be merged (the other side is no
+    facts file of this author) takes this side, and the run names it once: a WARNING line
+    (coded), a warning of the run record, rc 2. The next run names nothing."""
     from spine.messages import MESSAGES_ENV
     w = _ForgeWiki(tmp_path, monkeypatch)
     _facts_conflict(w)

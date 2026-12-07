@@ -586,10 +586,10 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     assert named[1]["aria-describedby"] == "bank-name-help" and not named[1].has("readonly")
     # and the address and language of the new wiki (no language model: no language of the
     # summaries), its box of the topic pages and the group of what it accepts, and its five
-    # page rules (the help of its "Erweitert"), the author's name and e-mail (their hint) and
-    # the instance's name (its own hint), and the language model's two token limits and its
-    # sampling table of two rows of six fields (their help in "Erweitert")
-    assert len(page.all("[aria-describedby]")) == 7 + 1 + 1 + 5 + 2 + 1 + 2 * 6
+    # page rules (the help of its "Erweitert"), the author's name and e-mail (their hint), and
+    # the language model's two token limits and its sampling table of two rows of six fields
+    # (their help in "Erweitert")
+    assert len(page.all("[aria-describedby]")) == 7 + 1 + 1 + 5 + 2 + 2 * 6
 
 
 NAME_KEPT = ("Ein Ziel behält seinen Namen, unter ihm stehen seine Freigaben. Für einen anderen "
@@ -1145,8 +1145,7 @@ def test_the_author_has_a_card_of_its_own(client, inst):
     assert _states(page)["author"] == "kein Autor"
     assert card.all('form[action^="/settings/author/remove"]') == []   # nothing to remove
     assert len(page.all("[name=author]")) == 1
-    assert fields(form(card, "/settings/author")) == {"author": "", "author_email": "",
-                                                      "instance": ""}
+    assert fields(form(card, "/settings/author")) == {"author": "", "author_email": ""}
     response = _author(client, " Ada Example ")
     assert response.status_code == 303
     assert response.headers["Location"] == "/settings/sinks?saved=author#author"
@@ -1154,8 +1153,7 @@ def test_the_author_has_a_card_of_its_own(client, inst):
     page = _followed(client, response)
     card = _card(page, "author")
     assert _ok(card) == ["Gespeichert."] and "author" in _opened(page)
-    assert fields(form(card, "/settings/author")) == {"author": "Ada Example", "author_email": "",
-                                                      "instance": ""}
+    assert fields(form(card, "/settings/author")) == {"author": "Ada Example", "author_email": ""}
     assert _states(page)["author"] == "Ada Example"
     assert form(card, "/settings/author/remove").one("button").text == "Entfernen"
     # Empty is refused (no author is "Entfernen"), the file unchanged, the input kept.
@@ -1166,8 +1164,7 @@ def test_the_author_has_a_card_of_its_own(client, inst):
     card = _card(page, "author")
     [refusal] = _warns(card)
     assert refusal.startswith("Bitte einen Namen oder eine E-Mail angeben. Ohne Autor: „Entfernen“")
-    assert fields(form(card, "/settings/author")) == {"author": "  ", "author_email": "",
-                                                      "instance": ""}
+    assert fields(form(card, "/settings/author")) == {"author": "  ", "author_email": ""}
     assert "author" in _opened(page)
     assert inst.config_path.read_bytes() == before
     # A name replaces the one there.
@@ -1207,16 +1204,14 @@ def test_the_author_card_takes_an_email_beside_the_name(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     card = _card(_page(client), "author")
     row = form(card, "/settings/author").one("fieldset")
-    name, email, instance = row.all("input[type=text]")
-    assert (name["name"], email["name"], instance["name"]) == ("author", "author_email",
-                                                                 "instance")
-    assert [label["class"] for label in row.all("label")] == ["field", "field", "field"]
-    hint, instance_hint = row.all(".hint")
-    assert hint["class"] == instance_hint["class"] == "hint wide"
+    name, email = row.all("input[type=text]")
+    assert (name["name"], email["name"]) == ("author", "author_email")
+    assert [label["class"] for label in row.all("label")] == ["field", "field"]
+    [hint] = row.all(".hint")
+    assert hint["class"] == "hint wide"
     assert [node.tag for node in row.children if not isinstance(node, str)] == [
-        "label", "label", "button", "span", "label", "span"]   # each hint under its row
+        "label", "label", "button", "span"]                    # the hint under the row
     assert name["aria-describedby"] == email["aria-describedby"] == hint["id"]
-    assert instance["aria-describedby"] == instance_hint["id"]
     assert "jedem Commit" in hint.text and "selbst angegeben" in hint.text
     response = _author_with(client, author="Ada Example", author_email=" ada@example.org ")
     assert response.status_code == 303
@@ -1224,8 +1219,7 @@ def test_the_author_card_takes_an_email_beside_the_name(client, inst):
     assert (cfg.author, cfg.author_email) == ("Ada Example", "ada@example.org")
     card = _card(_followed(client, response), "author")
     assert fields(form(card, "/settings/author")) == {"author": "Ada Example",
-                                                      "author_email": "ada@example.org",
-                                                      "instance": ""}
+                                                      "author_email": "ada@example.org"}
     assert card.all(".row")[0].text == "Ada Example · ada@example.org Entfernen"
     # The e-mail alone: the name is removed.
     assert _author_with(client, author="", author_email="ada@example.org").status_code == 303
@@ -1244,58 +1238,13 @@ def test_the_author_card_takes_an_email_beside_the_name(client, inst):
     [refusal] = _warns(card)
     assert "author_email" in refusal
     assert fields(form(card, "/settings/author")) == {"author": "Bo",
-                                                      "author_email": "<bo@example.org>",
-                                                      "instance": ""}
+                                                      "author_email": "<bo@example.org>"}
     assert inst.config_path.read_bytes() == before
     # "Entfernen" removes both.
     assert _author_with(client, author="Bo", author_email="bo@example.org").status_code == 303
     assert client.post(f"{BASE}/settings/author/remove", headers=OWN).status_code == 303
     cfg = load_config(inst.config_path)
     assert (cfg.author, cfg.author_email) == (None, None)
-
-
-def test_the_author_card_takes_the_instance(client, inst):
-    """The instance's name stands in the author card, beside the author it may share with
-    another instance: saved stripped as the top-level `instance`, shown in the card's row, a
-    name the core refuses (no file name in _facts/) refused with the inputs kept, removed with
-    the author. A wiki that accepts facts says in its row that it needs it, until it is set."""
-    from tests.wiki_helpers import write_wiki_settings
-    inst.config_path.write_text(SOURCE, encoding="utf-8")
-    assert _wiki(client).status_code == 303
-    repo = inst.home / load_config(inst.config_path).sinks["wiki"].repo
-    repo.mkdir(parents=True, exist_ok=True)
-    write_wiki_settings(repo, accepts=["chats", "facts"], maintainer="Ada Example")
-    page = _page(client)
-    [needs] = _card(page, "wiki").all("[data-needs-instance]")
-    assert needs.text.startswith("Dieses Wiki nimmt Fakten an: Diese Instanz braucht einen "
-                                 "eigenen Namen")
-    assert needs.one("a")["href"] == "/settings/sinks?open=author#author"
-    hint = _card(page, "author").one("#author-instance")
-    assert "_facts/<Name>.json" in hint.text and "Mac mini" in hint.text
-    response = _author_with(client, author="Ada Example", instance=" mac-mini ")
-    assert response.status_code == 303
-    cfg = load_config(inst.config_path)
-    assert (cfg.author, cfg.instance) == ("Ada Example", "mac-mini")
-    assert _lines(inst, "instance") == ['instance = "mac-mini"']
-    page = _followed(client, response)
-    card = _card(page, "author")
-    assert fields(form(card, "/settings/author")) == {"author": "Ada Example",
-                                                      "author_email": "", "instance": "mac-mini"}
-    assert card.one("[data-instance]").text == "Instanz: mac-mini"
-    assert _card(page, "wiki").all("[data-needs-instance]") == []
-    # A name that cannot name a facts file: the core's refusal, the file unchanged.
-    before = inst.config_path.read_bytes()
-    response = _author_with(client, author="Ada Example", instance="a/b")
-    assert response.status_code == 422
-    card = _card(_parsed(response), "author")
-    [refusal] = _warns(card)
-    assert "`instance` 'a/b' kann die Fakten-Datei _facts/a/b.json nicht benennen" in refusal
-    assert fields(form(card, "/settings/author"))["instance"] == "a/b"
-    assert inst.config_path.read_bytes() == before
-    # Left empty, it is removed (the wiki needs the author: "Entfernen" is refused here).
-    assert _author_with(client, author="Ada Example", instance=" ").status_code == 303
-    assert load_config(inst.config_path).instance is None
-    assert _card(_page(client), "wiki").all("[data-needs-instance]") != []
 
 
 def test_with_author_points_at_the_author_card(client, inst):

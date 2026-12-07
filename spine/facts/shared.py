@@ -1,8 +1,10 @@
-"""The facts file of an instance: `_facts/<instance>.json` in a wiki holds the facts the instance
-currently shares with it, one entry per key and scope (the newest chat wins), and the author
-(spine.toml's `author`) who said them. Each instance writes only its own file; several instances
-may have the same author. The maintainer's instance reads all of them into its basket. The file
-knows only sharing and age: the basket's other rules (tombstones) hold at the maintainer's."""
+"""The facts file of an author: `_facts/<author>.json` in a wiki holds the facts the author
+(spine.toml's `author`) currently shares with it, one entry per key and scope (the newest chat
+wins). An instance writes only its author's file. An author with several instances (rare) has
+the one file all the same: each instance decides on the chats it knows and leaves the entries
+of the others as they are (own_facts), and a merge conflict between them merges both sides
+(merge_facts_files). The maintainer's instance reads all files into its basket. The file knows
+only sharing and age: the basket's other rules (tombstones) hold at the maintainer's."""
 
 from __future__ import annotations
 
@@ -38,10 +40,10 @@ class FactsFileError(ValueError):
     """A facts file that cannot be read: not JSON, or not the format render_facts_file writes."""
 
 
-def instance_problem(name: str) -> str | None:
-    """Why `name` cannot be an instance's name, which names its facts file
-    `_facts/<instance>.json`, or None: what name_problem refuses (an author's rules), a `/` or a
-    `\\`, a leading `.`, a file name over MAX_NAME_BYTES in UTF-8."""
+def file_problem(name: str) -> str | None:
+    """Why the author `name` cannot name a facts file `_facts/<author>.json`, or None: what
+    name_problem refuses (an author's rules), a `/` or a `\\`, a leading `.`, a file name over
+    MAX_NAME_BYTES in UTF-8."""
     reason = name_problem(name)
     if reason is None and ("/" in name or "\\" in name):
         reason = "the name has a slash or a backslash"
@@ -52,15 +54,14 @@ def instance_problem(name: str) -> str | None:
     return reason
 
 
-def facts_path(instance: str) -> str:
-    """The path of the facts file of the instance `instance` in a wiki,
-    `_facts/<instance>.json`. Raises ValueError when `instance` cannot name it
-    (instance_problem)."""
-    reason = instance_problem(instance)
+def facts_path(author: str) -> str:
+    """The path of the facts file of `author` in a wiki, `_facts/<author>.json`. Raises
+    ValueError when the author cannot name it (file_problem)."""
+    reason = file_problem(author)
     if reason is not None:
-        raise ValueError(f"{instance!r} cannot name a facts file "
-                         f"{FACTS_DIR}/<instance>{_SUFFIX}: {reason}")
-    return f"{FACTS_DIR}/{instance}{_SUFFIX}"
+        raise ValueError(f"{author!r} cannot name a facts file "
+                         f"{FACTS_DIR}/<author>{_SUFFIX}: {reason}")
+    return f"{FACTS_DIR}/{author}{_SUFFIX}"
 
 
 def _record(fact: Fact) -> dict:
@@ -120,11 +121,12 @@ def render_facts_file(author: str, facts: Sequence[Fact]) -> str:
     return _dump({"author": author, "facts": [_record(fact) for fact in ordered]}) + "\n"
 
 
-def parse_facts_file(text: str) -> list[Fact]:
+def parse_facts_file(text: str, name: str | None = None) -> list[Fact]:
     """The facts of the facts file `text`, in the file's order, each with the file's `author`
     as its user. Raises FactsFileError when it is not JSON or not the format render_facts_file
-    writes: an `author` that is missing, no string or no author's name (name_problem), more
-    than MAX_FACTS entries, a missing, unknown or mistyped field (strings; `tags` a list of
+    writes: an `author` that is missing, no string or no author's name (name_problem), or not
+    `name` (the name of the file `_facts/<name>.json`, when given), more than MAX_FACTS
+    entries, a missing, unknown or mistyped field (strings; `tags` a list of
     strings; `chat_path` a string or null), an empty key or chat_id, a chat_date other than
     YYYY-MM-DD, a lone surrogate in a string (JSON can escape one: `\\ud800`)."""
     try:
@@ -139,6 +141,8 @@ def parse_facts_file(text: str) -> list[Fact]:
         raise FactsFileError("the author is no string")
     if (why := name_problem(author)) is not None:
         raise FactsFileError(f"the author {author!r} is no author's name: {why}")
+    if name is not None and author != name:
+        raise FactsFileError(f"its author {author!r} is not the file's name")
     if len(data["facts"]) > MAX_FACTS:
         raise FactsFileError(f"more than {MAX_FACTS} facts")
     return [_fact(record, i, author) for i, record in enumerate(data["facts"])]
@@ -169,11 +173,11 @@ def _fact(record: object, i: int, user: str) -> Fact:
 def read_facts_files(repo: Path) -> tuple[list[Fact], list[tuple[str, str]]]:
     """All facts of the facts files `_facts/*.json` in the working copy `repo` (not in
     subfolders; other entries of `_facts/` are ignored), each with its user, the file's
-    `author` (one author may have several files: one per instance), and the files that cannot
-    be read as (path, reason): a symbolic link, larger than MAX_FILE_BYTES (not read), not
-    UTF-8, not a facts file (FactsFileError), a name instance_problem refuses; files whose
-    names differ only in letter case are one problem, both unread (on a case-insensitive file
-    system they would be one file). Without `_facts/`, ([], [])."""
+    `author`, and the files that cannot be read as (path, reason): a symbolic link, larger than
+    MAX_FILE_BYTES (not read), not UTF-8, not a facts file (FactsFileError), a name
+    file_problem refuses, an `author` that is not the file's name (a file is its author's);
+    files whose names differ only in letter case are one problem, both unread (on a
+    case-insensitive file system they would be one file). Without `_facts/`, ([], [])."""
     repo = Path(repo)
     folder = repo / FACTS_DIR
     if not os.path.lexists(folder):
@@ -192,14 +196,14 @@ def read_facts_files(repo: Path) -> tuple[list[Fact], list[tuple[str, str]]]:
     problems: list[tuple[str, str]] = []
     for path in files:
         relative = f"{FACTS_DIR}/{path.name}"
-        instance = path.name.removesuffix(_SUFFIX)
+        author = path.name.removesuffix(_SUFFIX)
         same = by_case[path.name.casefold()]
         if len(same) > 1:
             if path == same[0]:
                 others = ", ".join(f"{FACTS_DIR}/{other.name}" for other in same[1:])
                 problems.append((relative, f"differs only in letter case from {others}"))
             continue
-        if (why := instance_problem(instance)) is not None:
+        if (why := file_problem(author)) is not None:
             problems.append((relative, why))
             continue
         try:
@@ -207,7 +211,8 @@ def read_facts_files(repo: Path) -> tuple[list[Fact], list[tuple[str, str]]]:
             if path.stat().st_size > MAX_FILE_BYTES:
                 problems.append((relative, f"larger than {MAX_FILE_BYTES} bytes"))
                 continue
-            facts.extend(parse_facts_file(read_wiki_file(repo, path)))
+            found = parse_facts_file(read_wiki_file(repo, path), author)
+            facts.extend(found)
         except UnicodeDecodeError:
             problems.append((relative, "not UTF-8"))
         except OSError as exc:
@@ -222,10 +227,10 @@ def newest(facts: Iterable[Fact]) -> list[Fact]:
     (chat_date, user, document_id, entry): the newest chat wins, on the same date the greater
     user name, then the greater chat id, then the greater entry as a facts file writes it
     (_record). The chat_date counts by its day only (a facts file holds the day, an enrichment
-    the full time), so a tie of one day goes by user and chat id. The same chat in the files of
-    two instances of one author (the same user and chat id) gives one fact per key, whatever
-    the order of the files: the same entry once, different ones (one instance enriched the chat
-    anew) by the greater entry. Sorted by key and scope."""
+    the full time), so a tie of one day goes by user and chat id. The same chat from two
+    instances of one author (the same user and chat id) gives one fact per key, whatever the
+    order: the same entry once, different ones (one instance enriched the chat anew) by the
+    greater entry. Sorted by key and scope."""
     best: dict[tuple[str, str], Fact] = {}
     for fact in facts:
         key = fact_key(fact)
@@ -240,19 +245,28 @@ def _rank(fact: Fact) -> tuple[str, str, str, str]:
 
 
 def own_facts(previous: Sequence[Fact], chats: Iterable[str], verdict: Callable[[str], str],
-              facts_of: Callable[[str], list[Fact]], oldest: str) -> list[Fact]:
-    """The facts the user currently shares, computed anew: for each of `chats` (the chats
-    enriched since `oldest`) and each chat of `previous` (the file as it was), the gate's
-    `verdict` kind decides: "deliver" takes its facts (`facts_of`), "deferred" keeps its
-    entries of `previous` (it waits, e.g. for the home wiki), any other (excluded, unapproved,
-    deleted) none. Each fact's chat_date is made its day, as the file holds it. A fact whose
-    chat_date is before `oldest` (ISO, compared as strings) leaves, so does one a facts file
-    cannot hold (render_facts_file). Then the newest per key and scope (newest)."""
+              facts_of: Callable[[str], list[Fact]], oldest: str, *,
+              known: Callable[[str], bool]) -> list[Fact]:
+    """The facts the author's file holds after this instance's run: the file as it was
+    (`previous`), extended and corrected by what this instance knows. For each of `chats` (the
+    chats enriched here since `oldest`) and each chat of `previous` that this instance knows
+    (`known`: in its SSOT, deleted ones too), the gate's `verdict` kind decides: "deliver"
+    takes its facts (`facts_of`), "deferred" keeps its entries of `previous` (it waits, e.g.
+    for the home wiki), any other (excluded, unapproved, deleted) none. The entries of a chat
+    this instance does not know stay as they are: another instance of the author shares them
+    and takes them out itself; the gate is not asked about them. Each fact's chat_date is made
+    its day, as the file holds it. A fact whose chat_date is before `oldest` (ISO, compared as
+    strings) leaves, whoever shares it, so does one a facts file cannot hold
+    (render_facts_file). Then the newest per key and scope (newest)."""
     kept: dict[str, list[Fact]] = {}
     for fact in previous:
         kept.setdefault(fact.document_id, []).append(fact)
+    recent = set(chats)
     out: list[Fact] = []
-    for chat in sorted(set(chats) | set(kept)):
+    for chat in sorted(recent | set(kept)):
+        if chat not in recent and not known(chat):
+            out.extend(kept[chat])              # another instance's: left as it is
+            continue
         kind = verdict(chat)
         if kind == "deliver":
             out.extend(facts_of(chat))
@@ -262,9 +276,23 @@ def own_facts(previous: Sequence[Fact], chats: Iterable[str], verdict: Callable[
     return newest(fact for fact in days if fact.chat_date >= oldest and _writable(fact))
 
 
+def merge_facts_files(ours: str, theirs: str) -> str | None:
+    """The text of an author's facts file from the two sides of a merge conflict in it (two
+    instances of the author wrote it at once): the facts of both, per key and scope the
+    newest (newest), so nothing a side added is lost; an entry one side took out comes back
+    from the other and leaves again with the next run of the instance that knows its chat.
+    None when a side is no facts file or the sides have different authors."""
+    try:
+        mine, other = parse_facts_file(ours), parse_facts_file(theirs)
+        (author,) = {json.loads(text)["author"] for text in (ours, theirs)}
+    except ValueError:                      # FactsFileError, or two authors
+        return None
+    return render_facts_file(author, newest([*mine, *other]))
+
+
 @dataclass(frozen=True)
 class FactsSetup:
-    """What a wiki sink needs to write its instance's facts file: the user's name (`author`), the
+    """What a wiki sink needs to write its author's facts file: the user's name (`author`), the
     chats enriched since a date (EnrichStore.recent), and how old a chat may be. On the
     instance that decides the wiki's facts (decides_facts: the maintainer) also the LLM
     `client` of the run over the basket (strict mode) and `db`, the SSOT file that holds the

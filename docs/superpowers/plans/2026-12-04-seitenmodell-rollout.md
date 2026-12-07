@@ -11,8 +11,9 @@ Rules:
 
 1. Bring the Spine wikis up to date (step 5) **before** the new Thalamus runs (step 8). If you skip this order, Thalamus
    reads the old chat summaries as curated until the wikis are rebuilt.
-2. Each instance writes its facts to `_facts/<instance>.json`. Each instance needs its own `instance` name; the `author`
-   may be the same.
+2. Each instance writes its author's facts to `_facts/<author>.json`. Nothing to set: `instance` is no key of
+   spine.toml any more (a spine.toml that still has it does not load). Two machines of one author extend the one
+   file.
 3. Run only one instance of the maintainer's author against a wiki with topic pages or facts. A second one would also
    build pages and decide facts, which gives duplicate proposals and duplicate LLM costs.
 
@@ -33,8 +34,7 @@ The open proposals of the old facts sink are lost. That is intended: the next ru
 If an old table is left behind, it shows up later as `FACTS ERROR`.
 
 ### 3. Update spine.toml
-- Add `instance = "<name>"` at the top level, next to `author`, with a different name per machine
-  (for example `laptop`, `mac-mini`). This is required as soon as a wiki takes facts.
+- Remove a top-level `instance = "..."` if an earlier state of the branch put one there: it is an unknown key now.
 - Make every `[sinks.<x>]` with `provider = "facts"` a `provider = "wiki"` on the same wiki connection. If a second
   wiki sink already points at the same wiki, merge the two into **one** sink.
 - Remove `mode`, `maintain_pages` and `with_author` from the wiki sinks. They are now unknown keys and make the load fail.
@@ -80,12 +80,13 @@ Check:
    `uv run python docs/superpowers/scripts/2026-12-03-facts-wiki-umstellen.py <clone> --name tcgoellnitz`
 2. Show the diff to the user. After their yes, run the same command with `--commit` and push.
 3. The script writes the settings for this wiki: `accepts = ["facts"]`, `pages = true`, no agents.
-4. Delete an old `_facts/<author>.json` if one exists (`git rm`, commit, push). It is not in the new format, and the
-   maintainer's run stops on it.
+4. Delete every file under `_facts/` that an earlier state of the branch wrote (`git rm`, commit, push): one named
+   after an instance (`_facts/laptop.json`: its `author` is not its name) and one without an `author` field. The
+   maintainer's run stops on them.
 5. `spine sync`.
 
 Check:
-- `_facts/<instance>.json` exists in `facts_test`
+- `_facts/<author>.json` exists in `facts_test`
 - the proposals show up under "Unbestätigte Fakten" with forge and chat links
 - try one yes and one no
 - the run uses no LLM calls for pages

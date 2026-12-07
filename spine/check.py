@@ -24,6 +24,7 @@ from spine.enrich.tags import stale_tags, stale_tags_warning, tag_list
 from spine.enrich.thinking import (ThinkingFinding, ThinkingWay, load_ways, probe_thinking,
                                    toml_inline)
 from spine.errtext import os_reason
+from spine.facts.shared import file_problem
 from spine.ingest import iter_files
 from spine.log import EventLog
 from spine.messages import Message, coded, coded_text
@@ -282,8 +283,8 @@ def _check_sink(cfg: Config, name: str) -> CheckResult:
 def _check_settings(cfg: Config, sink: SinkConfig) -> CheckResult | None:
     """The settings of the wiki `sink` in its working copy (wiring.wiki_settings): a fail when
     its _meta/wiki.toml is missing (`wiki.settings_missing`: the sink does not run), cannot be
-    read or is invalid; a fail when it accepts facts and spine.toml has no `instance`
-    (`wiki.instance_missing`: the facts step fails); an ok line `pages built by <maintainer>`
+    read or is invalid; a fail when it accepts facts and spine.toml's `author` cannot name
+    its facts file (`wiki.facts_author`: the facts step fails); an ok line `pages built by <maintainer>`
     when another instance builds
     its pages, `no topic pages (pages = false)` when nobody does; None when this instance builds
     them (builds_pages with spine.toml's
@@ -298,8 +299,10 @@ def _check_settings(cfg: Config, sink: SinkConfig) -> CheckResult | None:
         settings = wiring.wiki_settings(sink)
     except wiring.SinkSetupError as exc:
         return CheckResult("fail", subject, coded(exc.text.removeprefix(f"{subject}: "), exc.text))
-    if "facts" in settings.accepts and cfg.instance is None:
-        return CheckResult("fail", subject, coded_text(Message("wiki.instance_missing", {})))
+    why = file_problem(cfg.author) if "facts" in settings.accepts and cfg.author else None
+    if why is not None:
+        refused = Message("wiki.facts_author", {"author": cfg.author, "why": why})
+        return CheckResult("fail", subject, coded_text(refused))
     if builds_pages(settings, cfg.author):
         return None
     if not settings.pages:

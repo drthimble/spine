@@ -1,8 +1,8 @@
-"""Every instance writes its facts file `_facts/<instance>.json`, with spine.toml's author, from its
+"""Every instance writes its author's facts file `_facts/<author>.json` from its
 wiki sink: the facts of the chats the wiki's gate would deliver (one verdict per young chat and per chat of the file as
 it was), the newest per key and scope, written only when it changes and committed with the run;
 `delete` takes a chat's facts out in the same commit as its chat file. The maintainer's instance
-then reads every instance's file and reconciles its basket (spine/facts/run.py) in the same run. The
+then reads every author's file and reconciles its basket (spine/facts/run.py) in the same run. The
 gate here is a fake verdict per chat, as wiring.gate_for hands the real one in (use_gate)."""
 from __future__ import annotations
 
@@ -24,8 +24,7 @@ from tests.wiki_helpers import (BASE, LORA, Wiki, commits, committed_files, git,
 pytestmark = needs_git
 
 USER = "tcgoellnitz"
-INSTANCE = "laptop"
-FACTS = f"_facts/{INSTANCE}.json"
+FACTS = f"_facts/{USER}.json"
 TODAY = date(2026, 12, 1)
 OTTO = "_facts/otto.json"
 PAGE = "homelab/ports.md"
@@ -47,28 +46,30 @@ def on(day: str) -> str:
 
 
 class _Own:
-    """A Wiki whose sink writes the facts file of USER's instance INSTANCE: `kinds` is the fake
-    gate's verdict per chat (deliver unless named)."""
+    """A Wiki whose sink writes the facts file of USER: `kinds` is the fake gate's verdict per
+    chat (deliver unless named)."""
 
     def __init__(self, tmp_path):
         self.wiki = Wiki(tmp_path)
         self.kinds: dict[str, str] = {}
 
     def build(self, *, accepts=("chats", "facts"), gate: bool = True, pages: bool = False,
-              replies=None, instance: str | None = INSTANCE):
+              replies=None, author: str = USER):
         """Build the sink anew as the next command does: with `facts` in `accepts` a
-        FactsSetup for USER; with `replies` USER is the maintainer: the setup gets a
+        FactsSetup for `author`; with `replies` they are the maintainer: the setup gets a
         FakeChatClient of them (kept in `client`) and the SSOT file; with `gate` the fake
-        verdict handed in (gate_for), else none (as sink_for builds it)."""
+        verdict handed in and whether this SSOT knows a chat (gate_for), else none (as sink_for
+        builds it)."""
         self.client = None if replies is None else FakeChatClient(list(replies))
-        facts = (FactsSetup(USER, self.wiki.store.recent, 30, today=lambda: TODAY,
+        facts = (FactsSetup(author, self.wiki.store.recent, 30, today=lambda: TODAY,
                             client=self.client,
                             db=None if replies is None else self.wiki.db)
                  if "facts" in accepts else None)
-        self.wiki.use(pages=pages, author=USER, instance=instance,
+        self.wiki.use(pages=pages, author=author,
                       accepts_chats="chats" in accepts, facts=facts)
         if gate:
-            self.wiki.sink.use_gate(lambda doc: Verdict(self.kinds.get(doc, "deliver")))
+            self.wiki.sink.use_gate(lambda doc: Verdict(self.kinds.get(doc, "deliver")),
+                                    self.wiki.log.knows)
 
     def chat(self, fixture: str, *, day: str = "11-20", facts=None, tags=("homelab",),
              title: str = "Hindsight setup") -> str:
@@ -276,19 +277,53 @@ def test_delete_removes_facts_in_same_commit(own):
     assert json.loads(own.wiki.text(FACTS))["author"] == USER      # the file keeps its author
 
 
-def test_delete_takes_facts_only_out_of_this_instances_file(own):
-    """Delete takes the chat's facts out of this instance's own file only: another instance's
-    file, of the same author and with the same chat, stays as it is (that instance deletes
-    the chat itself)."""
+def _other_instances(own, *, day: str = "2026-11-25", value: str = "3001") -> dict:
+    """Add to USER's facts file an entry of a chat this instance's SSOT does not know (another
+    instance of USER shares it), committed; the entry."""
+    data = json.loads(own.wiki.text(FACTS))
+    entry = {"topic": "homelab", "key": "grafana port", "value": value, "scope": "mini",
+             "kind": "port", "status": "confirmed", "origin": "observed", "tags": ["homelab"],
+             "chat_id": "c-mini", "chat_date": day, "title": "On the mini", "chat_path": None}
+    data["facts"].append(entry)
+    own.hand(FACTS, json.dumps(data))
+    return entry
+
+
+def test_delete_leaves_the_entries_of_another_instances_chats(own):
+    """Delete takes the deleted chat's facts out of the author's file; the entries of a chat
+    this instance does not know (another instance of the author shares it) stay."""
     own.build()
     a = own.chat(BASE)
     own.sync()
-    own.hand("_facts/mini.json", own.wiki.text(FACTS))
-    before = own.wiki.text("_facts/mini.json")
+    other = _other_instances(own)
     own.build(accepts=(), gate=False)
     own.wiki.sink.delete([a])
+    assert own.entries() == [other]
+
+
+def test_the_entries_of_a_chat_this_instance_does_not_know_stay(own):
+    """An author with a second instance has the one file `_facts/<author>.json`: a run decides
+    on the chats this instance knows and leaves the others' entries as they are, until their
+    chat is too old; the gate is not asked about them."""
+    own.build()
+    a = own.chat(BASE)
+    own.sync()
+    other = _other_instances(own)
+    own.build()
+    own.sync()
+    assert [e["chat_id"] for e in own.entries()] == sorted([a, "c-mini"], key=lambda c: (
+        "grafana port" if c == "c-mini" else "hindsight port"))
+    own.kinds[a] = "excluded"                        # no longer shared here
+    own.build()
+    own.sync()
+    assert own.entries() == [other]
+    _ = _other_instances  # the entry of a chat older than max_chat_age_days leaves, whoever's
+    data = json.loads(own.wiki.text(FACTS))
+    data["facts"][0]["chat_date"] = "2026-10-01"
+    own.hand(FACTS, json.dumps(data))
+    own.build()
+    own.sync()
     assert own.entries() == []
-    assert own.wiki.text("_facts/mini.json") == before
 
 
 def test_delete_commits_a_smaller_facts_file_alone(own):
@@ -305,10 +340,9 @@ def test_delete_commits_a_smaller_facts_file_alone(own):
     assert len(commits(own.wiki.repo)) == n + 1
 
 
-def test_prepare_wiki_gives_the_facts_setup_with_or_without_an_instance(tmp_path, close_after):
-    """The author no longer names the facts file: _prepare_wiki gives a wiki that accepts facts
-    its FactsSetup whatever the instance; a missing instance is the facts step's facts_error
-    (test_without_an_instance_the_facts_step_is_a_facts_error), not a refused sink."""
+def test_prepare_wiki_gives_the_facts_setup(tmp_path, close_after):
+    """_prepare_wiki gives a wiki that accepts facts its FactsSetup, of the author; a wiki that
+    does not accept facts gets none."""
     from spine import wiring
     from spine.config import EnrichConfig, SinkConfig
     from spine.enrich import EnrichStore
@@ -319,68 +353,36 @@ def test_prepare_wiki_gives_the_facts_setup_with_or_without_an_instance(tmp_path
     enrich = EnrichConfig(base_url="http://x", model="m", tags=str(tmp_path / "tags.txt"))
     store = close_after(EnrichStore(tmp_path / "t.db"))
     db = tmp_path / "t.db"
-    for instance in (INSTANCE, None):
-        prepared = wiring._prepare_wiki(ResolvedSink(config, author=USER, instance=instance),
-                                        enrich, store, None, db)
-        setup = prepared["facts"]
-        assert (setup.user, setup.max_chat_age_days, setup.recent) == (USER, 30, store.recent)
+    prepared = wiring._prepare_wiki(ResolvedSink(config, author=USER), enrich, store, None, db)
+    setup = prepared["facts"]
+    assert (setup.user, setup.max_chat_age_days, setup.recent) == (USER, 30, store.recent)
     write_wiki_settings(repo, accepts=["chats"], pages=False)
     assert "facts" not in wiring._prepare_wiki(ResolvedSink(config, author=USER), enrich,
                                                store, None, db)
 
 
-def test_without_an_instance_the_facts_step_is_a_facts_error(own):
-    """A wiki that accepts facts on an instance without `instance`: no facts file is written
-    (there is no name for it) and the basket does not run (this instance's facts would be
-    missing from it, and their open entries deleted): the coded wiki.instance_missing is
-    `facts_error` (rc 2). The chat files are written and committed all the same."""
+def test_an_author_that_cannot_name_a_file_is_a_facts_error(own):
+    """A wiki that accepts facts and an author whose name cannot be a file's (a slash): no
+    facts file is written and the basket does not run (this author's facts would be missing
+    from it, and their open entries deleted): the coded wiki.facts_author is `facts_error`
+    (rc 2). The chat files are written and committed all the same."""
     from spine.cli import _print_finish
     own.hand(PAGE, PAGE_TEXT)
     own.otto()
-    own.build(instance=None, replies=[])
+    own.build(author="a/b", replies=[])
     a = own.chat(BASE)
     summary = own.sync()
     finish = summary.finish
-    assert finish["facts_error"].startswith("this wiki accepts facts: spine.toml needs a "
-                                            "top-level instance = ")
-    assert [m.code for m in finish["facts_error"].messages] == ["wiki.instance_missing"]
+    assert finish["facts_error"] == ("this wiki accepts facts: the author 'a/b' cannot name "
+                                     "the facts file _facts/<author>.json: the name has a "
+                                     "slash or a backslash")
+    assert [m.code for m in finish["facts_error"].messages] == ["wiki.facts_author"]
     assert sorted(p.name for p in (own.wiki.repo / "_facts").iterdir()) == ["otto.json"]
     assert own.inbox_rows() == 0 and own.client.calls == []
     assert own.wiki.path_of(a) in committed_files(own.wiki.repo)
     assert _print_finish(finish) is True
     own.wiki.sink.delete([a])                        # no own file: nothing to take out
     assert sorted(p.name for p in (own.wiki.repo / "_facts").iterdir()) == ["otto.json"]
-
-
-def test_same_chat_in_two_instances_files_is_one_entry_and_one_proposal(own):
-    """Two instances of one author share the same chat (the same document_id in both files,
-    here the laptop's file and the mini's, which holds the same entry): the maintainer's basket
-    gets one entry and one proposal for it, with the author as its user; not two, not none."""
-    own.hand(PAGE, PAGE_TEXT)
-    own.build()                                      # not the maintainer yet: no basket
-    a = own.chat(BASE, facts=[hard_fact("3001", key="grafana port")])
-    own.sync()
-    own.hand("_facts/mini.json", own.wiki.text(FACTS))
-    assert json.loads(own.wiki.text("_facts/mini.json"))["author"] == USER
-    own.build(replies=[routes(PAGE), json.dumps({"edits": [GRAFANA]})])
-    summary = own.sync()
-    assert "facts_files" not in summary.finish and "facts_error" not in summary.finish
-    assert summary.finish["facts_new"] == 1 and own.inbox_rows() == 1
-    (proposal,) = own.proposals()
-    (entry,) = proposal.entries
-    assert (entry.fact.user, entry.fact.document_id, entry.fact.value) == (USER, a, "3001")
-    # The mini enriched the chat anew: another value for the same chat. Still one entry,
-    # whichever file is read first (newest: the greater entry), its proposal dropped as for
-    # any new value.
-    mini = json.loads(own.wiki.text("_facts/mini.json"))
-    mini["facts"][0]["value"] = "3002"
-    own.hand("_facts/mini.json", json.dumps(mini))
-    own.build(replies=[routes(PAGE), json.dumps({"edits": [
-        {**GRAFANA, "new": "| 3002 | Grafana |"}]})])
-    summary = own.sync()
-    assert own.inbox_rows() == 1
-    (proposal,) = own.proposals()
-    assert [e.fact.value for e in proposal.entries] == ["3002"]
 
 
 @pytest.mark.parametrize("maintainer, decides", [(USER, True), ("otto", False)])
@@ -419,15 +421,16 @@ def test_gate_for_hands_the_gate_to_the_sink(monkeypatch):
         enrichment = None
         handed = None
 
-        def use_gate(self, verdict):
-            self.handed = verdict
+        def use_gate(self, verdict, known):
+            self.handed = (verdict, known)
 
     built = Built()
+    log = SimpleNamespace(knows=lambda chat_id: chat_id == "a")
     resolved = ResolvedSink(SinkConfig(name="wiki", provider="wiki"))
     monkeypatch.setattr(wiring, "prepared_sink_for", lambda *a, **k: (resolved, built))
-    _, sink, gate = wiring.gate_for(SimpleNamespace(enrich=None), resolved.config, log=None,
+    _, sink, gate = wiring.gate_for(SimpleNamespace(enrich=None), resolved.config, log=log,
                                     enrich_store=None, approval_store=None, tag_error=None)
-    assert sink is built and built.handed == gate.verdict
+    assert sink is built and built.handed == (gate.verdict, log.knows)
 
 
 def routes(*paths) -> str:
@@ -607,24 +610,24 @@ def test_problem_paths_are_stored_safely(own, monkeypatch):
 
 # --- two instances on one forge: the central path --------------------------------------------
 
-@pytest.mark.parametrize("second", [("otto", "otto"), (USER, "mini")],
+@pytest.mark.parametrize("other_author", ["otto", USER],
                          ids=["two authors", "one author, two instances"])
-def test_two_instances_push_at_once_and_the_maintainer_reads_both_files(tmp_path, second):
-    """Two instances share a wiki on a forge (a bare origin): each writes its own facts file
-    `_facts/<instance>.json` with its author, also when both have the same author (a laptop and
-    a Mac mini of one user: the files do not overwrite each other). The maintainer pushes first;
-    the other instance, which pulled before that, is behind: git refuses its push, it merges
-    origin and pushes again. Both files are on origin, and the maintainer's next run (pull, then
-    the run) reads both and reconciles them: no fact lost, each with its author."""
+def test_two_instances_push_at_once_and_the_maintainer_reads_all_facts(tmp_path, other_author):
+    """Two instances share a wiki on a forge (a bare origin). The maintainer pushes first; the
+    other instance, which pulled before that, is behind: git refuses its push, it merges origin
+    and pushes again. Two authors have a file each. Two instances of one author (a laptop and a
+    Mac mini) write the one file `_facts/<author>.json`: the merge conflict in it merges both
+    sides, and each instance leaves the entries of the other's chats as they are. Either way
+    the maintainer's next run (pull, then the run) reads all facts: none lost, each with its
+    author."""
     from spine.wiki.publish import Publisher
     from tests.wiki_helpers import FakeForge
-    other_author, other_instance = second
     origin = tmp_path / "o" / "wiki.git"
     git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(origin))
     seed = write_wiki_settings(init_repo(tmp_path / "seed"), maintainer=USER,
                                accepts=["chats", "facts"], pages=False)
     git(seed, "push", "-q", str(origin), "HEAD:refs/heads/main")
-    authors = {INSTANCE: USER, other_instance: other_author}
+    authors = {"laptop": USER, "mini": other_author}
     wikis: dict[str, Wiki] = {}
     clients: dict[str, FakeChatClient] = {}
     try:
@@ -647,12 +650,12 @@ def test_two_instances_push_at_once_and_the_maintainer_reads_both_files(tmp_path
                                db=wiki.db if maintainer else None)
             publisher = Publisher(wiki.repo, FakeForge(), clone_url=str(origin),
                                   token="t", token_source="token_env T")
-            wiki.use(pages=False, author=author, instance=instance, accepts_chats=True,
+            wiki.use(pages=False, author=author, accepts_chats=True,
                      facts=facts, publisher=publisher)
-            wiki.sink.use_gate(lambda doc: Verdict("deliver"))
+            wiki.sink.use_gate(lambda doc: Verdict("deliver"), wiki.log.knows)
             return wiki
 
-        mine, other = build(INSTANCE), build(other_instance)
+        mine, other = build("laptop"), build("mini")
         for wiki, fixture, fact in ((mine, BASE, hard_fact()),
                                     (other, LORA, hard_fact("3001", key="grafana port"))):
             doc = wiki.ingest(fixture)
@@ -666,12 +669,14 @@ def test_two_instances_push_at_once_and_the_maintainer_reads_both_files(tmp_path
         behind = other.runner.sync()                 # pulled before the maintainer's push
         assert (behind.n_failed, behind.finish_error) == (0, None)
         assert (behind.finish["pushed"], behind.finish["push_retries"]) == ("main", 1)
+        assert other.sink.publisher.facts_kept == []         # merged, nothing lost
         on_origin = git(origin, "ls-tree", "-r", "--name-only", "main").stdout.split()
-        theirs = f"_facts/{other_instance}.json"
-        assert {FACTS, theirs} <= set(on_origin)
-        shown = git(origin, "show", f"main:{theirs}").stdout
-        assert json.loads(shown)["author"] == other_author
-        mine = build(INSTANCE)
+        files = {f"_facts/{author}.json" for author in authors.values()}
+        assert files == {name for name in on_origin if name.startswith("_facts/")}
+        keys = sorted(entry["key"] for name in files
+                      for entry in json.loads(git(origin, "show", f"main:{name}").stdout)["facts"])
+        assert keys == ["grafana port", "hindsight port"]
+        mine = build("laptop")
         mine.sink.pull()
         again = mine.runner.sync()
         assert (again.n_failed, again.finish_error) == (0, None)
@@ -681,7 +686,9 @@ def test_two_instances_push_at_once_and_the_maintainer_reads_both_files(tmp_path
             rows = store._con.execute("SELECT user, key, value FROM fact_inbox "
                                       "ORDER BY key").fetchall()
         assert rows == [(other_author, "grafana port", "3001"), (USER, "hindsight port", "8888")]
-        assert clients[INSTANCE].calls == []
+        assert clients["laptop"].calls == []
+        # The laptop's run left the mini's entry in the file (it does not know that chat).
+        assert not again.finish.get("committed") or FACTS not in committed_files(mine.repo)
     finally:
         for wiki in wikis.values():
             wiki.close()

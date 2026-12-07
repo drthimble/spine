@@ -227,7 +227,6 @@ class SettingsView:
     hindsight: tuple[HindsightForm, ...]
     author: str                   # the top-level author, "" without one
     author_email: str             # the top-level author_email, "" without one
-    instance: str                 # the top-level instance, "" without one
     batch: int
     # (sink name, its tags) per wiki whose _meta/tags.txt brings tags, in spine.toml order.
     wiki_tags: tuple[tuple[str, tuple[str, ...]], ...] = ()
@@ -316,7 +315,6 @@ def read_settings(instance: Instance) -> SettingsView:
                         for name, s in sinks.items() if s.get("provider") == "hindsight"),
         author=_str(data, "author"),
         author_email=_str(data, "author_email"),
-        instance=_str(data, "instance"),
         batch=app.enrich_batch,
         # sources[0] is the own list (any sources are), the rest the wikis' (a wiki sink may be
         # named "own" too).
@@ -338,7 +336,7 @@ def _unreadable(message: str, config_dir: Path) -> SettingsView:
     return SettingsView(config_error=message, app_error=message, editable=False, sources=(),
                         enrich=None, tags_text="", tag_count=None, tag_names=None,
                         tags_elsewhere=None, wiki=None, other_wikis=(), hindsight=(), author="",
-                        author_email="", instance="", batch=DEFAULT_ENRICH_BATCH, **_languages(config_dir))
+                        author_email="", batch=DEFAULT_ENRICH_BATCH, **_languages(config_dir))
 
 
 def _languages(config_dir: Path) -> dict:

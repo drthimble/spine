@@ -106,12 +106,12 @@ that fails skips the wiki before anything is written or pushed (`sink 'wiki': <r
 **A conflict** in spine's generated files alone resolves itself: spine takes its own side of
 `README.md`, `INDEX.md`, the year lists, `_meta/mapping.toml`, `_meta/candidates.md`,
 `_meta/review.md`, `_meta/paths.toml`, every file below `_meta/pages/`, `SCHEMA.md`,
-`wiki-schema.toml` and the facts files `_facts/<instance>.json` (each instance writes only its
-own; only two instances with the same `instance` write one, and should not: see
-[Facts](facts.md#your-facts-file-_factsinstancejson)), and commits the merge. A facts file
-resolved so is named, as it means a second writer: `WARNING: _facts/<instance>.json was changed
-elsewhere: is the instance name used twice?` at the end of the command's output, a warning of
-the run, rc 2. Spine's topic
+`wiki-schema.toml`, and commits the merge. A facts file `_facts/<author>.json` in conflict (two
+instances of one author wrote it at once: see
+[Facts](facts.md#one-author-several-instances)) gets both sides merged, per key the newest
+chat. Only where a side is no facts file of that author (a hand edit) spine takes its own side
+and names the file: `WARNING: _facts/<author>.json was changed elsewhere and could not be
+merged: …` at the end of the command's output, a warning of the run, rc 2. Spine's topic
 pages count too: a conflicted file is one when its own side has `author: spine` and its path is
 in its `_meta/paths.toml`. Where the page was adopted on the forge (it has another `author`
 there), the person's side wins, also when the person moved the page; otherwise spine's side.

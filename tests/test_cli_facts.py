@@ -34,8 +34,7 @@ repo = "facts"
 PAGE = "homelab/ports.md"
 PAGE_TEXT = ("---\nauthor: otto\ntags: [homelab]\ndescription: Ports of the homelab services\n"
              "---\n# Ports\n\n| Port | Service |\n|------|---------|\n| 3000 | Grafana |\n")
-INSTANCE_LINE = 'instance = "laptop"\n'
-OWN_FILE = "_facts/laptop.json"
+OWN_FILE = f"_facts/{AUTHOR}.json"
 
 
 def hard_fact(value: str = "3001", key: str = "Grafana port", scope: str = "mini") -> dict:
@@ -110,7 +109,7 @@ class _FactsSetup:
             return client
 
         monkeypatch.setattr(wiring, "build_llm_client", build)
-        self.cfg = toml(tmp_path, f'db = "{self.db}"\n' + AUTHOR_LINE + INSTANCE_LINE + FACTS
+        self.cfg = toml(tmp_path, f'db = "{self.db}"\n' + AUTHOR_LINE + FACTS
                         + enrich_block(tmp_path))
 
     def proposals(self):
@@ -144,20 +143,21 @@ def test_sync_runs_the_facts_step_and_prints_its_counts(tmp_path, monkeypatch, c
 
 
 @needs_git
-def test_sync_without_an_instance_is_a_facts_error(tmp_path, monkeypatch, capsys):
-    """A wiki that accepts facts on an instance without `instance` in spine.toml: the run says
-    so (`FACTS ERROR this wiki accepts facts: …`, rc 2), writes no facts file and runs no
-    basket; nothing is asked of the LLM."""
+def test_sync_with_an_author_that_cannot_name_a_file_is_a_facts_error(tmp_path, monkeypatch,
+                                                                      capsys):
+    """A wiki that accepts facts and an `author` whose name cannot be a file's (a slash): the
+    run says so (`FACTS ERROR this wiki accepts facts: …`, rc 2), writes no facts file and runs
+    no basket; nothing is asked of the LLM."""
     from tests.wiki_helpers import git
     s = _FactsSetup(tmp_path, monkeypatch)
-    s.cfg.write_text(s.cfg.read_text(encoding="utf-8").replace(INSTANCE_LINE, ""),
+    s.cfg.write_text(s.cfg.read_text(encoding="utf-8").replace(AUTHOR_LINE, 'author = "a/b"\n'),
                      encoding="utf-8")
     s.replies = []
     capsys.readouterr()
     assert main(["sync", "--config", str(s.cfg)]) == 2
     out = capsys.readouterr().out
-    assert ("  FACTS ERROR this wiki accepts facts: spine.toml needs a top-level instance = "
-            '"...", the name of this instance\'s facts file _facts/<instance>.json') in out
+    assert ("  FACTS ERROR this wiki accepts facts: the author 'a/b' cannot name the facts "
+            "file _facts/<author>.json: the name has a slash or a backslash") in out
     assert runs(s.db)[0].rc == 2
     assert s.proposals() == []
     assert "_facts/" not in git(s.origin, "ls-tree", "-r", "--name-only", "main").stdout
