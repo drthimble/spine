@@ -5,6 +5,7 @@ context"), read from the SSOT
 (read-only) and the pages in the sink's clone; it decides only by running `spine facts
 confirm|reject|release IDs --sink NAME` as a job (tests/app_fake_spine.py in place of
 `python -m spine`); the navigation counts the open proposals."""
+import json
 import re
 import sqlite3
 from contextlib import closing
@@ -19,7 +20,7 @@ from spine.log import EventLog                                  # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.facts import read_facts                  # noqa: E402
 from tests.app_helpers import (BASE, OWN, TIMEOUT, app, client, in_english,  # noqa: E402,F401
-                               runner, secret)
+                               runner, secret, wait_until)
 from tests.app_html import Node, english_page, parse           # noqa: E402
 from tests.helpers import AUTHOR, AUTHOR_LINE, ingest_copy      # noqa: E402
 from tests.wiki_helpers import write_wiki_settings             # noqa: E402
@@ -166,6 +167,24 @@ def test_reject_starts_job(client, inst, runner):
     job = runner.current()
     assert job.title == "Ablehnen: facts" and job.wait(TIMEOUT)
     assert [s.argv for s in job.steps] == [("facts", "reject", str(pid), "--sink", "facts")]
+
+
+def test_the_page_shows_the_job_and_returns_to_itself(client, inst, runner):
+    """While a decision runs, the page's run panel polls for the facts page, and once the job
+    ended the browser is sent back there, not to the overview."""
+    (inst.home / "fake.json").write_text(json.dumps([{"lines": ["rejected x"],
+                                                      "wait_for": "go"}]), encoding="utf-8")
+    pid = _ids(inst)["| 3001 | Grafana |"]
+    client.post(f"{BASE}/facts/reject", headers=OWN, data={"sink": "facts", "id": str(pid)})
+    job = runner.current()
+    wait_until(lambda: "waiting" in job.tail(100))
+    assert _page(client).one("#run")["hx-get"] == "/run?back=facts"
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    response = client.get(f"{BASE}/run", query_string={"back": "facts"})
+    assert response.headers["HX-Redirect"] == "/facts"
+    response = client.post(f"{BASE}/run/cancel", data={"back": "facts"}, headers=OWN)
+    assert response.headers["Location"] == "/facts"
 
 
 def test_match_again_starts_release_job(client, inst, runner):

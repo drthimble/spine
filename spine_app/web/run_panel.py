@@ -80,6 +80,7 @@ COUNT_KEYS = {"enrich": text_key("run.count_chats"),
 # anything else is the overview. Each page of the settings (its blueprint) is one of its own.
 SETTINGS_PAGES = ("sources", "processing", "sinks", "data")
 RUN_BACK = {"overview": ("overview.page", ()), "approvals": ("approvals.page", ()),
+            "facts": ("facts.page", ()),
             "chats": ("chats.page", ()), "chat": ("chats.chat", ("id", "sink")),
             **{page: (f"{page}.page", ()) for page in SETTINGS_PAGES}}
 # The page of RUN_BACK a request shows, by its endpoint (a chat's page, also as a refused save of
@@ -87,7 +88,7 @@ RUN_BACK = {"overview": ("overview.page", ()), "approvals": ("approvals.page", (
 # overview. A page a POST rendered (a preview, a page of the settings after a refused form)
 # returns to the page it belongs to.
 PAGE_BACK = {"chats.chat": "chat", "chats.edit": "chat", "approvals": "approvals",
-             "chats": "chats", **{page: page for page in SETTINGS_PAGES}}
+             "facts": "facts", "chats": "chats", **{page: page for page in SETTINGS_PAGES}}
 
 
 def start_job(title: str, plan: Plan, *, cancellable: bool = True) -> str | None:
