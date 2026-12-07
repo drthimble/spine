@@ -24,6 +24,7 @@ from spine.wiki.pagefile import (
     content_chars,
     data_path,
     dump_page_data,
+    folder_lines,
     is_date,
     links_template_findings,
     load_links_template,
@@ -795,9 +796,73 @@ def test_link_page_lists_human_pages_by_encoded_paths_across_folders():
     ctx = _ctx(pages={mains.ref: mains, other.ref: other, agent.ref: agent})
     path = "kitchen/vegan/seitan-7f3a9c.md"
     text = render_link_page("kitchen/vegan/seitan", ctx, LINKS_TEMPLATE, path=path)
-    assert "\n- [Mains](../Mains%20%C3%96.md)\n- [Seitan](../../notes/kitchen/seitan.md)\n" in text
+    assert ("\n- kitchen/\n  - [Mains](../Mains%20%C3%96.md)\n"
+            "- notes/kitchen/\n  - [Seitan](../../notes/kitchen/seitan.md)\n") in text
     assert "agent" not in _body(text).lower() and parse_front_matter(text)["sources"] == 2
     exists = {mains.path, other.path}.__contains__
+    assert validate_page(text, template_headings(LINKS_TEMPLATE), exists, path,
+                         synthesized=False) == []
+
+
+def _titles(*paths: str) -> list[str]:
+    """folder_lines of pages at `paths`, each shown by its path's stem in capitals."""
+    pages = [_human(path, path.rsplit("/", 1)[-1].removesuffix(".md").upper()) for path in paths]
+    return folder_lines(pages, lambda page: page.title)
+
+
+def test_folder_lines_of_one_folder_are_flat_by_path():
+    assert _titles("garden/b.md", "garden/a.md") == ["- A", "- B"]
+    assert _titles("top.md") == ["- TOP"]
+    assert folder_lines([], lambda page: page.title) == []
+
+
+def test_folder_lines_follow_the_folders_and_a_readme_leads_its_folder():
+    """People put pages into folders for a reason: the list follows them. A folder's README.md
+    is its index page and leads it, the folder's other pages and folders indented below; a
+    folder without one is named. The folder all pages share is not shown."""
+    assert _titles("kitchen/weizensauerteig.md", "kitchen/README.md",
+                   "kitchen/bread/feinbrot.md", "kitchen/bread/README.md",
+                   "kitchen/drinks/zombie.md", "kitchen/drinks/saurer.md") == [
+        "- README",
+        "  - WEIZENSAUERTEIG",
+        "  - README",
+        "    - FEINBROT",
+        "  - drinks/",
+        "    - SAURER",
+        "    - ZOMBIE",
+    ]
+
+
+def test_folder_lines_without_a_shared_folder_name_every_folder():
+    """Folders that hold no listed page themselves share a line; a name is escaped."""
+    assert _titles("homelab/hosts.md", "notes/2026/q[1]/hermes.md", "top.md") == [
+        "- TOP",
+        "- homelab/",
+        "  - HOSTS",
+        "- notes/2026/q\\[1\\]/",
+        "  - HERMES",
+    ]
+
+
+def test_folder_lines_start_at_a_depth():
+    assert folder_lines([_human("a/README.md", "A"), _human("a/b.md", "B")],
+                        lambda page: page.title, 2) == ["    - A", "      - B"]
+
+
+def test_link_page_follows_the_folders_of_its_pages():
+    index = _human("kitchen/README.md", "Rezepte", description="Das Rezeptbuch")
+    bread = _human("kitchen/bread/README.md", "Brote")
+    fein = _human("kitchen/bread/feinbrot.md", "Feinbrot", description="hell, mit Sauerteig")
+    zombie = _human("kitchen/drinks/zombie.md", "Zombie")
+    ctx = _ctx(pages={page.ref: page for page in (zombie, fein, bread, index)})
+    path = "kitchen/kitchen-7f3a9c.md"
+    text = render_link_page("kitchen", ctx, LINKS_TEMPLATE, path=path)
+    assert ("\n- [Rezepte](README.md) — Das Rezeptbuch\n"
+            "  - [Brote](bread/README.md)\n"
+            "    - [Feinbrot](bread/feinbrot.md) — hell, mit Sauerteig\n"
+            "  - drinks/\n"
+            "    - [Zombie](drinks/zombie.md)\n") in text
+    exists = {page.path for page in (zombie, fein, bread, index)}.__contains__
     assert validate_page(text, template_headings(LINKS_TEMPLATE), exists, path,
                          synthesized=False) == []
 

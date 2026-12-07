@@ -17,7 +17,7 @@ import posixpath
 import re
 import tomllib
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from datetime import date
 from itertools import count
 from pathlib import Path
@@ -180,6 +180,10 @@ class PageData:
     split_checked: int | None = None
     split_on: str | None = None
     split_into: tuple[str, ...] = ()
+
+
+# A folder's index page, as a person writes it: it leads its folder in a list (folder_lines).
+INDEX_PAGE = "README.md"
 
 
 @dataclass(frozen=True)
@@ -425,8 +429,9 @@ def render_link_page(topic: str, ctx: PageContext, template: str, *, path: str) 
     `parent_topic`, `updated` the newest of the listed pages', `synthesized: false`, `sources`
     the number of listed pages, `stale_after: "never"`: it states nothing itself, so it never
     goes out of date), a blank line, then `template` (a checked link list template
-    text) filled in: `$title`, `$pages` (per human page of `ctx.pages` by path, a link by its
-    title, with ` — ` and its description if it has one; an agent page is never listed),
+    text) filled in: `$title`, `$pages` (the human pages of `ctx.pages` by their folders,
+    folder_lines, each a link by its title, with ` — ` and its description if it has one; an
+    agent page is never listed),
     `$subtopics` and `$related` as on a page (render_page)."""
     at = posixpath.dirname(path)
     pages = sorted((page for page in ctx.pages.values() if page.kind == "human"),
@@ -438,13 +443,67 @@ def render_link_page(topic: str, ctx: PageContext, template: str, *, path: str) 
              "synthesized": False, "sources": len(pages), "stale_after": "never"}
     related = ([f"↑ {_link(ctx.parent, at, ' ')}"] if ctx.parent else []) + [
         _link(link, at, " ") for link in ctx.see_also + ctx.related]
-    lines = (f"- [{escape(page.title)}]({_href(page.path, at)})"
-             + (f" — {escape(page.description)}" if one_line(page.description) else "")
-             for page in pages)
+    lines = folder_lines(pages, lambda page: (
+        f"[{escape(page.title)}]({_href(page.path, at)})"
+        + (f" — {escape(page.description)}" if one_line(page.description) else "")))
     body = Template(template).substitute(
         title=one_line(title), pages=_lines(lines), related=" · ".join(related) or NONE,
         subtopics=_lines(f"- {_link(link, at, ': ')}" for link in ctx.subtopics))
     return _page(_head(front), body)
+
+
+@dataclass
+class _Folder:
+    """A folder of folder_lines: the pages that lie in it, by path, and its folders by name."""
+    pages: list[PageRecord] = field(default_factory=list)
+    folders: dict[str, _Folder] = field(default_factory=dict)
+
+
+def folder_lines(pages: Iterable[PageRecord], line: Callable[[PageRecord], str],
+                 depth: int = 0) -> list[str]:
+    """The list items of `pages` (each shown as `line(page)`), following the folders they lie
+    in: people put pages into folders for a reason, so the folders are the outline. Below the
+    folder all pages share (never shown), each folder's pages by path, then its folders by
+    name, one level deeper per folder. A folder's `README.md` is its index page and leads it:
+    the folder's other pages and folders are indented below it. A folder without one is named
+    (`bread/`, escaped; folders that hold no listed page share a line, `notes/2026/`); the
+    shared folder without one has no line of its own. Each level is two blanks, from `depth`
+    on."""
+    ordered = sorted(pages, key=lambda page: page.path)
+    parts = [page.path.split("/")[:-1] for page in ordered]
+    shared = 0
+    while parts and all(len(folders) > shared and folders[shared] == parts[0][shared]
+                        for folders in parts):
+        shared += 1
+    top = _Folder()
+    for page, folders in zip(ordered, parts):
+        node = top
+        for name in folders[shared:]:
+            node = node.folders.setdefault(name, _Folder())
+        node.pages.append(page)
+    return _folder_items(top, "", line, depth)
+
+
+def _folder_items(node: _Folder, name: str, line: Callable[[PageRecord], str],
+                  depth: int) -> list[str]:
+    """The items of the folder `node`, shown as `name` ("" for the shared folder), at `depth`
+    (folder_lines)."""
+    while name and not node.pages and len(node.folders) == 1:
+        (below, node), = node.folders.items()
+        name = f"{name}/{below}"
+    index = next((page for page in node.pages
+                  if posixpath.basename(page.path) == INDEX_PAGE), None)
+    items = []
+    if index is not None:
+        items.append(f"{'  ' * depth}- {line(index)}")
+    elif name:
+        items.append(f"{'  ' * depth}- {escape(name)}/")
+    if items:
+        depth += 1
+    items += [f"{'  ' * depth}- {line(page)}" for page in node.pages if page is not index]
+    for below in sorted(node.folders):
+        items += _folder_items(node.folders[below], below, line, depth)
+    return items
 
 
 def validate_page(text: str, headings: Sequence[str], exists: Callable[[str], bool],

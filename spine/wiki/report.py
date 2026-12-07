@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from spine.wiki.chatfile import one_line
-from spine.wiki.pagefile import escape
+from spine.wiki.pagefile import INDEX_PAGE, escape, folder_lines
 from spine.wiki.plan import page_parent
 from spine.wiki.records import PageRecord
 from spine.wiki.topics import ChatRecord, Rules, Topic, TopicModel
@@ -46,8 +46,11 @@ def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
     chat, else the newest `updated` of their pages; one without either is not listed), newest
     first, then by id, at most `rules.recent_limit`, each with that day; per tag (the first
     segment, alphabetically) one line of its topics with a page and no ancestor in the index
-    (_shown), by their link text. A topic without a page shows nowhere; a tag without such a
-    topic has no line. `chats` are the chats `model` was built from."""
+    (_shown), by their link text, and below it the index pages people wrote (the `README.md`
+    files among the human pages of the tag's topics), by their folders
+    (pagefile.folder_lines): the entry page leads to the hand-written indexes. A topic without
+    a page shows nowhere; a tag without such a topic has no line. `chats` are the chats
+    `model` was built from."""
     linked = _linked(pages)
     dated = sorted(((day, topic) for topic in linked
                     if (day := _day(model.topics.get(topic), pages[topic])) is not None),
@@ -62,8 +65,14 @@ def render_readme(name: str, model: TopicModel, chats: Sequence[ChatRecord],
     for tag in sorted({_tag(topic) for topic in top}):
         ordered = sorted((topic for topic in top if _tag(topic) == tag),
                          key=lambda topic: (pages[topic].title.casefold(), topic))
+        # The index pages people wrote, of every topic of the tag: each once, by its path.
+        indexes = {page.path: page for topic in linked if _tag(topic) == tag
+                   for page in pages[topic].pages
+                   if page.kind == "human" and posixpath.basename(page.path) == INDEX_PAGE}
+        items = folder_lines(indexes.values(), _source)
         tags.append(f"## {tag}\n\n"
-                    + " · ".join(_link(pages[topic]) for topic in ordered))
+                    + " · ".join(_link(pages[topic]) for topic in ordered)
+                    + ("\n\n" + "\n".join(items) if items else ""))
     return _fill(pack.readme, wiki=name, latest=_latest_in(chats, pages, loose, pack),
                  chats=pack.count("chats", len(chats)), pages=pack.count("pages", len(linked)),
                  years=f" · [{escape(pack.years)}](chats/)" if chats else "",
@@ -79,7 +88,8 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
     the tree of the topics (_shown: the promoted ones, dormant too, and every topic with a page,
     one only tags make too), each indented below its nearest ancestor in the tree
     (plan.page_parent), and below each topic, indented one more, its human and agent pages
-    (PageStatus.pages, _source_line); the pages without a valid tag (`loose`, by path;
+    (PageStatus.pages, _source) by their folders, a folder's `README.md` leading it
+    (pagefile.folder_lines); the pages without a valid tag (`loose`, by path;
     `$loose`); then the candidates with at least `rules.vocabulary_chats` chats (from this many
     on a candidate goes into the enrichment's vocabulary, so it grows towards a page; a topic
     of topics.toml is in it anyway) and the others (the shipped templates show only their
@@ -103,16 +113,14 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
             status = pages.get(topic)
             lines.append(_page_line(topic, model.topics.get(topic), status, depth, pack))
             if status is not None:
-                lines += [_source_line(page, depth + 1)
-                          for page in sorted(status.pages,
-                                             key=lambda page: (page.title.casefold(), page.path))]
+                lines += folder_lines(status.pages, _source, depth + 1)
         tree.append(f"## {tag}\n\n" + "\n".join(lines))
     return _fill(pack.index, latest=_latest_in(chats, pages, loose, pack),
                  chats=pack.count("chats", len(chats)),
                  topics=pack.count("topics", len(shown)),
                  pages=pack.count("pages", len(_linked(pages))),
                  tree="\n\n".join(tree),
-                 loose="\n".join(_source_line(page, 0)
+                 loose="\n".join(f"- {_source(page)}"
                                  for page in sorted(loose, key=lambda page: page.path))
                  or f"- {pack.none}",
                  vocabulary_chats=str(rules.vocabulary_chats),
@@ -355,11 +363,11 @@ def _page_line(topic_id: str, topic: Topic | None, status: PageStatus | None, de
     return f"{indent}- {head}{what}{fresh}"
 
 
-def _source_line(page: PageRecord, depth: int) -> str:
-    """The index line of a human or agent page, indented by `depth`: its title linked relative
-    to the repo root, an agent page with its `author` (` · agent:<client>`)."""
+def _source(page: PageRecord) -> str:
+    """A human or agent page in the index: its title linked relative to the repo root, an
+    agent page with its `author` (` · agent:<client>`)."""
     agent = f" · {escape(page.author)}" if page.kind == "agent" and page.author else ""
-    return f"{'  ' * depth}- [{escape(page.title)}]({quote(page.path)}){agent}"
+    return f"[{escape(page.title)}]({quote(page.path)}){agent}"
 
 
 def _web_link(text: str, url_of: Callable[[str], str] | None, path: str) -> str:

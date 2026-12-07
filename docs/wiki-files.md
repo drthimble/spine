@@ -285,12 +285,14 @@ that names two topics, or a subtopic with an alias anywhere above it is invalid,
   links to `INDEX.md` and, if the wiki has chats, `chats/`; under
   "recently added" the topics with a page by their newest chat (or page), newest first, each with
   that date, at most `recent_limit` of them (a key of the wiki's sink, default 10); then
-  per tag one line with its topics of the top level that have a page, linked by their titles. A
-  topic without a page shows only in `INDEX.md`.
+  per tag one line with its topics of the top level that have a page, linked by their titles,
+  and below it the index pages people wrote: every `README.md` among the human pages of the
+  tag's topics, nested by folder. A topic without a page shows only in `INDEX.md`.
 - **`INDEX.md`** is the full index: the counts, per tag the tree of its topics and dormant
   topics with their chats and dates (a topic with a page linked by the page's title and
   description, then the date of its last rebuild and the chats not yet in it; below it the pages
-  of people and agents tagged with it, and for a topic without chats their count), the pages
+  of people and agents tagged with it, by their folders as in a
+  [list of links](wiki-pages.md#topic-pages), and for a topic without chats their count), the pages
   without a valid tag under "pages without a topic", then the
   candidates with at least `vocabulary_chats` chats and the number of the others, linked to
   `_meta/candidates.md`, which lists them.

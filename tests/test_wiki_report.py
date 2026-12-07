@@ -391,8 +391,10 @@ def test_index_lists_tag_topics_their_pages_and_the_pages_without_a_topic(facts)
         "\n"
         "- [Homelab](homelab/homelab-bbbbbb.md) · 1 geprüfte Seite · 1 Agenten-Seite"
         " · neu aufgebaut 03.05.2026\n"
-        "  - [Hosts](homelab/hosts.md)\n"
-        "  - [Ports \\[8080\\]](notes/hermes.md) · agent:hermes\n"
+        "  - homelab/\n"
+        "    - [Hosts](homelab/hosts.md)\n"
+        "  - notes/\n"
+        "    - [Ports \\[8080\\]](notes/hermes.md) · agent:hermes\n"
         "  - [Backup Mac](homelab/backup-mac-cccccc.md) · 1 geprüfte Seite\n"
         "    - [Backup](homelab/backup.md)\n"
         "\n"
@@ -413,6 +415,49 @@ def test_index_lists_tag_topics_their_pages_and_the_pages_without_a_topic(facts)
     )
     # Without loose pages the section says none.
     assert "## Seiten ohne Thema\n\n- keine\n" in render_index(model, [], pages, Rules(), DE)
+
+
+@pytest.fixture
+def cookbook():
+    """A facts wiki with hand-written index pages: the topic kitchen, its pages in folders, two
+    of the folders with a README.md. (model, pages)."""
+    recipes = [human_page("kitchen/README.md", "Rezepte", "kitchen"),
+               human_page("kitchen/weizensauerteig.md", "Weizensauerteig", "kitchen"),
+               human_page("kitchen/bread/README.md", "Brote", "kitchen"),
+               human_page("kitchen/bread/feinbrot.md", "Feinbrot", "kitchen"),
+               human_page("kitchen/drinks/zombie.md", "Zombie", "kitchen")]
+    pages = {"kitchen": tag_status("kitchen", "kitchen/kitchen-aaaaaa.md", *recipes,
+                                   title="Kitchen")}
+    return build_model([], TopicsFile({}), {}, Rules(), TODAY), pages
+
+
+def test_index_lists_the_pages_of_a_topic_by_their_folders(cookbook):
+    """The pages below a topic follow their folders, a folder's README.md leading it
+    (pagefile.folder_lines), by path, not by title."""
+    model, pages = cookbook
+    assert ("- [Kitchen](kitchen/kitchen-aaaaaa.md) · 5 geprüfte Seiten\n"
+            "  - [Rezepte](kitchen/README.md)\n"
+            "    - [Weizensauerteig](kitchen/weizensauerteig.md)\n"
+            "    - [Brote](kitchen/bread/README.md)\n"
+            "      - [Feinbrot](kitchen/bread/feinbrot.md)\n"
+            "    - drinks/\n"
+            "      - [Zombie](kitchen/drinks/zombie.md)\n"
+            "\n## Seiten ohne Thema\n") in render_index(model, [], pages, Rules(), DE)
+
+
+def test_readme_shows_the_index_pages_people_wrote_by_their_folders(cookbook):
+    """The entry page leads to the hand-written indexes: below the topics of a tag, the
+    README.md pages among their pages, by folder. A tag without one has only its topics."""
+    model, pages = cookbook
+    hosts = human_page("homelab/hosts.md", "Hosts", "homelab")
+    pages = {**pages, "homelab": tag_status("homelab", "homelab/homelab-bbbbbb.md", hosts,
+                                            title="Homelab")}
+    text = render_readme("facts", model, [], pages, Rules(), DE)
+    assert text.endswith(
+        "## homelab\n\n[Homelab](homelab/homelab-bbbbbb.md)\n\n"
+        "## kitchen\n\n[Kitchen](kitchen/kitchen-aaaaaa.md)\n\n"
+        "- [Rezepte](kitchen/README.md)\n"
+        "  - [Brote](kitchen/bread/README.md)\n")
 
 
 def test_index_lists_the_human_pages_of_a_promoted_topic(tree):

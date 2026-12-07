@@ -86,7 +86,11 @@ any path outside `chats/` and the folders starting with `_`, is a source of the 
   `topics.toml`) takes its pages with it.
 - **A list of links without an LLM.** When only pages of people flow into a topic (no chat, no
   page of an agent), its page is a list: the topic's title (the last segment, words in capitals),
-  per page a link with its title and `description`, the subtopics and the related topics. No call
+  per page a link with its title and `description`, the subtopics and the related topics. The
+  links follow the folders the pages lie in, below the folder they all share: a folder's pages
+  by path, then its folders, one level deeper each. A folder's `README.md` is its index page
+  and leads it, the rest of the folder indented below; a folder without one is named
+  (`bread/`). No call
   is made and the page has no page data (`synthesized: false`); it never goes out of date
   (`stale_after: "never"`: it states nothing itself). When a chat or an agent page
   joins, the page is built anew (`new`).

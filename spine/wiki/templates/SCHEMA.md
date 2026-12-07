@@ -14,9 +14,11 @@ spine never writes it.
 ## Layout
 
 ```text
-README.md                       entry: newest topics, the top topics per tag
+README.md                       entry: newest topics, the top topics per tag, the index pages
+                                people wrote (a folder's README.md)
 INDEX.md                        index: the topic pages per tag as a tree, each with its pages of
-                                people and agents, the topic candidates with several chats
+                                people and agents by their folders, the topic candidates with
+                                several chats
 SCHEMA.md                       this file
 wiki-schema.toml                the kinds of pages, for Thalamus' wiki check
 chats/<year>/README.md          the chats of a year, newest first
@@ -94,6 +96,10 @@ page. spine never splits it into subtopics: a split moves chat files only.
 
 - **Only pages of people** (no chat, no page of an agent): the topic page is a list of links,
   with the title of each page and its `description`, written without a language model.
+- **Lists follow your folders.** Wherever spine lists the pages of a topic (a list of links,
+  `INDEX.md`), they stand by the folders they lie in. A folder's `README.md` is its index page:
+  it leads its folder, the folder's other pages and folders indented below it, and `README.md`
+  at the top links it per tag. A folder without one is named (`bread/`).
 - **Otherwise** it is a summary written by the language model. At its top, "Geprüft" links the
   pages of people it rests on (plain links, no ✓). A statement carries a ✓ and a link only when
   it is a verbatim quote of a page of a person; a reworded, cut-off or struck-through text never
