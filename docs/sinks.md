@@ -221,7 +221,10 @@ how of a long chat), so your own bank keeps `chat`. The trial behind this is in
   chat waits for, and `approve` marks such a chat `(not in the home wiki yet)`.
 - **Corrections.** At the end of every run the sink sends again every delivered chat whose chat
   file in the home wiki changed (a correction by hand), without a new approval; ` synced=<n>` at
-  the end of its summary line counts them. A chat that grew and is not approved again keeps its
+  the end of its summary line counts them. Each one prints a line
+  `[i/n] <document_id> -> <items> items sent again` when Hindsight has answered (`i` of the `n`
+  chats compared; a chat left alone prints none), so a pass that sends many again, after a
+  change to every chat file, shows how far it is. A chat that grew and is not approved again keeps its
   old document. When the bank's documents cannot be listed, the sink ends with
   `FINISH FAILED: cannot sync from the home wiki: <reason>` (rc 2); this run's deliveries stay.
   The comparison takes the text as Hindsight stores it: Hindsight drops control characters (all

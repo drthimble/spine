@@ -670,6 +670,9 @@ def _cmd_sync(args, *, tag_warnings_shown: bool = False) -> int:
         def _progress(i, n, document_id, items):
             print(f"[{i}/{n}] {document_id} -> {items} items")
 
+        def _resent(i, n, document_id, items):   # the correction pass: i of the n chats compared
+            print(f"[{i}/{n}] {document_id} -> {items} items sent again")
+
         filtered = any(s.tags for s in sinks)
         overall_rc = 0
         if filtered and not tag_warnings_shown:
@@ -678,14 +681,15 @@ def _cmd_sync(args, *, tag_warnings_shown: bool = False) -> int:
         for sink_cfg in sinks:
             if multi:                            # attribute output to the sink when fanning out
                 print(f"--- sink: {sink_cfg.name} ---")
-            rc = _sync_one(args, cfg, sink_cfg, stores, effective, seen_targets, _progress)
+            rc = _sync_one(args, cfg, sink_cfg, stores, effective, seen_targets, _progress,
+                           _resent)
             overall_rc = max(overall_rc, rc)
         return overall_rc
 
 
 def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
               effective: EffectiveTags, seen_targets: dict[tuple, dict[str, str]],
-              progress) -> int:
+              progress, resent) -> int:
     """One sink of _cmd_sync: build and gate it (wiring.runner_for over `stores`, the log, cursor,
     enrichment and approval stores), pull it, sync (or replay) it and print its lines; record its
     summary, or its error, under the run's "sinks". `seen_targets` maps a bank (bank_of) to its
@@ -695,7 +699,8 @@ def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
     try:
         resolved, runner = wiring.runner_for(
             cfg, sink_cfg, log=log, cursor=cursor, enrich_store=enrich_store,
-            approval_store=approval_store, tag_error=effective.error, progress=progress)
+            approval_store=approval_store, tag_error=effective.error, progress=progress,
+            resent=resent)
         wiring.pull(sink_cfg.name, runner.sink)      # a wiki: the forge's branch first
         wiring.ready(sink_cfg.name, runner.sink)     # a bank the sink may not create: there?
     except wiring.SinkSetupError as exc:

@@ -156,10 +156,13 @@ class SinkRunner:
     the analog of ingest.py for normalizers), delivering what `gate` lets through (Gate(log),
     which checks only the delete list, when none is given). The provider names the cursor and
     the retry list (with the sink's namespace), never the sink name. Chats of
-    `async_sources` are submitted with async_=True, after all others."""
+    `async_sources` are submitted with async_=True, after all others. `progress` is called per
+    chat of the delivery loop, `resent` per chat the correction pass (_sync_delivered) sent
+    again or failed on."""
 
     def __init__(self, log: EventLog, cursor: CursorStore, sink: Sink, *, provider: str,
                  gate: Gate | None = None, progress: ProgressFn | None = None,
+                 resent: ProgressFn | None = None,
                  async_sources: set[str] | None = None):
         self.log = log
         self.cursor = cursor
@@ -167,6 +170,7 @@ class SinkRunner:
         self.provider = provider
         self.gate = gate if gate is not None else Gate(log)
         self.progress = progress
+        self.resent = resent
         self.async_sources = async_sources or set()
 
     def enqueue(self, document_id: str) -> None:
@@ -287,9 +291,12 @@ class SinkRunner:
         its approval and not approved again is never sent from here. Each item of it goes out
         again (synchronously) where `outdated(item, <its listed hash>)` holds; `n_synced`
         counts the chats with one. A chat that fails counts in `n_failed`/`failed` and goes on
-        the retry list, as in the delivery loop (_deliver). A listing that fails (either), with
-        any exception, ends the pass in `finish_error`: the cursor is already past this run's
-        deliveries."""
+        the retry list, as in the delivery loop (_deliver). Each chat sent again or failed is
+        reported to `resent` (its place among the listed chats this run did not handle, their
+        number, the chat, its items sent): a pass that sends many again, each one waiting for
+        the provider, shows how far it is; a chat left alone reports nothing. A listing that
+        fails (either), with any exception, ends the pass in `finish_error`: the cursor is
+        already past this run's deliveries."""
         delivered = getattr(self.sink, "delivered", None)
         if delivered is None:
             return
@@ -302,9 +309,8 @@ class SinkRunner:
             summary.finish_error = (f"cannot sync from the home wiki: "
                                     f"{exc_text(exc)}")
             return
-        for document_id in sorted(stored):
-            if document_id in handled:
-                continue
+        compared = sorted(set(stored) - handled)
+        for i, document_id in enumerate(compared, start=1):
             # Read the events before the gate, as the delivery loop does: what is sent is what
             # the gate checked.
             events = self.log.events_for_document(document_id)
@@ -314,11 +320,14 @@ class SinkRunner:
             if verdict.kind != "deliver":
                 continue
             listed = stored[document_id]
-            sent, _ = self._deliver(summary, document_id, events, verdict.tags, async_=False,
-                                    keep=lambda item: (item.document_id not in busy
-                                                       and self.sink.outdated(item, listed)))
+            sent, failed = self._deliver(summary, document_id, events, verdict.tags,
+                                         async_=False,
+                                         keep=lambda item: (item.document_id not in busy
+                                                            and self.sink.outdated(item, listed)))
             if sent:
                 summary.n_synced += 1
+            if (sent or failed) and self.resent is not None:
+                self.resent(i, len(compared), document_id, sent)
 
     def _run_finish(self, summary: SyncSummary) -> None:
         """The sink's optional end-of-run hook, after the cursor: a failing finish() must not

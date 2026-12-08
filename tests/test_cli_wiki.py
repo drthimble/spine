@@ -2447,7 +2447,8 @@ def test_a_correction_in_the_home_wiki_replaces_the_summary_document(tmp_path, m
     git(repo, "commit", "-q", "-am", "my correction")
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 0
-    assert _team_lines(capsys.readouterr().out) == [_TEAM_QUIET + " synced=1"]
+    assert _team_lines(capsys.readouterr().out) == [
+        f"[1/1] {doc} -> 1 items sent again", _TEAM_QUIET + " synced=1"]
     first, second = bank.posts["team"]
     assert second == first | {"content": chat_file_body(corrected)}
     assert _CORRECTION[1] in second["content"]
@@ -2478,7 +2479,8 @@ def test_sync_delivered_does_not_resend_a_crlf_home_file(tmp_path, monkeypatch, 
     home_file.write_bytes(crlf.replace(*_CORRECTION).encode("utf-8"))
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 0
-    assert _team_lines(capsys.readouterr().out) == [_TEAM_QUIET + " synced=1"]
+    assert _team_lines(capsys.readouterr().out) == [
+        f"[1/1] {doc} -> 1 items sent again", _TEAM_QUIET + " synced=1"]
     assert bank.posts["team"][-1]["content"] == chat_file_body(crlf.replace(*_CORRECTION))
 
 
@@ -2503,7 +2505,8 @@ def test_sync_delivered_without_a_hash_compares_the_text(tmp_path, monkeypatch, 
     home_file.write_bytes(text(home_file).replace(*_CORRECTION).encode("utf-8"))
     git(repo, "commit", "-q", "-am", "my correction")
     assert main(["sync", "--config", str(cfg)]) == 0
-    assert _team_lines(capsys.readouterr().out) == [_TEAM_QUIET + " synced=1"]
+    assert _team_lines(capsys.readouterr().out) == [
+        f"[1/1] {doc} -> 1 items sent again", _TEAM_QUIET + " synced=1"]
     assert len(bank.posts["team"]) == 2
 
 
