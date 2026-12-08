@@ -33,7 +33,7 @@ ING = "2026-06-06T00:00:00+00:00"
 
 
 def _runner(db, log, sink, close_after, *, enriched: bool = False, manual: str | None = None,
-            progress=None, async_sources=None, **kw) -> SinkRunner:
+            progress=None, resent=None, async_sources=None, **kw) -> SinkRunner:
     """A SinkRunner (provider "hindsight") over `log` and a CursorStore of `db`, its Gate made
     with the keywords `kw`; `enriched`: the gate waits for a current enrichment and reads the
     tags from an EnrichStore of `db`; `manual`: approval = "manual" for the sink of that name
@@ -46,7 +46,8 @@ def _runner(db, log, sink, close_after, *, enriched: bool = False, manual: str |
     if manual is not None:
         kw = dict(approvals=ApprovalGate(log, close_after(ApprovalStore(db)), manual), **kw)
     return SinkRunner(log, close_after(CursorStore(db)), sink, provider="hindsight",
-                      gate=Gate(log, **kw), progress=progress, async_sources=async_sources)
+                      gate=Gate(log, **kw), progress=progress, resent=resent,
+                      async_sources=async_sources)
 
 
 def test_sync_upserts_one_document_for_linear_chat(tmp_path, close_after):
@@ -1362,6 +1363,41 @@ def test_a_resend_counts_as_pushed_for_the_waiting_warning(tmp_path, close_after
     assert (s.n_items, s.n_deferred, s.n_synced, s.warnings) == (0, 1, 1, [])
     s = runner.sync()                          # nothing re-sent either: the warning is back
     assert (s.n_synced, s.warnings) == (0, ["1 wait for home wiki"])
+    log.close()
+
+
+def test_sync_delivered_reports_a_chat_sent_again(tmp_path, close_after):
+    seen = []
+    log, sink, runner, doc = _delivered_once(tmp_path, close_after,
+                                             resent=lambda *row: seen.append(row))
+    assert runner.sync().n_synced == 0
+    assert seen == []                          # delivered, then compared and equal: no line
+    sink.texts[doc] = "v2"
+    assert runner.sync().n_synced == 1
+    assert seen == [(1, 1, doc, 1)]            # (index, chats to compare, chat, items sent)
+    log.close()
+
+
+def test_sync_delivered_counts_the_chats_it_compares(tmp_path, close_after):
+    """The index is the chat's place among the chats the pass compares, so the lines of a long
+    pass tell how far it is; a chat that needs nothing sent prints none."""
+    db = tmp_path / "t.db"
+    log, sink, seen = _two_docs(db), _SyncingSink(), []          # s:med, s:gar
+    runner = _runner(db, log, sink, close_after, resent=lambda *row: seen.append(row))
+    assert runner.sync().n_items == 2
+    sink.texts["s:med"] = "v2"
+    assert runner.sync().n_synced == 1
+    assert seen == [(2, 2, "s:med", 1)]
+    log.close()
+
+
+def test_sync_delivered_reports_a_failing_chat(tmp_path, close_after):
+    seen = []
+    log, sink, runner, doc = _delivered_once(tmp_path, close_after,
+                                             resent=lambda *row: seen.append(row))
+    sink.broken = "boom"
+    assert runner.sync().n_failed == 1
+    assert seen == [(1, 1, doc, 0)]
     log.close()
 
 

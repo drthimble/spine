@@ -592,14 +592,16 @@ def gate_for(cfg: Config, sink: SinkConfig, *, log: EventLog, enrich_store: Enri
 
 def runner_for(cfg: Config, sink: SinkConfig, *, log: EventLog, cursor: CursorStore,
                enrich_store: EnrichStore, approval_store: ApprovalStore,
-               tag_error: Message | None, progress=None,
+               tag_error: Message | None, progress=None, resent=None,
                db: str | Path | None = None) -> tuple[ResolvedSink, SinkRunner]:
     """The SinkRunner of ONE sink, its sink and Gate from gate_for (`db`: the SSOT file of a
     wiki maintainer's basket): (resolved, runner). Raises gate_for's
     SinkSetupError. Its cursor and retry list are keyed by the provider (and the sink's
-    namespace); the chats of the sink's async_sources go last, submitted asynchronously."""
+    namespace); the chats of the sink's async_sources go last, submitted asynchronously.
+    `progress` and `resent` are SinkRunner's."""
     resolved, built, gate = gate_for(cfg, sink, log=log, enrich_store=enrich_store,
                                      approval_store=approval_store, tag_error=tag_error, db=db)
     c = resolved.config
     return resolved, SinkRunner(log, cursor, built, provider=c.provider, gate=gate,
-                                progress=progress, async_sources=set(c.async_sources))
+                                progress=progress, resent=resent,
+                                async_sources=set(c.async_sources))
