@@ -1,9 +1,9 @@
 # Facts-Wiki mit eigenen Übersichten; Listen folgen den Ordnern (2026-12-07)
 
-**Status: gebaut, wartet auf deinen Blick.** Branch `claude/facts-wiki-page-structure-6a296d` (spine, auf
-`feature/fakten-abgleich`), nicht gemergt, nicht installiert. Die Facts-Wiki selbst läuft seit dem 7.12. mit
-`pages = false` (drei Commits auf `main` von `tcgoellnitz/facts`). Thalamus ist unverändert. Ändert die Entscheidung
-aus `2026-12-03-wiki-seitenmodell-design.md` §5 („In der Facts-Wiki ersetzt das die handgeschriebene `README.md`“).
+**Status: gebaut, gemergt, installiert.** In `feature/fakten-abgleich` (spine, lokal; nicht nach origin gepusht),
+installiert als DrThimble-Build `26l08k08`. Die Facts-Wiki läuft seit dem 8.12. wieder mit `pages = true`. Thalamus ist
+unverändert. Ändert die Entscheidung aus `2026-12-03-wiki-seitenmodell-design.md` §5 („In der Facts-Wiki ersetzt das
+die handgeschriebene `README.md`“).
 
 **Stand 8.12.:** Nach dem Gespräch am 8.12. gilt der Abschnitt „README je Ordner“ unten. Er ersetzt für Wikis ohne
 Chats, was „Listen folgen den Ordnern“ beschreibt; das gilt weiter für Wikis mit Chats.
@@ -189,13 +189,14 @@ Zwei Kopien im Scratchpad, beide von Thalamus geprüft (0 Befunde):
   Unterordner an.
 - Text zum Bereich („Zutaten in Klammern sind optional“). Der braucht eine gewöhnliche Seite.
 
-### Für die Facts-Wiki noch zu tun (nicht gemacht)
+### Facts-Wiki umgestellt (8.12.)
 
-1. Branch nach `feature/fakten-abgleich`, bauen, installieren.
-2. `spine wiki settings --sink facts_wiki --pages yes`. Achtung: `SCHEMA.md` schreibt Spine dann wieder selbst;
-   die von Hand geschriebene (7.12.) wird ersetzt.
-3. Den Hermes-Skill (`_skill/SKILL.md`, `_skill/_SKILL_template.md`) zurück auf `INDEX.md` als Einstieg.
-4. Entscheiden, ob deine Index-Seiten bleiben. Wenn nicht: ihre Sätze nach `description`, dann löschen.
+- `6703f99` (`spine wiki settings --pages yes`) und `70d36de` (Spines Lauf): `INDEX.md`, `SCHEMA.md`,
+  `wiki-schema.toml`, `_meta/…` und `homelab/README.md` geschrieben; deine sieben `README.md` unberührt.
+- `68e73c2`: Der Hermes-Skill (`_skill/SKILL.md`, `_skill/_SKILL_template.md`) steigt wieder über `INDEX.md` ein.
+- Geprüft: `thalamus validate` 0 Befunde; ein zweiter Lauf schrieb nichts (`committed=False`, `facts_shared=337`).
+- Offen bei dir: ob deine Index-Seiten bleiben. Wenn nicht: ihre Sätze nach `description`, dann löschen; Spine
+  schreibt die `README.md` dann selbst.
 
 ## Offen, nicht gebaut
 
