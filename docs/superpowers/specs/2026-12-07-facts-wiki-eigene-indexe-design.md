@@ -1,10 +1,12 @@
 # Facts-Wiki mit eigenen Übersichten; Listen folgen den Ordnern (2026-12-07)
 
-**Status: gebaut in der Nacht 7./8.12., wartet auf deinen Blick.** Branch
-`claude/facts-wiki-page-structure-6a296d` (spine, zwei Commits auf `feature/fakten-abgleich`), nicht gemergt, nicht
-installiert. Die Facts-Wiki selbst ist umgestellt (drei Commits auf `main` von `tcgoellnitz/facts`). Thalamus ist
-unverändert. Ändert die Entscheidung aus `2026-12-03-wiki-seitenmodell-design.md` §5 („In der Facts-Wiki ersetzt das
-die handgeschriebene `README.md`“).
+**Status: gebaut, wartet auf deinen Blick.** Branch `claude/facts-wiki-page-structure-6a296d` (spine, auf
+`feature/fakten-abgleich`), nicht gemergt, nicht installiert. Die Facts-Wiki selbst läuft seit dem 7.12. mit
+`pages = false` (drei Commits auf `main` von `tcgoellnitz/facts`). Thalamus ist unverändert. Ändert die Entscheidung
+aus `2026-12-03-wiki-seitenmodell-design.md` §5 („In der Facts-Wiki ersetzt das die handgeschriebene `README.md`“).
+
+**Stand 8.12.:** Nach dem Gespräch am 8.12. gilt der Abschnitt „README je Ordner“ unten. Er ersetzt für Wikis ohne
+Chats, was „Listen folgen den Ordnern“ beschreibt; das gilt weiter für Wikis mit Chats.
 
 ## Absicht
 
@@ -121,16 +123,82 @@ Meine Entscheidungen dabei, alle leicht zu ändern:
 - `README.md` oben zeigt nur die Index-Seiten, nicht jeden Ordner; alle Seiten stehen in `INDEX.md`.
 - Wikis ohne Mensch-Seiten (`spine_wiki_full`, `spine_wiki_partly`) rendern unverändert.
 
+## README je Ordner (8.12., Commit „a wiki without chats is listed by its folders“)
+
+### Was du wolltest
+
+Die alten `README.md` machten das Repository begehbar wie Ordner auf einem PC. Das soll bleiben, nur soll Spine sie
+schreiben: jedes `README.md` listet die Dateien, die direkt in seinem Ordner liegen, und die Unterordner als Link auf
+deren `README.md`. Eine einfache Schleife, überall dieselbe Regel, wenige Sonderregeln. `INDEX.md` bleibt und ist der
+Einstieg für die AI; es soll dem Index der LLM-Wikis ähneln.
+
+### Ansätze
+
+1. **Schleife für jede Wiki mit Seiten.** Verworfen: In den Spine-Wikis ist die Gliederung der Themenbaum, die Seiten
+   eines Tags liegen flach in einem Ordner, und die Startseite dort ist gut, wie sie ist.
+2. **Schleife nur in Wikis, die keine Chats annehmen (gewählt).** `accepts` ohne `chats` heißt: Hier schreiben
+   Menschen, und ihre Ordner sind die Gliederung. Die Einstellung gibt es schon; kein neuer Schalter.
+3. **Schleife dort, wo Mensch-Seiten liegen, sonst Themen.** Verworfen: Dann hinge die Form der Startseite am Inhalt
+   und kippte mit der ersten eigenen Seite.
+
+### Was gebaut ist
+
+In einer Wiki ohne Chats, mit `pages = true`:
+
+- **`README.md` in jedem Ordner**, in oder unter dem eine Seite liegt: die Seiten des Ordners nach Pfad, je mit
+  `description`, dann die Unterordner als `[bread/](bread/README.md)`. Das oberste verlinkt zuerst `INDEX.md` und
+  `SCHEMA.md`. Spines eigene tragen den Kopf `author: "spine"`; daran erkennt Spine sie wieder, und Thalamus liest
+  sie damit schon richtig (nicht als geprüfte Seite).
+- **Spine schreibt über kein `README.md` eines Menschen**, oben nicht und in keinem Ordner. Es schreibt nur, wo
+  keines liegt oder sein eigenes. Das gilt für das oberste auch in Wikis mit Chats (war „Offen 1“).
+- **`INDEX.md`**: jede Seite einmal, mit `description` und `updated`; die Seiten oben, dann ein Abschnitt je Ordner,
+  Unterordner als Zeile mit eingerückten Seiten.
+- **Keine Linklisten mehr** als Themenseite (`kitchen/kitchen-d9ab53.md`): Das `README.md` des Ordners macht das.
+  Ein Thema, in das eine Agenten-Seite fließt, behält seine Zusammenfassung.
+- **Aufräumen:** Ein Ordner ohne Seiten verliert Spines `README.md`. Wechselt `accepts`, tauscht der nächste Lauf
+  Ordner-Listen gegen Linklisten oder umgekehrt.
+
+Meine Entscheidungen dabei:
+
+- Der Ordner heißt, wie er heißt (`bread/`), nicht nach dem Titel seines `README.md`: kein Henne-Ei, und es ist,
+  was Forgejo zeigt.
+- `SCHEMA.md` steht nicht in der Liste, sondern oben neben `INDEX.md`.
+- Keine Seitenzahlen je Ordner, kein Link „nach oben“.
+- Eine eigene Index-Seite von dir steht in `INDEX.md` als Seite wie jede andere; durch die Sortierung steht sie
+  in ihrem Ordner oben.
+
+### Gegen die Facts-Wiki gerendert
+
+Zwei Kopien im Scratchpad, beide von Thalamus geprüft (0 Befunde):
+
+- **Wie sie ist** (deine sieben `README.md` bleiben): Spine schreibt `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`,
+  `_meta/…` und ein einziges `README.md`, für `homelab/`, wo keines lag. Deine Startseite bleibt.
+- **Ohne deine Index-Seiten**, ihre Sätze in `description` übertragen (16 Seiten hatten einen): Spine schreibt alle
+  acht `README.md`.
+
+```markdown
+# kitchen/bread
+
+- [Feinbrot](feinbrot.md) — ein helles Weizenbrot mit Sauerteig
+- [Französisches Baguette](franzoesisches-baguette.md) — ein klassisches, französisches Baguette mit frischer Hefe
+```
+
+### Was dabei verloren geht, wenn du deine Index-Seiten löschst
+
+- Gruppen in einem Ordner (`garden`: Berries, Fruit Trees; `bread`: Brote, Baguettes, Brötchen). Wer sie will, legt
+  Unterordner an.
+- Text zum Bereich („Zutaten in Klammern sind optional“). Der braucht eine gewöhnliche Seite.
+
+### Für die Facts-Wiki noch zu tun (nicht gemacht)
+
+1. Branch nach `feature/fakten-abgleich`, bauen, installieren.
+2. `spine wiki settings --sink facts_wiki --pages yes`. Achtung: `SCHEMA.md` schreibt Spine dann wieder selbst;
+   die von Hand geschriebene (7.12.) wird ersetzt.
+3. Den Hermes-Skill (`_skill/SKILL.md`, `_skill/_SKILL_template.md`) zurück auf `INDEX.md` als Einstieg.
+4. Entscheiden, ob deine Index-Seiten bleiben. Wenn nicht: ihre Sätze nach `description`, dann löschen.
+
 ## Offen, nicht gebaut
 
-Nach Nutzen geordnet; keins davon braucht die Facts-Wiki heute.
-
-1. **`README.md` oben folgt seinem Kopf.** Hat es einen Menschen als `author`, lässt Spine es stehen und schreibt nur
-   `INDEX.md`. Dann könnte auch eine Wiki mit Themenseiten eine eigene Startseite haben, und die Facts-Wiki könnte
-   wieder `pages = true` bekommen. Thalamus geht dort schon nach dem Kopf (`parse_authored`). Klein bis mittel. Mein
-   Vorschlag: erst bauen, wenn du Chats und eigene Seiten in einer Wiki mischen willst.
-2. **`pages` abschalten räumt auf oder nennt, was liegen bleibt.** Heute steht es nur in der Doku. Klein.
-3. **`wiki-schema.toml` ohne Themenseiten.** Spine schreibt die Datei nur mit `pages = true`; in der Facts-Wiki pflegst
-   du sie jetzt von Hand. Sie ändert sich selten. Vorschlag: lassen, bis es stört.
-4. **Beschreibungen in den Listen.** Die Linkliste zeigt `description` schon; `INDEX.md` nicht, und keine deiner
-   Seiten hat eine. Die Sätze stehen in deinen Index-Seiten. Vorschlag: lassen.
+1. **`pages` abschalten räumt auf oder nennt, was liegen bleibt.** Heute steht es nur in der Doku. Klein.
+2. **Ein Titel für einen Ordner.** Heute der Ordnername. Wer mehr will, braucht eine Stelle dafür; die gibt es nicht.
+3. **`description` in den Listen einer Wiki mit Chats.** Die Linkliste zeigt sie, `INDEX.md` dort nicht.

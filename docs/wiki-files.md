@@ -38,8 +38,9 @@ root. Every other page lies in a folder as you need it, topic pages too (see
 maintainer: without one no sink runs. A wiki whose pages this instance does not build (see its
 `_meta/wiki.toml`) writes only the chat files (and your facts file); the rest of this layout,
 if any, comes from the instance that maintains its pages. Spine rewrites `README.md` and
-`INDEX.md` in every wiki with `pages = true`, from all its topic pages, also when it has no chats
-(then they are dated by the newest page), and so replaces a handwritten `README.md`. `_facts/`
+`INDEX.md` in every wiki with `pages = true`; a `README.md` whose head names a person as
+`author` is that person's and stays. A wiki that takes no chats is listed by its folders
+instead of its topics (see [below](#a-wiki-that-takes-no-chats)). `_facts/`
 holds the facts files of a wiki that accepts facts, Spine's internals (see [Facts](facts.md)).
 
 ### Pages and their authors
@@ -299,10 +300,33 @@ that names two topics, or a subtopic with an alias anywhere above it is invalid,
 - **`chats/<year>/README.md`** lists every chat of the year, newest first. A year list lies only
   in a year folder (four digits); a `README.md` in any other folder below `chats/` is yours.
 
+#### A wiki that takes no chats
+
+A wiki whose `accepts` has no `chats` holds the pages people write, in the folders they chose.
+People do not pick folders at random, so there the folders are the outline, not the tags:
+
+- **A `README.md` in every folder** with a page in it or below it: the pages that lie in the
+  folder, by path, each with its `description`, then the folders, each linked to its own
+  `README.md`. One walk through the folders, the same list everywhere, so the repository reads
+  like the folders on a disk. The one at the top links `INDEX.md` and `SCHEMA.md` first. Spine
+  knows its own by the head `author: "spine"` (the one at the top has no head) and writes one
+  only where none lies: a `README.md` you wrote, in any folder, stays yours and is what the
+  folder above links. Spine's list of a folder without pages is removed.
+- **`INDEX.md`** lists every page once, with its `description` and the date of its last review
+  (`updated`): the pages at the top, then one section per folder there, a folder below it named
+  and its pages indented. It is the page an AI starts from, so a `description` on a page pays
+  off here.
+- **No list of links.** A topic only people write has no topic page there; the `README.md` of
+  its folder does that job. A topic an agent's page flows into still gets its summary.
+
+Switching `accepts` swaps the two kinds of lists on the next run: Spine removes its folder
+lists in a wiki that takes chats, and its lists of links in one that takes none.
+
 So every page is linked from `INDEX.md` and every chat file from its year list. The three are in
-the wiki's language (see [Languages](wiki-pages.md#languages)). `README.md` and `INDEX.md` at the top of the
-repo belong to spine: every run writes them anew, also over one you put there (git's history
-keeps it). Do not edit the generated files; correct in `topics.toml`.
+the wiki's language (see [Languages](wiki-pages.md#languages)). `INDEX.md` at the top of the
+repo belongs to spine: every run writes it anew, also over one you put there (git's history
+keeps it). So does `README.md`, unless its head names a person as `author`: that one is
+theirs and stays. Do not edit the generated files; correct in `topics.toml`.
 
 ### `_meta/review.md`
 

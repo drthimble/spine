@@ -1,7 +1,9 @@
 """The wiki's generated overviews: the entry page (`README.md`), the full index (`INDEX.md`), one
 list of chats per year (`chats/<year>/README.md`) and the review view (`_meta/review.md`), rendered
 from the topic model and the status of the pages after the page step (v2-wiki-team-app-design
-§5.5.1, §5.5.2). README.md, INDEX.md and the year lists are in the wiki's language: their
+§5.5.1, §5.5.2). A wiki that takes no chats holds the pages people write, in the folders they
+chose: there the folders are the outline, a `README.md` in every folder and an INDEX.md of
+every page by its folder (render_folder_readmes, render_folder_index). README.md, INDEX.md and the year lists are in the wiki's language: their
 templates, words, counts and dates come from its language pack (spine.wiki.language); spine renders
 the lists and fills them in as a whole. review.md stays English. All are plain text and carry no
 date of today, only dates of chats and pages, so an unchanged wiki renders the same bytes and a run
@@ -11,6 +13,7 @@ from __future__ import annotations
 import posixpath
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from string import Template
 from typing import TYPE_CHECKING
@@ -128,6 +131,121 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
                  or pack.none,
                  fewer_count=str(len(fewer)),
                  fewer="\n".join(f"- `{topic.id}`" for topic in fewer) or f"- {pack.none}")
+
+
+@dataclass(frozen=True)
+class Listed:
+    """A page as the lists of a wiki without chats show it: its path relative to the repo, its
+    title, its description, the date of its last review (YYYY-MM-DD, None without one) and a
+    note (an agent page's `author`)."""
+    path: str
+    title: str
+    description: str = ""
+    updated: str | None = None
+    note: str = ""
+
+
+def listed(pages: Iterable[PageRecord], statuses: Mapping[str, PageStatus]) -> list[Listed]:
+    """What the lists of a wiki without chats show, by path: the human and agent `pages` and
+    the topic pages of `statuses` that exist after the run (PageStatus.linkable: a page the LLM
+    wrote from agent pages lies in a folder like any other)."""
+    found = [Listed(page.path, page.title, page.description, page.updated,
+                    page.author if page.kind == "agent" and page.author else "")
+             for page in pages]
+    found += [Listed(status.path, status.title, status.description)
+              for status in statuses.values() if status.linkable]
+    return sorted(found, key=lambda entry: entry.path)
+
+
+@dataclass
+class _Folder:
+    """A folder of a wiki without chats: the pages that lie in it, by path, and its folders by
+    name."""
+    pages: list[Listed] = field(default_factory=list)
+    folders: dict[str, _Folder] = field(default_factory=dict)
+
+
+def _folders(entries: Iterable[Listed]) -> _Folder:
+    """The folders of `entries`, from the top of the repo."""
+    top = _Folder()
+    for entry in sorted(entries, key=lambda entry: entry.path):
+        node = top
+        for name in entry.path.split("/")[:-1]:
+            node = node.folders.setdefault(name, _Folder())
+        node.pages.append(entry)
+    return top
+
+
+def _listed_line(entry: Listed, at: str, pack: LanguagePack | None = None) -> str:
+    """`entry` in a list: its title linked from the folder `at`, its description, an agent's
+    name and, with `pack`, the date of its last review."""
+    line = f"[{escape(entry.title)}]({quote(posixpath.relpath(entry.path, at or '.'))})"
+    if entry.description.strip():
+        line += f" — {escape(entry.description)}"
+    if entry.note:
+        line += f" · {escape(entry.note)}"
+    if pack is not None and entry.updated:
+        line += f" · {pack.date(entry.updated)}"
+    return line
+
+
+def render_folder_readmes(name: str, entries: Iterable[Listed],
+                          pack: LanguagePack) -> dict[str, str]:
+    """The `README.md` of every folder of a wiki that takes no chats, by path: one walk through
+    the folders of `entries`, so the repo reads like the folders on a disk. Each lists the pages
+    that lie in its folder (by path, never the folder's own README.md), then its folders (by
+    name), each linked to its own `README.md`. The one at the top (`README.md`, titled `name`,
+    the wiki's sink) leads to INDEX.md and SCHEMA.md first and has no head: it is Spine's by its
+    path. Every other one is titled by its folder's path and starts with the head
+    `author: "spine"`, by which Spine knows its own. A folder gets one when a page lies in it
+    or below it. Which of them Spine writes is the sink's call (never over a person's)."""
+    readmes = {}
+
+    def walk(node: _Folder, at: str) -> None:
+        lines = [f"- {_listed_line(entry, at)}" for entry in node.pages
+                 if posixpath.basename(entry.path) != INDEX_PAGE]
+        lines += [f"- [{escape(below)}/]({quote(below)}/{INDEX_PAGE})"
+                  for below in sorted(node.folders)]
+        body = "\n".join(lines) or f"- {pack.none}"
+        if at:
+            readmes[f"{at}/{INDEX_PAGE}"] = (
+                f'---\nauthor: "spine"\n---\n\n# {escape(at)}\n\n{body}\n')
+        else:
+            readmes[INDEX_PAGE] = (f"# {escape(name)}\n\n→ [{escape(pack.all_pages)}](INDEX.md)"
+                                   f" · [SCHEMA.md](SCHEMA.md)\n\n{body}\n")
+        for below in sorted(node.folders):
+            walk(node.folders[below], f"{at}/{below}" if at else below)
+
+    walk(_folders(entries), "")
+    return readmes
+
+
+def render_folder_index(entries: Iterable[Listed], pack: LanguagePack) -> str:
+    """INDEX.md of a wiki that takes no chats, where an AI starts: every page of `entries` once,
+    linked from the top of the repo, with its description and the date of its last review, as
+    the index of a wiki with chats shows its topic pages. The pages at the top first, then one
+    section per folder there (by name); a folder below it is a line with its name, its pages
+    and folders indented below. The head line has the newest date (none without one) and the
+    number of pages. No date of today: an unchanged wiki renders the same bytes."""
+    entries = list(entries)
+    top = _folders(entries)
+
+    def items(node: _Folder, depth: int) -> list[str]:
+        lines = [f"{'  ' * depth}- {_listed_line(entry, '', pack)}" for entry in node.pages]
+        for below in sorted(node.folders):
+            lines.append(f"{'  ' * depth}- {escape(below)}/")
+            lines += items(node.folders[below], depth + 1)
+        return lines
+
+    newest = max((entry.updated for entry in entries if entry.updated), default=None)
+    head = [] if newest is None else [pack.as_of.format(date=pack.date(newest))]
+    head.append(pack.count("wiki_pages", len(entries)))
+    parts = [f"# {escape(pack.all_pages)}", " · ".join(head)]
+    if top.pages:
+        parts.append("\n".join(f"- {_listed_line(entry, '', pack)}" for entry in top.pages))
+    parts += [f"## {escape(below)}\n\n" + "\n".join(items(top.folders[below], 0))
+              for below in sorted(top.folders)]
+    return "\n\n".join(parts) + "\n"
 
 
 def render_candidates(model: TopicModel, rules: Rules) -> str:

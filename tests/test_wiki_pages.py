@@ -132,13 +132,14 @@ _SUFFIXES: dict = {}
 
 
 def run(root, bot=None, *, today: str = TODAY, force=(), page_rules: PageRules = PageRules(),
-        progress=None, template: str = TEMPLATE):
+        progress=None, template: str = TEMPLATE, link_lists: bool = True):
     """update_pages on the wiki at `root`, the LLM `bot` (None: UnreachableLLM); new pages get
     the suffixes aaaaaa, bbbbbb, … in the order the runs on `root` make them."""
     state = read_state(root, RULES, today)
     setup = page_setup(bot, page_rules=page_rules, template=template, chars_per_token=3.0,
                        progress=progress, suffix=_SUFFIXES.setdefault(str(root), suffixes()))
-    return update_pages(root, state, RULES, setup, today=today, force=force)
+    return update_pages(root, state, RULES, setup, today=today, force=force,
+                        link_lists=link_lists)
 
 
 def files(root) -> dict[str, bytes]:
@@ -1523,3 +1524,45 @@ def test_a_page_that_fails_is_linked_by_no_other(tmp_path):
     assert validate_page(text, template_headings(GERMAN.links),
                          lambda path: (tmp_path / path).is_file(), page_file(tmp_path, "ai/x"),
                          synthesized=False) == []
+
+
+# --- a wiki that takes no chats: no link lists ---
+
+def test_without_link_lists_a_topic_only_people_write_has_no_page(tmp_path):
+    """update_pages(link_lists=False), a wiki that takes no chats: a topic into which no chat
+    and no agent page flows gets no page (the README.md of its folder lists its pages), and the
+    link list it had is deleted with its path. The report still names every page found."""
+    human(tmp_path, "kitchen/seitan.md", "kitchen", title="Seitan")
+    run(tmp_path)
+    assert (tmp_path / "kitchen" / "kitchen-aaaaaa.md").is_file()
+    report, _ = run(tmp_path, link_lists=False)
+    assert (report.failures, report.problems, report.statuses) == ([], [], {})
+    assert not (tmp_path / "kitchen" / "kitchen-aaaaaa.md").exists()
+    assert load_paths(tmp_path) == {}
+    assert report.deleted_paths == ("kitchen/kitchen-aaaaaa.md",)
+    assert [found.path for found in report.pages] == ["kitchen/seitan.md"]
+    before = files(tmp_path)
+    run(tmp_path, link_lists=False)
+    assert files(tmp_path) == before
+
+
+def test_without_link_lists_a_topic_with_an_agent_page_keeps_its_page(tmp_path):
+    """The LLM still writes the page of a topic an agent page flows into: only link lists
+    go."""
+    agent = human(tmp_path, "notes/agent.md", "homelab", author="agent:hermes", body="8888.")
+    human(tmp_path, "kitchen/seitan.md", "kitchen", title="Seitan")
+    bot = PageBot()
+    report, _ = run(tmp_path, bot, link_lists=False)
+    assert report.failures == []
+    assert bot.did() == [("page", "homelab", (agent,))]
+    assert sorted(report.statuses) == ["homelab"]
+    assert sorted(load_paths(tmp_path)) == ["homelab"]
+
+
+def test_the_report_names_the_folder_readmes_spine_wrote(tmp_path):
+    human(tmp_path, "kitchen/seitan.md", "kitchen", title="Seitan")
+    (tmp_path / "kitchen" / "README.md").write_text(
+        '---\nauthor: "spine"\n---\n\n# kitchen\n', encoding="utf-8")
+    report, _ = run(tmp_path, link_lists=False)
+    assert (report.indexes, report.unreadable_pages) == (("kitchen/README.md",), ())
+    assert [found.path for found in report.pages] == ["kitchen/seitan.md"]

@@ -73,7 +73,7 @@ def test_a_pack_formats_the_page_date_and_missing_chats():
 def _without_new_words(toml: str) -> str:
     lines = [line for line in toml.splitlines(keepends=True)
              if not line.startswith(("page_from", "missing", "years", "checked",
-                                     "agent_pages"))]
+                                     "agent_pages", "all_pages", "as_of", "wiki_pages"))]
     return "".join(lines)
 
 
@@ -81,7 +81,8 @@ def test_every_shipped_pack_has_the_optional_words():
     for folder in sorted(SHIPPED_LANGUAGES.iterdir()):
         text = (folder / "pack.toml").read_text(encoding="utf-8")
         assert "page_from = " in text and "missing = " in text, folder.name
-        for word in ("years = ", "checked = ", "agent_pages = "):
+        for word in ("years = ", "checked = ", "agent_pages = ", "all_pages = ", "as_of = ",
+                     "wiki_pages = "):
             assert word in text, (folder.name, word)
 
 
@@ -93,6 +94,10 @@ def test_own_pack_without_new_words_falls_back(tmp_path):
     de_old = _without_new_words((SHIPPED_LANGUAGES / "de" / "pack.toml").read_text(encoding="utf-8"))
     own_pack(tmp_path, "de", **{"pack.toml": de_old})
     assert find_pack("de", tmp_path / "languages").count("missing", 2) == "2 Chats fehlen"
+    # The words of a wiki that takes no chats came later still.
+    de = find_pack("de", tmp_path / "languages")
+    assert (de.all_pages, de.as_of, de.count("wiki_pages", 1)) == (
+        "Alle Seiten", "Stand {date}", "1 Seite")
     own_pack(tmp_path, "fr", **{"pack.toml": old.replace('"English"', '"Français"', 1)})
     fr = find_pack("fr", tmp_path / "languages")
     assert (fr.page_date("2026-05-28"), fr.count("missing", 1)) == (
@@ -162,6 +167,7 @@ def test_an_own_folder_that_cannot_be_read_is_no_silent_fallback(tmp_path, monke
     ({"pack.toml": EN_TOML.replace('none = "none"\n', "")}, "none is missing"),
     ({"pack.toml": EN_TOML.replace('"dormant"', '""')}, "dormant must be a non-empty string"),
     ({"pack.toml": EN_TOML.replace("rebuilt {date}", "rebuilt")}, "page_from must use {date}"),
+    ({"pack.toml": EN_TOML.replace("As of {date}", "As of")}, "as_of must use {date}"),
     ({"pack.toml": EN_TOML.replace('"{count} chat missing"', '""')},
      "count.missing.one must be a non-empty string"),
     ({"pack.toml": EN_TOML.replace("{day}", "{dy}")}, "date"),

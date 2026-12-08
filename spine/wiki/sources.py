@@ -5,7 +5,8 @@ sources of a topic page next to its chats, and Spine's topic pages, known by the
 file.
 
 Not pages: Spine's files at the top (`README.md`, `INDEX.md`, `SCHEMA.md`), the year lists
-`chats/<year>/README.md`, every path with a segment starting with `_`, the globs of `ignore` in
+`chats/<year>/README.md`, the `README.md` Spine wrote into a folder of a wiki that takes no chats
+(its head says `author: spine` and names no topic), every path with a segment starting with `_`, the globs of `ignore` in
 the wiki's `wiki-schema.toml` (as Thalamus skips them) and Spine's chat files (scan_chats reads
 those, and reports the ones it cannot read)."""
 from __future__ import annotations
@@ -43,12 +44,14 @@ class PageScan:
     -> their paths (sorted; more than one is a copy); the files that cannot be read as (path,
     reason), sorted by path; the pages without an `author` (human pages), sorted; the pages
     whose `tags` is no list (and not empty), as (path, the value), sorted: such a page has no
-    tags."""
+    tags; the folder lists Spine wrote (`indexes`: every `README.md` whose head says
+    `author: spine` and names no topic), sorted."""
     pages: dict[str, PageRecord]
     spine: dict[str, tuple[str, ...]]
     unreadable: tuple[tuple[str, str], ...]
     without_author: tuple[str, ...]
     tags_no_list: tuple[tuple[str, str], ...] = ()
+    indexes: tuple[str, ...] = ()
 
 
 def read_ignore(repo: Path) -> tuple[str, ...]:
@@ -74,7 +77,9 @@ def scan_pages(repo: Path, ignore: Sequence[str]) -> PageScan:
     scan_chats never sees it). The front matter is read as people write it
     (parse_page_front_matter: YAML block lists too). `author: spine` is a topic page, under its
     `topic_id`; `agent:<client>` an agent page; any other author a human page, and so is a
-    file without a front matter or without `author` (also listed in `without_author`).
+    file without a front matter or without `author` (also listed in `without_author`). A
+    `README.md` with `author: spine` and no `topic_id` is the list Spine wrote of its folder
+    (PageScan.indexes), no page.
     Unreadable: a symbolic link (a linked folder, named by the link, too; never opened), a file
     that is not UTF-8 or cannot be read, a front matter parse_page_front_matter refuses, a
     topic page without a valid `topic_id` (a topic path, or one segment), a topic page at a
@@ -88,6 +93,7 @@ def scan_pages(repo: Path, ignore: Sequence[str]) -> PageScan:
     unreadable: list[tuple[str, str]] = []
     without: list[str] = []
     no_list: list[tuple[str, str]] = []
+    indexes: list[str] = []
     for path, linked in _walk(repo):
         if _skipped(path, ignore, folder=linked):
             continue
@@ -119,7 +125,9 @@ def scan_pages(repo: Path, ignore: Sequence[str]) -> PageScan:
             continue
         if kind == "topic":
             topic_id = front.get("topic_id")
-            if not is_topic_id(topic_id):
+            if topic_id is None and PurePosixPath(path).name == "README.md":
+                indexes.append(path)
+            elif not is_topic_id(topic_id):
                 unreadable.append((path, f"topic_id: {topic_id!r} is no topic path"))
             elif not usable_page_path(path):
                 # Not its topic's page: the topic goes on as if this file were not here.
@@ -141,7 +149,8 @@ def scan_pages(repo: Path, ignore: Sequence[str]) -> PageScan:
             tags=_tags(tags), body=body, body_fp=fingerprint(body),
             template=_string(front.get("template")))
     return PageScan(pages, {topic: tuple(sorted(paths)) for topic, paths in sorted(spine.items())},
-                    tuple(sorted(unreadable)), tuple(sorted(without)), tuple(sorted(no_list)))
+                    tuple(sorted(unreadable)), tuple(sorted(without)), tuple(sorted(no_list)),
+                    tuple(sorted(indexes)))
 
 
 def usable_page_path(page: str) -> bool:

@@ -393,6 +393,8 @@ none = "keine"                  # stands in for an empty list or a date without 
 dormant = "ruht"                # after a dormant topic in INDEX.md
 page_from = "neu aufgebaut {date}"  # optional: a topic page's last full rebuild, in INDEX.md
 years = "Chats nach Jahr"       # optional: the link to chats/ in README.md
+all_pages = "Alle Seiten"       # optional: the title of INDEX.md in a wiki that takes no chats
+as_of = "Stand {date}"          # optional: the date in its head line
 
 [count]                         # one: at exactly 1, other: else; each with {count}
 chats = { one = "{count} Chat", other = "{count} Chats" }
@@ -404,10 +406,12 @@ checked = { one = "{count} geprüfte Seite", other = "{count} geprüfte Seiten" 
 agent_pages = { one = "{count} Agenten-Seite", other = "{count} Agenten-Seiten" }  # optional
                                 # (checked, agent_pages: the pages of people and agents of a
                                 # topic without chats, in INDEX.md)
+wiki_pages = { one = "{count} Seite", other = "{count} Seiten" }  # optional: the pages of a
+                                # wiki that takes no chats, in INDEX.md
 ```
 
-Every key is required except `page_from`, `years`, `count.missing`, `count.checked` and
-`count.agent_pages`, every text non-empty, and no other key is allowed. An own pack without the
+Every key is required except `page_from`, `years`, `all_pages`, `as_of`, `count.missing`,
+`count.checked`, `count.agent_pages` and `count.wiki_pages`, every text non-empty, and no other key is allowed. An own pack without the
 optional ones takes them from the shipped pack of its id, else from `en`. In INDEX.md they follow a topic whose page exists: `· neu aufgebaut 28.11.2026` (its
 last full rebuild; folding new chats in keeps that date) and, only when chats that belong in the
 page are not yet in it, `· 3 Chats fehlen`.

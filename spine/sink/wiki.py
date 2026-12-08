@@ -25,6 +25,7 @@ written to the wiki.
 The walkthrough is docs/wiki.md."""
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 from collections.abc import Callable, Collection, Sequence
@@ -46,11 +47,12 @@ from spine.log import content_fingerprint
 from spine.messages import Message, coded
 from spine.schema import Event
 from spine.sink.runner import Verdict
+from spine.wiki.authors import file_kind
 from spine.wiki.chatfile import (READ_ERRORS, ChatFile, ChatNotDeliverable, ChatNotRendered,
                                  chat_head, chat_labels, chat_paths, home_chat_file, is_theirs,
                                  keep_split_labels, not_deliverable, relabel_chats,
                                  render_chat_file, rewrite_topics, scan_chats)
-from spine.wiki.frontmatter import parse_front_matter
+from spine.wiki.frontmatter import front_matter_end, parse_front_matter
 from spine.wiki.git import Author, WikiRepoError
 from spine.wiki.pagefile import SCHEMA_MD, render_wiki_schema
 from spine.wiki.pages import ALL, PageSetup, PagesReport, update_pages
@@ -59,7 +61,8 @@ from spine.wiki.plan import all_topics
 from spine.wiki.publish import Publisher
 from spine.wiki.repo import (check_repo, commit_all, commit_file, read_wiki_file,
                              refuse_linked, write_file)
-from spine.wiki.report import (render_candidates, render_index, render_readme, render_review,
+from spine.wiki.report import (listed, render_candidates, render_folder_index,
+                               render_folder_readmes, render_index, render_readme, render_review,
                                render_year_index)
 from spine.wiki.settings import (SETTINGS_FILE, WikiSettingsError, builds_pages,
                                  decides_facts, read_settings)
@@ -98,7 +101,9 @@ class WikiSink:
       another maintainer): finish commits the chat files and publishes only, and regenerate and
       relabel are a ValueError.
     - `accepts_chats` false: render_chat gives no chat file, finish counts the chats left out
-      (`chats_not_accepted`).
+      (`chats_not_accepted`). Such a wiki holds the pages people write, in the folders they
+      chose: with `pages`, finish lists it by its folders, a `README.md` in every folder and an
+      INDEX.md of every page, and writes no list of links as a topic's page (_write_derived).
     - `publisher` (publish.Publisher): `pull()` before a run, every commit published, review.md
       links the forge; None: a local wiki.
     - `home`: the home wiki's working copy (None: this is it); render_chat then copies its chat
@@ -503,9 +508,9 @@ class WikiSink:
             today = self._day()
             state = read_state(root, self.rules, today)
             report, state = update_pages(root, state, self.rules, self.pages, today=today,
-                                         force=force)
+                                         force=force, link_lists=self.accepts_chats)
             foreign = self._foreign_paths(report)
-            self._write_derived(root, state, report)
+            readmes = self._write_derived(root, state, report)
             model = state.model
             topics = sum(1 for topic in model.topics.values() if topic.promoted)
             candidates = len(model.topics) - topics
@@ -514,7 +519,7 @@ class WikiSink:
             message = (f"spine: {chats}; {written} pages written; {topics} topics, "
                        f"{candidates} candidates")
             committed = commit_all(root, message, author=self._commit_author,
-                                   pages=self._topic_pages(root, report),
+                                   pages=[*self._topic_pages(root, report), *readmes],
                                    own=self._own_files())
             tally = report.tally
             details = {**counts, "chats": len(state.chats),
@@ -750,7 +755,7 @@ class WikiSink:
         so every chat file of the state is spine's)."""
         return sorted({*self._foreign, *report.foreign})
 
-    def _write_derived(self, root: Path, state: WikiState, report: PagesReport) -> None:
+    def _write_derived(self, root: Path, state: WikiState, report: PagesReport) -> list[str]:
         """mapping.toml, README.md (the entry), INDEX.md (the full index, with the pages without
         a topic), the year lists (these three in the language of the wiki's pack),
         candidates.md, review.md (with the files of people and agents the page step found:
@@ -758,17 +763,52 @@ class WikiSink:
         and its own `ignore` globs kept), from the state after the page step. A year list is
         written for every year folder (four digits) with chat files (readable or not) and
         removed, with its folder if that is empty then, for one without. A README.md in any
-        other folder below chats/ is the user's."""
+        other folder below chats/ is the user's.
+
+        A wiki that takes no chats (`accepts_chats` false) is listed by its folders instead:
+        README.md at the top and in every folder with a page in or below it
+        (render_folder_readmes; none below chats/, where the year lists lie) and INDEX.md with
+        every page by its folder (render_folder_index).
+
+        Spine never writes over a README.md a person wrote: the one at the top stays when its
+        head does not say it is Spine's (_a_persons), one in a folder when it is there and not
+        among the lists Spine wrote (PagesReport.indexes). A list of Spine's whose folder has
+        no page any more, or in a wiki that takes chats, is removed, with its folder if that is
+        empty then. Returns the paths of the folder lists written or removed, which the commit
+        takes along."""
         model = state.model
         write_file(root / "_meta" / "mapping.toml", render_mapping(model.assignments), repo=root)
         pack = self.pages.pack
-        write_file(root / "README.md",
-                   render_readme(self.name, model, state.chats, report.statuses, self.rules, pack,
-                                 loose=report.loose),
-                   repo=root)
-        write_file(root / "INDEX.md",
-                   render_index(model, state.chats, report.statuses, self.rules, pack,
-                                loose=report.loose), repo=root)
+        if self.accepts_chats:
+            readmes = {"README.md": render_readme(self.name, model, state.chats, report.statuses,
+                                                  self.rules, pack, loose=report.loose)}
+            index = render_index(model, state.chats, report.statuses, self.rules, pack,
+                                 loose=report.loose)
+        else:
+            entries = listed(report.pages, report.statuses)
+            readmes = render_folder_readmes(
+                self.name, [entry for entry in entries if not entry.path.startswith("chats/")],
+                pack)
+            index = render_folder_index(entries, pack)
+        if not _a_persons(root, root / "README.md"):
+            write_file(root / "README.md", readmes.pop("README.md"), repo=root)
+        readmes.pop("README.md", None)
+        ours = set(report.indexes)
+        folder_lists = sorted(path for path in readmes
+                              if path in ours or not os.path.lexists(root / path))
+        for path in folder_lists:
+            write_file(root / path, readmes[path], repo=root)
+        for path in sorted(ours - set(readmes)):
+            refuse_linked(root, root / path, name=True)    # never a file in a link's target
+            (root / path).unlink()
+            folder = (root / path).parent
+            while folder != root:
+                try:
+                    folder.rmdir()
+                except OSError:
+                    break                     # something else lies there
+                folder = folder.parent
+        write_file(root / "INDEX.md", index, repo=root)
         paths = [chat.path for chat in state.chats] + [path for path, _ in state.unreadable]
         years = {parts[1] for parts in (path.split("/") for path in paths)
                  if len(parts) > 2 and _YEAR.fullmatch(parts[1])}
@@ -795,6 +835,7 @@ class WikiSink:
         write_file(root / "SCHEMA.md", SCHEMA_MD.read_bytes().decode("utf-8"), repo=root)
         write_file(root / "wiki-schema.toml",
                    render_wiki_schema(self.forge, read_ignore(root)), repo=root)
+        return sorted({*folder_lists, *ours})
 
     def _keep_splits(self, text: str, old: list[str]) -> str:
         """The rendered chat file `text` with the labels a split gave the chat's old file (whose
@@ -823,6 +864,20 @@ class WikiSink:
         self._foreign: set[str] = set()
         self._today_of_run: str | None = None
         self._topic_of: Callable[[str], str] | None = None
+
+
+def _a_persons(root: Path, file: Path) -> bool:
+    """Whether the README.md `file` at the top of the working copy `root` is a person's: it has
+    a head, and the head does not say `author: spine` (a head the wiki cannot read is a
+    person's). Spine writes its own without a head, so a file without one is Spine's to write,
+    as is a missing one; a file that cannot be read is left to write_file, which says why."""
+    try:
+        text = read_wiki_file(root, file)
+    except (OSError, UnicodeDecodeError):
+        return False
+    if front_matter_end(text.split("\n")) is None:
+        return False
+    return file_kind(text) == "human"
 
 
 def _topic_of(state: WikiState) -> Callable[[str], str]:

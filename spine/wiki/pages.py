@@ -4,7 +4,9 @@ into which a chat or an agent page flows is written by the LLM: its chats and pa
 onto it, or it is rebuilt from all of them (plan.plan_page, synth.PageWriter); a page grown too
 large is split once per run (synth.Splitter), which rewrites the labels of the chats that move.
 Any other page is a list of links to its human pages, made without the LLM (render_link_page),
-and the page data it had is deleted. Every page is rendered and checked before it is written.
+and the page data it had is deleted; a wiki that takes no chats has no such lists (update_pages'
+`link_lists`): there the `README.md` of every folder lists its pages (report.py). Every page is
+rendered and checked before it is written.
 
 Where a page lies: Spine knows its topic pages by their front matter (`author: "spine"` and
 `topic_id`, sources.scan_pages), not by their path, and keeps the path of each in
@@ -138,8 +140,9 @@ class PagesReport:
     way; `statuses` every page's PageStatus; `tally` the LLM calls. Each sorted: `foreign` (chat
     files not spine's a split left), `copies` (path, topic), `broken_links` (page,
     destination), `without_author`, `unreadable_pages` (path, reason), `loose` (human and agent
-    pages without a valid tag), `deleted_paths` (topic pages deleted now) and `moved_from` (kept
-    paths a person moved a page away from)."""
+    pages without a valid tag), `deleted_paths` (topic pages deleted now), `moved_from` (kept
+    paths a person moved a page away from), `pages` (every human and agent page, by path) and
+    `indexes` (the folder lists Spine wrote: PageScan.indexes)."""
     new: int = 0
     folded: int = 0
     rebuilt: int = 0
@@ -157,10 +160,13 @@ class PagesReport:
     loose: tuple[PageRecord, ...] = ()
     deleted_paths: tuple[str, ...] = ()
     moved_from: tuple[str, ...] = ()
+    pages: tuple[PageRecord, ...] = ()
+    indexes: tuple[str, ...] = ()
 
 
 def update_pages(root: Path, state: WikiState, rules: Rules, setup: PageSetup, *, today: str,
-                 force: Collection[str] | object = ()) -> tuple[PagesReport, WikiState]:
+                 force: Collection[str] | object = (),
+                 link_lists: bool = True) -> tuple[PagesReport, WikiState]:
     """The page step on the wiki working copy `root`, whose `state` was just read, with `setup`:
     find every topic's page (see the module), fold or rebuild every page the LLM writes (those
     in `force`, or all for ALL, are rebuilt), split the pages grown too large once, a page whose
@@ -169,9 +175,11 @@ def update_pages(root: Path, state: WikiState, rules: Rules, setup: PageSetup, *
     lists, render every page (but one whose fold failed in this run, whose page file stays as it
     was), its heading anchors checked by the setup's `slug` (validate_page), write
     `_meta/paths.toml` and check the links of the human and agent pages. `today` (YYYY-MM-DD)
-    dates a rebuild and a split. Returns the report and the state after the step (read anew
-    after a split). The walkthrough is docs/wiki-pages.md."""
-    return _Step(Path(root), rules, setup, today).run(state, force)
+    dates a rebuild and a split. Without `link_lists` (a wiki that takes no chats) a topic whose
+    page would be a list of links has no page: one it had is deleted like that of any topic
+    without a page. Returns the report and the state after the step (read anew after a split).
+    The walkthrough is docs/wiki-pages.md."""
+    return _Step(Path(root), rules, setup, today, link_lists).run(state, force)
 
 
 @dataclass
@@ -192,8 +200,10 @@ class _View:
 class _Step:
     """One run of update_pages."""
 
-    def __init__(self, root: Path, rules: Rules, setup: PageSetup, today: str):
+    def __init__(self, root: Path, rules: Rules, setup: PageSetup, today: str,
+                 link_lists: bool = True):
         self.root, self.rules, self.today = root, rules, today
+        self.link_lists = link_lists
         self.writer, self.splitter, self.template = setup.writer, setup.splitter, setup.template
         self.links_template = setup.pack.links
         self.page_rules, self.chars_per_token = setup.page_rules, setup.chars_per_token
@@ -271,6 +281,8 @@ class _Step:
         report.broken_links = self._broken_links()
         report.without_author = self.scan.without_author
         report.unreadable_pages = self.scan.unreadable
+        report.pages = tuple(page for _, page in sorted(self.scan.pages.items()))
+        report.indexes = self.scan.indexes
         report.deleted_paths = tuple(sorted(self.deleted_paths))
         report.moved_from = tuple(sorted(self.moved_from))
         return report, state
@@ -360,6 +372,11 @@ class _Step:
 
     def _read(self, state: WikiState) -> _View:
         pages = all_topics(state.model, self.tagged)
+        if not self.link_lists:
+            # No chat flows into a link list, so the chats of the other pages stay theirs.
+            flow = wanted(state.model, state.chats, frozenset(pages))
+            pages = [topic for topic in pages
+                     if self._form(topic, len(flow[topic])) == "llm"]
         self._locate(pages)
         # The paths are kept before any page or page data is written: a run that ends early
         # leaves no page Spine would not find again.
@@ -370,9 +387,7 @@ class _Step:
                 self._fail(topic, f"its path could not be kept in {PATHS_FILE}")
                 self.unkept.add(topic)
         want = wanted(state.model, state.chats, frozenset(pages))
-        forms = {topic: page_form(len(want[topic]), sum(
-                     page.kind == "agent" for page in self.tagged.get(topic, {}).values()))
-                 for topic in pages}
+        forms = {topic: self._form(topic, len(want[topic])) for topic in pages}
         datas: dict[str, PageData] = {}
         invalid: set[str] = set()
         base = self.root / "_meta" / "pages"
@@ -400,6 +415,11 @@ class _Step:
         view = _View(state, pages, datas, invalid, want, self.tagged, forms)
         self._drop_link_data(view)
         return view
+
+    def _form(self, topic: str, chats: int) -> str:
+        """The form of the page of `topic`, into which `chats` chats flow (plan.page_form)."""
+        return page_form(chats, sum(page.kind == "agent"
+                                    for page in self.tagged.get(topic, {}).values()))
 
     def _drop_link_data(self, view: _View) -> None:
         """Delete the page data of every link list (it had chats or agent pages before): a

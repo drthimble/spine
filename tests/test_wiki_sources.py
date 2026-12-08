@@ -240,3 +240,21 @@ def test_usable_page_path():
                  "Index.md", "schema.md", "_meta/a.md", "a/_x/b.md", "a\x00.md", "a\x85.md",
                  "a/../b.md", "/a.md", "a.txt"):
         assert not usable_page_path(page), page
+
+
+def test_scan_pages_knows_the_folder_readmes_spine_wrote(tmp_path):
+    """A README.md whose head says `author: spine` and names no topic is Spine's list of its
+    folder (report.render_folder_readmes): no page, and not unreadable. One a person wrote, or
+    one without a head, is a human page; a topic page a person named README.md stays one."""
+    repo = tmp_path
+    _put(repo, "kitchen/README.md", '---\nauthor: "spine"\n---\n\n# kitchen\n')
+    _put(repo, "garden/README.md", '---\nauthor: "tcgoellnitz"\n---\n\n# Garden\n')
+    _put(repo, "notes/README.md", "# Notes\n")
+    _put(repo, "homelab/README.md",
+         '---\nauthor: "spine"\ntopic_id: "homelab"\n---\n\n# Homelab\n')
+    _put(repo, "kitchen/odd.md", '---\nauthor: "spine"\n---\n\n# Odd\n')
+    scan = scan_pages(repo, ())
+    assert scan.indexes == ("kitchen/README.md",)
+    assert set(scan.pages) == {"garden/README.md", "notes/README.md"}
+    assert scan.spine == {"homelab": ("homelab/README.md",)}
+    assert scan.unreadable == (("kitchen/odd.md", "topic_id: None is no topic path"),)

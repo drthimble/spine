@@ -48,9 +48,10 @@ _TEXTS = ("name", "llm_language", "date", "none", "dormant")
 _KINDS = ("chats", "topics", "pages")
 # Optional since they came later: an own pack without them takes them from the shipped pack of its
 # id, else from the English one (_fallback). `page_from` has the field {date}; `years` names the
-# chats' year lists in README.md.
-_OPTIONAL_TEXTS = ("page_from", "years")
-_OPTIONAL_KINDS = ("missing", "checked", "agent_pages")
+# chats' year lists in README.md. `all_pages` is the title of INDEX.md and `as_of` ({date}) its
+# date, `wiki_pages` the count of its pages, in a wiki that takes no chats (report.py).
+_OPTIONAL_TEXTS = ("page_from", "years", "all_pages", "as_of")
+_OPTIONAL_KINDS = ("missing", "checked", "agent_pages", "wiki_pages")
 _FALLBACK_PACK = "en"
 _FORMS = ("one", "other")
 
@@ -87,7 +88,9 @@ class LanguagePack:
     the texts of its six templates (placeholders not yet filled in), the date format (`{day}`,
     `{month}`, `{year}`), the words for nothing, for a dormant topic, for a page's last rebuild
     and for the chats' year lists, and per kind of count (chats, topics, pages, missing chats,
-    checked pages, agent pages) its singular and plural (`{count}`). Its hash leaves the counts out
+    checked pages, agent pages, the pages of a wiki that takes no chats) its singular and plural
+    (`{count}`); `all_pages` and `as_of` (`{date}`) are the title and the date of INDEX.md in
+    such a wiki. Its hash leaves the counts out
     (a mapping has none); equal packs still hash alike."""
     id: str
     name: str
@@ -105,6 +108,8 @@ class LanguagePack:
     page_from: str
     years: str
     counts: Mapping[str, tuple[str, str]] = field(hash=False)
+    all_pages: str = "All pages"
+    as_of: str = "As of {date}"
 
     def date(self, iso: str) -> str:
         """The day of `iso` in the pack's format: its first ten characters as date.fromisoformat
@@ -119,8 +124,8 @@ class LanguagePack:
         return self.page_from.format(date=self.date(iso))
 
     def count(self, kind: str, n: int) -> str:
-        """`n` things of `kind` (chats, topics, pages, missing, checked, agent_pages): the
-        singular at exactly 1, else the plural."""
+        """`n` things of `kind` (chats, topics, pages, missing, checked, agent_pages,
+        wiki_pages): the singular at exactly 1, else the plural."""
         one, other = self.counts[kind]
         return (one if n == 1 else other).format(count=n)
 
@@ -252,7 +257,8 @@ def _check(pack_id: str, folder: Path) -> LanguagePack:
         index=template("index.md", listing(INDEX_PLACEHOLDERS, INDEX_REQUIRED)),
         year=template("year.md", listing(YEAR_PLACEHOLDERS, YEAR_REQUIRED)),
         date_pattern=texts["date"], none=texts["none"], dormant=texts["dormant"],
-        page_from=texts["page_from"], years=texts["years"], counts=MappingProxyType(counts))
+        page_from=texts["page_from"], years=texts["years"], counts=MappingProxyType(counts),
+        all_pages=texts["all_pages"], as_of=texts["as_of"])
 
 
 def _fallback(pack_id: str) -> Path:
@@ -275,8 +281,9 @@ def _pack_toml(path: Path) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
         raise _Broken(f"pack.toml: {exc}") from exc
     _keys(data, (*_TEXTS, "count"), "", optional=_OPTIONAL_TEXTS)
     texts = {key: _text(data[key], key) for key in (*_TEXTS, *_OPTIONAL_TEXTS) if key in data}
-    if "page_from" in texts and _fields(texts["page_from"]) != ["date"]:
-        raise _Broken("pack.toml: page_from must use {date} once and no other field")
+    for key in ("page_from", "as_of"):
+        if key in texts and _fields(texts[key]) != ["date"]:
+            raise _Broken(f"pack.toml: {key} must use {{date}} once and no other field")
     if sorted(_fields(texts["date"]) or ()) != ["day", "month", "year"]:
         raise _Broken("pack.toml: date must use {day}, {month} and {year} once each "
                       "and no other field")

@@ -9,7 +9,8 @@ import pytest
 from spine.wiki.language import LanguagePack, find_pack
 from spine.wiki.pages import PageStatus
 from spine.wiki.records import PageRecord
-from spine.wiki.report import (render_candidates, render_index, render_readme, render_review,
+from spine.wiki.report import (Listed, listed, render_candidates, render_folder_index,
+                               render_folder_readmes, render_index, render_readme, render_review,
                                render_year_index)
 from spine.wiki.topics import (
     ChatRecord,
@@ -965,3 +966,92 @@ def test_review_has_the_page_sections():
         "the pages\n"
         "- see_also 'x' of 'ai/a': no page for this topic\n"
     )
+
+
+# --- a wiki that takes no chats: its folders are the outline ---
+
+@pytest.fixture
+def folders():
+    """The pages of a wiki people write: one at the top, kitchen with a page and two folders
+    (one two levels down), a README.md a person wrote in kitchen/drinks."""
+    sourdough = replace(human_page("kitchen/weizensauerteig.md", "Weizensauerteig", "kitchen",
+                                   updated="2026-06-27"), description="für Baguettes [und] Brot")
+    return listed([
+        human_page("about.md", "About", updated="2026-01-05"),
+        sourdough,
+        human_page("kitchen/bread/feinbrot.md", "Feinbrot", "kitchen", updated="2026-06-26"),
+        human_page("kitchen/drinks/README.md", "Getränke", "kitchen"),
+        human_page("kitchen/drinks/zombie.md", "Zombie", "kitchen"),
+        human_page("notes/2026/q1/plan.md", "Plan", "notes", author="agent:hermes"),
+    ], {})
+
+
+def test_every_folder_gets_a_readme_of_its_pages_and_its_folders(folders):
+    """One loop: a folder's README.md lists the pages that lie in it, by path, each with its
+    description, then its folders, each linked to its README.md. A folder that holds only
+    folders gets one too. A README.md is never listed in its own folder."""
+    readmes = render_folder_readmes("facts", folders, DE)
+    assert sorted(readmes) == ["README.md", "kitchen/README.md", "kitchen/bread/README.md",
+                               "kitchen/drinks/README.md", "notes/2026/README.md",
+                               "notes/2026/q1/README.md", "notes/README.md"]
+    assert readmes["kitchen/README.md"] == (
+        '---\nauthor: "spine"\n---\n\n# kitchen\n\n'
+        "- [Weizensauerteig](weizensauerteig.md) — für Baguettes \\[und\\] Brot\n"
+        "- [bread/](bread/README.md)\n"
+        "- [drinks/](drinks/README.md)\n")
+    assert readmes["kitchen/drinks/README.md"].endswith(
+        "# kitchen/drinks\n\n- [Zombie](zombie.md)\n")
+    assert readmes["notes/README.md"].endswith("# notes\n\n- [2026/](2026/README.md)\n")
+    assert readmes["notes/2026/q1/README.md"].endswith(
+        "# notes/2026/q1\n\n- [Plan](plan.md) · agent:hermes\n")
+
+
+def test_the_readme_at_the_top_leads_to_the_index_and_the_schema(folders):
+    """The top README.md is the same list, without a head (Spine's by its path), below the
+    links to INDEX.md and SCHEMA.md."""
+    assert render_folder_readmes("facts", folders, DE)["README.md"] == (
+        "# facts\n\n→ [Alle Seiten](INDEX.md) · [SCHEMA.md](SCHEMA.md)\n\n"
+        "- [About](about.md)\n"
+        "- [kitchen/](kitchen/README.md)\n"
+        "- [notes/](notes/README.md)\n")
+    assert render_folder_readmes("facts", [], EN) == {
+        "README.md": "# facts\n\n→ [All pages](INDEX.md) · [SCHEMA.md](SCHEMA.md)\n\n- none\n"}
+
+
+def test_the_index_of_a_wiki_without_chats_lists_every_page_by_its_folder(folders):
+    """INDEX.md, where an AI starts: every page once, with its description and the date of its
+    last review, as the index of a wiki with chats shows its topic pages. The pages at the top
+    first, then a section per folder there, a folder below it named and its pages indented.
+    The head line has the newest date and the number of pages."""
+    assert render_folder_index(folders, DE) == (
+        "# Alle Seiten\n\nStand 27.06.2026 · 6 Seiten\n\n"
+        "- [About](about.md) · 05.01.2026\n\n"
+        "## kitchen\n\n"
+        "- [Weizensauerteig](kitchen/weizensauerteig.md) — für Baguettes \\[und\\] Brot"
+        " · 27.06.2026\n"
+        "- bread/\n"
+        "  - [Feinbrot](kitchen/bread/feinbrot.md) · 26.06.2026\n"
+        "- drinks/\n"
+        "  - [Getränke](kitchen/drinks/README.md)\n"
+        "  - [Zombie](kitchen/drinks/zombie.md)\n\n"
+        "## notes\n\n"
+        "- 2026/\n"
+        "  - q1/\n"
+        "    - [Plan](notes/2026/q1/plan.md) · agent:hermes\n")
+
+
+def test_the_index_of_an_empty_wiki_without_chats():
+    assert render_folder_index([], EN) == "# All pages\n\n0 pages\n"
+
+
+def test_listed_takes_the_topic_pages_spine_wrote_along():
+    """A page the LLM wrote from agent pages lies in a folder like any other: listed by its
+    title and description, a page that does not exist is not."""
+    pages = {"homelab": replace(tag_status("homelab", "homelab/homelab-bbbbbb.md",
+                                           title="Homelab", regenerated="2026-05-03"),
+                                description="Hosts und Ports"),
+             "garden": replace(tag_status("garden", "garden/garden-cccccc.md"), linkable=False)}
+    hosts = human_page("homelab/hosts.md", "Hosts", "homelab")
+    assert listed([hosts], pages) == [
+        Listed("homelab/homelab-bbbbbb.md", "Homelab", "Hosts und Ports"),
+        Listed("homelab/hosts.md", "Hosts")]

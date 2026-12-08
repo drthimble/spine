@@ -22,6 +22,8 @@ INDEX.md                        index: the topic pages per tag as a tree, each w
 SCHEMA.md                       this file
 wiki-schema.toml                the kinds of pages, for Thalamus' wiki check
 chats/<year>/README.md          the chats of a year, newest first
+<folder>/README.md              in a wiki that takes no chats: the pages and the folders of a
+                                folder, written by spine where no README.md lies
 chats/<year>/<source>-<id>.md   one file per chat (the first 8 characters of its id; 12 or the
                                 whole id when another chat holds the name)
 <folder>/<topic>-<suffix>.md    a topic page, in a folder as spine made it; spine never moves it,
@@ -39,7 +41,14 @@ _facts/<author>.json            the facts a person shares with this wiki (accept
 ```
 
 All names are kebab-case, all links relative. Front matter is one `key: <JSON>` line per key,
-which is valid YAML. Every `README.md` and `INDEX.md` is an index page without front matter.
+which is valid YAML. Every `README.md` and `INDEX.md` is an index page; the ones at the top and
+the year lists have no front matter, a folder's list by spine has `author: "spine"`.
+
+A wiki that takes no chats (`accepts` in `_meta/wiki.toml` has no `chats`) is listed by its
+folders: `README.md` at the top and in every folder lists the pages there and the folders, each
+linked to its own `README.md`, and `INDEX.md` lists every page with its `description` and the
+date of its last review. Spine writes a `README.md` only where none lies: one a person wrote
+stays theirs. Such a wiki has no list of links as a topic's page.
 
 ## Chat files
 

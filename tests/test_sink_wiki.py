@@ -1652,3 +1652,128 @@ def test_a_compact_chat_date_renders_in_the_packs_format(wiki):
     assert "Stand 15.05.2026 · 1 Chat · 0 Themenseiten\n" in wiki.text("README.md")
     assert "- ai/x · 1 Chat · 15.05.2026 – 15.05.2026\n" in wiki.text("INDEX.md")
     assert wiki.text("chats/2026/README.md") == "# Chats 2026\n\n- [15.05.2026 By hand](hand.md)\n"
+
+
+# --- a wiki that takes no chats: listed by its folders ---
+
+README_OF_SPINE = '---\nauthor: "spine"\n---\n\n'
+
+
+def _cookbook(wiki) -> None:
+    """A wiki people write: a page at the top, kitchen with a page and the folders bread and
+    drinks, a README.md a person wrote in kitchen/drinks."""
+    _page_of_a_person(wiki, "about.md", 'updated: "2026-01-05"', "About")
+    _page_of_a_person(wiki, "kitchen/sauerteig.md",
+                      'tags: ["kitchen"]\ndescription: "für Brot"\nupdated: "2026-06-27"',
+                      "Sauerteig")
+    _page_of_a_person(wiki, "kitchen/bread/feinbrot.md", 'tags: ["kitchen"]', "Feinbrot")
+    _page_of_a_person(wiki, "kitchen/drinks/README.md", 'tags: ["kitchen"]', "Getränke")
+    _page_of_a_person(wiki, "kitchen/drinks/zombie.md", 'tags: ["kitchen"]', "Zombie")
+    git(wiki.repo, "add", "-A")
+    git(wiki.repo, "commit", "-q", "-m", "my pages")
+    wiki.use(rules=PROMOTE, accepts_chats=False)
+
+
+def test_a_wiki_that_takes_no_chats_gets_a_readme_in_every_folder(wiki):
+    """One walk through the folders: README.md at the top and in every folder list the pages
+    there and the folders, INDEX.md every page with its description and date. No list of links
+    as a topic's page. A README.md a person wrote stays. The commit takes Spine's lists along,
+    and a second run changes nothing."""
+    _cookbook(wiki)
+    mine = wiki.text("kitchen/drinks/README.md")
+    assert wiki.runner.sync().finish["committed"] is True
+    assert wiki.text("README.md") == (
+        "# wiki\n\n→ [Alle Seiten](INDEX.md) · [SCHEMA.md](SCHEMA.md)\n\n"
+        "- [About](about.md)\n- [kitchen/](kitchen/README.md)\n")
+    assert wiki.text("kitchen/README.md") == (
+        README_OF_SPINE + "# kitchen\n\n- [Sauerteig](sauerteig.md) — für Brot\n"
+        "- [bread/](bread/README.md)\n- [drinks/](drinks/README.md)\n")
+    assert wiki.text("kitchen/bread/README.md") == (
+        README_OF_SPINE + "# kitchen/bread\n\n- [Feinbrot](feinbrot.md)\n")
+    assert wiki.text("kitchen/drinks/README.md") == mine
+    assert wiki.text("INDEX.md") == (
+        "# Alle Seiten\n\nStand 27.06.2026 · 5 Seiten\n\n"
+        "- [About](about.md) · 05.01.2026\n\n"
+        "## kitchen\n\n"
+        "- [Sauerteig](kitchen/sauerteig.md) — für Brot · 27.06.2026\n"
+        "- bread/\n  - [Feinbrot](kitchen/bread/feinbrot.md)\n"
+        "- drinks/\n  - [Getränke](kitchen/drinks/README.md)\n"
+        "  - [Zombie](kitchen/drinks/zombie.md)\n")
+    assert not list((wiki.repo / "kitchen").glob("kitchen-*.md"))
+    assert {"README.md", "INDEX.md", "kitchen/README.md", "kitchen/bread/README.md"} <= set(
+        committed_files(wiki.repo))
+    assert git(wiki.repo, "status", "--porcelain").stdout == ""
+    before, head = wiki.files(), wiki.head()
+    assert wiki.runner.sync().finish["committed"] is False
+    assert (wiki.files(), wiki.head()) == (before, head)
+
+
+def test_a_folder_list_follows_its_folder_and_goes_with_it(wiki):
+    """A new page shows in the list of its folder on the next run; a folder whose last page
+    is gone loses Spine's list (and is gone itself), and the folder above lists it no more."""
+    _cookbook(wiki)
+    wiki.runner.sync()
+    _page_of_a_person(wiki, "kitchen/bread/baguette.md", 'tags: ["kitchen"]', "Baguette")
+    wiki.runner.sync()
+    assert wiki.text("kitchen/bread/README.md").endswith(
+        "- [Baguette](baguette.md)\n- [Feinbrot](feinbrot.md)\n")
+    for name in ("baguette.md", "feinbrot.md"):
+        (wiki.repo / "kitchen" / "bread" / name).unlink()
+    git(wiki.repo, "add", "-A")
+    git(wiki.repo, "commit", "-q", "-m", "no bread")
+    assert wiki.runner.sync().finish["committed"] is True
+    assert not (wiki.repo / "kitchen" / "bread").exists()
+    assert "bread" not in wiki.text("kitchen/README.md")
+    assert "D\tkitchen/bread/README.md" in git(wiki.repo, "show", "--name-status",
+                                               "--format=").stdout
+    assert git(wiki.repo, "status", "--porcelain").stdout == ""
+
+
+def test_spine_writes_over_no_readme_of_a_person(wiki):
+    """The README.md at the top with a person in its head stays, and so does one in a folder
+    without a head or with a head Spine cannot read; INDEX.md is written all the same."""
+    _cookbook(wiki)
+    top = '---\nauthor: "tcgoellnitz"\n---\n# Mein Wiki\n'
+    (wiki.repo / "README.md").write_text(top, encoding="utf-8")
+    (wiki.repo / "kitchen" / "README.md").write_text("# Rezepte\n", encoding="utf-8")
+    (wiki.repo / "kitchen" / "bread" / "README.md").write_text("---\n: [\n---\n# Brot\n",
+                                                               encoding="utf-8")
+    git(wiki.repo, "add", "-A")
+    git(wiki.repo, "commit", "-q", "-m", "my readmes")
+    wiki.runner.sync()
+    assert wiki.text("README.md") == top
+    assert wiki.text("kitchen/README.md") == "# Rezepte\n"
+    assert wiki.text("kitchen/bread/README.md").endswith("# Brot\n")
+    assert "- [Rezepte](kitchen/README.md)\n" in wiki.text("INDEX.md")
+
+
+def test_the_readme_at_the_top_of_a_person_stays_in_a_wiki_with_chats_too(wiki):
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    top = '---\nauthor: "tcgoellnitz"\n---\n# Mein Wiki\n'
+    (wiki.repo / "README.md").write_text(top, encoding="utf-8")
+    wiki.runner.sync()
+    assert wiki.text("README.md") == top
+    assert wiki.text("INDEX.md").startswith("# Alle Seiten\n")
+
+
+def test_switching_between_chats_and_none_swaps_link_lists_and_folder_lists(wiki):
+    """A wiki that takes chats has a list of links as the page of a topic only people write,
+    and no folder lists; one that takes none has the folder lists instead. Each run removes
+    what the other kind left, in its commit."""
+    _cookbook(wiki)
+    wiki.use(rules=PROMOTE)
+    wiki.runner.sync()
+    link_list = page_file(wiki.repo, "kitchen")
+    assert (wiki.repo / link_list).is_file() and not (wiki.repo / "kitchen/README.md").exists()
+    wiki.use(rules=PROMOTE, accepts_chats=False)
+    wiki.runner.sync()
+    assert not (wiki.repo / link_list).exists() and (wiki.repo / "kitchen/README.md").is_file()
+    assert git(wiki.repo, "status", "--porcelain").stdout == ""
+    wiki.use(rules=PROMOTE)
+    wiki.runner.sync()
+    assert not (wiki.repo / "kitchen/README.md").exists()
+    assert not (wiki.repo / "kitchen/bread/README.md").exists()
+    assert (wiki.repo / "kitchen/bread/feinbrot.md").is_file()
+    assert wiki.text("README.md").startswith("# Wiki „wiki“\n")
+    assert git(wiki.repo, "status", "--porcelain").stdout == ""

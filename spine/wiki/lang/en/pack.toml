@@ -5,6 +5,8 @@ none = "none"
 dormant = "dormant"
 page_from = "rebuilt {date}"
 years = "Chats by year"
+all_pages = "All pages"
+as_of = "As of {date}"
 
 [count]
 chats = { one = "{count} chat", other = "{count} chats" }
@@ -13,3 +15,4 @@ pages = { one = "{count} topic page", other = "{count} topic pages" }
 missing = { one = "{count} chat missing", other = "{count} chats missing" }
 checked = { one = "{count} checked page", other = "{count} checked pages" }
 agent_pages = { one = "{count} agent page", other = "{count} agent pages" }
+wiki_pages = { one = "{count} page", other = "{count} pages" }
