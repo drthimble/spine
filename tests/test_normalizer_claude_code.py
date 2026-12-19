@@ -640,7 +640,7 @@ def test_no_custom_title_gives_no_title():
     assert document_title(evs[0].meta, evs[0].content) == "First question"
 
 
-# --- Compaction (Spec 2026-11-26 ein Gespräch, ein Chat) -----------------------------
+# --- Compaction (spec 2026-11-26: one conversation, one chat) ---------------------
 
 
 def _boundary(sid, uuid, logical, ts="2026-06-05T10:00:00.000Z"):

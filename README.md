@@ -4,7 +4,7 @@
 OpenWebUI) into one append-only SQLite log, the **SSOT**, and passes them on to **sinks**:
 [Hindsight](https://github.com/vectorize-io/hindsight) memory banks that an agent recalls from,
 a news radar (a separate project) that proposes questions from your own turns, and git
-[wikis](docs/wiki.md): your home wiki, one on a Forgejo, GitLab or GitHub forge, one shared with colleagues.
+[wikis](docs/wiki.md): your home wiki, one on a Forgejo, GitLab or GitHub forge, one shared with others.
 An optional LLM [enrichment](docs/enrichment.md) gives every chat a title, tags, topics and a
 summary; the tags route chats to sinks, and the wikis are built from the summaries.
 
@@ -24,22 +24,22 @@ See [the app](docs/app.md).
 
 ## Spine, Thalamus and Dr.Thimble
 
-Spine writes the wikis and banks; [Thalamus](https://git.example.com/tcgoellnitz/thalamus)
+Spine writes the wikis and banks; [Thalamus](https://github.com/ORG/thalamus)
 lets your agents read them. Thalamus is the MCP server for your agents' memory: it gives Claude
 Desktop and Claude Code access to those wikis and banks, with users, tokens and rights of its
 own. It includes Spine's `spine.toml` and reads the same connections (`[wikis.*]`,
 `[hindsight.*]`), so one file sets up both; Spine's app can start it. Thalamus can also run
-alone, in a container. [Dr.Thimble](https://git.example.com/tcgoellnitz/drthimble) is the
-package that installs Spine and Thalamus together for colleagues.
+alone, in a container. [Dr.Thimble](https://github.com/ORG/drthimble) is the
+package that installs Spine and Thalamus together.
 
 ## Install
 
-- **Colleagues:** the Dr.Thimble zip. Its [README](https://git.example.com/tcgoellnitz/drthimble)
+- **Users:** the Dr.Thimble zip. Its [README](https://github.com/ORG/drthimble)
   says how to install, update and uninstall; the shortcut **Dr.Thimble** starts the app.
 - **From source:** with [uv](https://docs.astral.sh/uv/), pinned to the committed `uv.lock`:
 
   ```bash
-  git clone https://git.example.com/tcgoellnitz/spine.git
+  git clone https://github.com/ORG/spine.git
   cd spine
   uv sync --locked --extra app
   ```
@@ -107,3 +107,11 @@ the file `--config` names; `--db` overrides the database.
   forge (the four extension points), a coded message, an app text or the app's look.
 - [`spine.toml.example`](spine.toml.example): every key of the configuration, with its default.
 - [docs/superpowers/](docs/superpowers/): the design specs, plans and reviews (German).
+
+## About this project
+
+Thalamus, Spine and Dr.Thimble are a private project by Thimo Göllnitz. Most of the code was
+written by AI coding agents (Claude Code), steered, reviewed and tested by me; the design
+documents behind that work are in `docs/superpowers/`, in German. Support is best effort: issues
+are welcome, but there are no guarantees on response times, and I do not take outside
+contributions for now. Licensed under the [Apache License 2.0](LICENSE).

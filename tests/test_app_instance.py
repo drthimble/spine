@@ -45,7 +45,7 @@ def test_open_instance_creates_home_and_minimal_config(tmp_path):
     assert inst.app_json == home / "app.json" and not inst.app_json.exists()
     assert inst.config_path.read_text(encoding="utf-8") == MINIMAL_CONFIG
     assert load_config(inst.config_path).db == str(home / "spine.db")
-    # Its comment names what a colleague has: the app's settings page, not spine.toml.example
+    # Its comment names what a new user has: the app's settings page, not spine.toml.example
     # (which is not in the zip).
     comment = " ".join(line.lstrip("# ") for line in MINIMAL_CONFIG.splitlines()
                        if line.startswith("#"))

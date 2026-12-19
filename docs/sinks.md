@@ -241,7 +241,7 @@ how of a long chat), so your own bank keeps `chat`. The trial behind this is in
   a new bank, whose cursor starts at 0.
 - **Two instances, one bank.** Two instances that hold the same chats (two copies of one SSOT),
   each with a summary sink on the same bank, would overwrite each other's version on every run;
-  neither can see the other's configuration. A colleague's chats have other ids and are left
+  neither can see the other's configuration. Another member's chats have other ids and are left
   alone.
 
 ## A bank that must exist first: `create_bank`

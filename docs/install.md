@@ -8,10 +8,10 @@ Spine has two commands, and every way of installing it brings both:
   (Flask, waitress, tomlkit). It sets up `spine.toml` through forms and runs the `spine` commands
   itself, so the app and the command line work on the same `spine.toml` and database.
 
-## For colleagues: Dr.Thimble
+## The easy way: Dr.Thimble
 
-Colleagues install Spine with [Dr.Thimble](https://git.example.com/tcgoellnitz/drthimble), a
-zip that installs Spine and [Thalamus](https://git.example.com/tcgoellnitz/thalamus)
+Most users install Spine with [Dr.Thimble](https://github.com/ORG/drthimble), a
+zip that installs Spine and [Thalamus](https://github.com/ORG/thalamus)
 together on macOS and Windows (and on Linux, without a shortcut). Its installer fetches uv and
 a Python 3.14 of uv's own, installs each program with exactly the package versions its zip
 names, makes the shortcut **Dr.Thimble** and starts Spine. From then on the shortcut starts the
@@ -27,7 +27,7 @@ Windows `%LOCALAPPDATA%\spine`); an update or an uninstall leaves it alone. See
 For development, or to run Spine from a checkout:
 
 ```bash
-git clone https://git.example.com/tcgoellnitz/spine.git
+git clone https://github.com/ORG/spine.git
 cd spine
 uv sync --locked --extra app          # exactly the versions in uv.lock, the app included
 uv run spine --help                   # the command line
@@ -61,4 +61,4 @@ Spine's app can start Thalamus and link to it (the overview's card **Companion a
 [Data & instance](app-settings.md#data--instance)). It finds the command `thalamus` next to its own
 program, where Dr.Thimble puts it, or on `PATH`; without one the app says that Thalamus is not
 installed. To run Thalamus from source, or alone in a container, see
-[its README](https://git.example.com/tcgoellnitz/thalamus).
+[its README](https://github.com/ORG/thalamus).

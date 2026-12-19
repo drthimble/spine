@@ -284,7 +284,7 @@ When `spine enrich` (or `--enrich`) starts, it reads the working copy of every w
 (`topics.toml`, `mapping.toml` and the chat files) and computes each wiki's vocabulary with that
 wiki's thresholds: every topic of its `topics.toml` with its aliases, and every topic with at
 least its `vocabulary_chats` chats. The vocabularies of all wikis are merged into one, every topic
-once, with the aliases any wiki gives it, so your chats land on topics that colleagues brought
+once, with the aliases any wiki gives it, so your chats land on topics that other members brought
 into a shared wiki or fixed in its `topics.toml`. Topics whose tag is in no tag list are left
 out. The enrichment shows the model this list through `$topics` and marks a topic of a result
 `known` when its raw label is an id or an alias in it (see [enrichment.md](enrichment.md)).
@@ -299,7 +299,7 @@ their labels until `spine wiki relabel`.
 A home wiki whose repo is missing or not the top of a git work tree, or whose `topics.toml` or
 `mapping.toml` is invalid or cannot be read, stops `spine enrich` and `--enrich` with rc 2 before
 anything is read in or sent to the LLM (`enrich: sink 'home': …`). Another wiki that cannot be
-read for one of these reasons, say a colleague's typo in the shared wiki's `topics.toml`, only
+read for one of these reasons, say another member's typo in the shared wiki's `topics.toml`, only
 loses its vocabulary: `WARNING: enrich: sink 'team_ada': <reason>; enriching without its
 topics`. The enrichment goes on with the other wikis, reading in and the sync go on too, and the
 command ends with rc 2. With a forge, the sync pulls the fix.

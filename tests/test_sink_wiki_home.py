@@ -434,14 +434,14 @@ def test_a_home_author_line_stays_on_a_wiki_without_author(wikis):
     assert text(wikis.team_repo / path) == corrected
 
 
-def test_a_colleagues_edit_of_the_copy_is_overwritten(wikis):
+def test_another_members_edit_of_the_copy_is_overwritten(wikis):
     doc = wikis.chat("ai/x")
     wikis.home_runner.sync()
     wikis.team_runner.sync()
     copy = wikis.team_repo / wikis.names(doc)[0]
     ours = text(copy)
-    _correct(copy)                                  # a colleague edits the copy in the forge
-    git(wikis.team_repo, "commit", "-qam", "a colleague's edit")
+    _correct(copy)                                  # another member edits the copy in the forge
+    git(wikis.team_repo, "commit", "-qam", "another member's edit")
 
     details = wikis.team.finish()
     assert (details["chats_synced"], details["committed"]) == (1, True)

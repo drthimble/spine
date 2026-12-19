@@ -117,7 +117,7 @@ def test_cli_backup_writes_all_three_parts(instance, capsys):
 
 
 def test_cli_backup_only_config_has_no_database_and_no_wiki(instance, capsys):
-    out = instance / "b" / "colleague.zip"
+    out = instance / "b" / "other.zip"
     rc, lines = _run(capsys, str(out), "--only", "config")
     assert rc == 0, lines
     assert not any(n == "spine.db" or n.startswith("home/") for n in _names(out))
@@ -646,15 +646,15 @@ def test_restore_config_into_an_instance_without_one(instance, capsys, tmp_path_
 
 def test_config_only_backup_into_a_fresh_instance(instance, capsys, tmp_path_factory,
                                                   monkeypatch):
-    """Fall 4: a backup of only the config, passed on; the colleague's instance gets no
+    """Fall 4: a backup of only the config, passed on; the other user's instance gets no
     database and no wiki, and the preview names the key he has to make."""
     toml = instance / "spine.toml"
     toml.write_text('author = "tcgoellnitz"\n' + toml.read_text(encoding="utf-8")
                     + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n',
                     encoding="utf-8")
     (instance / "chats").mkdir()
-    out = _backup(capsys, instance, "config", name="colleague.zip")
-    fresh = tmp_path_factory.mktemp("colleague")
+    out = _backup(capsys, instance, "config", name="other.zip")
+    fresh = tmp_path_factory.mktemp("other")
     monkeypatch.chdir(fresh)
     rc, lines = _restore(capsys, str(out))
     assert rc == 2

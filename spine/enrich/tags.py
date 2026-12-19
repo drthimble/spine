@@ -125,7 +125,7 @@ def read_effective_tags(own: Path, wikis: Sequence[tuple[str, Path, bool]]) -> E
     spine.toml that load_config rejects. A working copy without the file contributes nothing; a
     missing working copy is a warning (home wiki too). An own list, or a home wiki's file, that
     cannot be read or is invalid is the error; a side wiki's is a warning and the wiki is left
-    out (v2-wiki-team-app-design §5.5.5: a colleague's typo must not stop every instance). A wiki's
+    out (v2-wiki-team-app-design §5.5.5: another member's typo must not stop every instance). A wiki's
     file that is a symbolic link (or sits in one) or lies outside its working copy counts as
     unreadable and is never opened (refuse_linked). No message is printed yet."""
     try:

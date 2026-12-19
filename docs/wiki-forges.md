@@ -1,6 +1,6 @@
 # A forge (Forgejo, GitLab, GitHub)
 
-Part of [the wiki](wiki.md); several wikis and a wiki shared with colleagues are in
+Part of [the wiki](wiki.md); several wikis and a wiki shared with others are in
 [Several wikis](wiki-sharing.md).
 
 With a forge the wiki lives in a repo there too: before every run spine brings the forge's

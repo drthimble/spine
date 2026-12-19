@@ -1240,11 +1240,11 @@ def test_sync_delivered_leaves_equal_documents_alone(tmp_path, close_after):
 
 def test_sync_delivered_skips_documents_this_ssot_does_not_know(tmp_path, close_after):
     log, sink, runner, doc = _delivered_once(tmp_path, close_after)
-    sink.bank["claude-chat:colleague#summary"] = "theirs"       # a shared bank: not our chat
+    sink.bank["claude-chat:member#summary"] = "theirs"       # a shared bank: not our chat
     s = runner.sync()
     assert s.n_synced == 0 and s.n_failed == 0
     assert sink.rendered == [doc] and sink.compared == [(doc, _sha("v1"))]
-    assert sink.bank["claude-chat:colleague#summary"] == "theirs" and sink.calls == 1
+    assert sink.bank["claude-chat:member#summary"] == "theirs" and sink.calls == 1
     log.close()
 
 

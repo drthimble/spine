@@ -1,7 +1,7 @@
 # spine/secret.py
 """Secrets (a forge token, an api_key) never stand in spine.toml: each comes from an environment
 variable (`<kind>_env`) or a file of its own (`<kind>_file`), so a spine.toml can be passed on, to
-a colleague who helps, without the secrets. read_secret reads one; its messages name the source,
+someone who helps, without the secrets. read_secret reads one; its messages name the source,
 never the secret."""
 from __future__ import annotations
 

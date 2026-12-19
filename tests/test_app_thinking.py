@@ -1,4 +1,4 @@
-"""spine_app.thinking: after "Prüfen" of the language model the job writes the setting the core's
+"""spine_app.thinking: after "Check" of the language model the job writes the setting the core's
 check found (its THINKING_LINE) into [enrich] of spine.toml, through config_edit (comments kept),
 while the base_url and model checked are still the ones there, and notes what it did as a line of
 its output."""

@@ -853,7 +853,7 @@ def test_enrich_gets_the_vocabulary_of_every_wiki(tmp_path, monkeypatch):
 def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkeypatch, capsys,
                                                                  broken):
     """A side wiki whose vocabulary cannot be read (a missing repo, an invalid topics.toml: say
-    a colleague's typo in a shared wiki) does not stop the enrichment: a WARNING names its sink
+    another member's typo in a shared wiki) does not stop the enrichment: a WARNING names its sink
     and the reason, the vocabulary of the home wiki still reaches $topics, the side wiki's does
     not, and the command goes on (`run --enrich` reads in, enriches and syncs the home wiki) and
     ends with rc 2. The run log keeps the warning. The wikis filter by tag, so the tag list
@@ -980,7 +980,7 @@ def test_enrich_offers_the_team_wikis_tags(tmp_path, monkeypatch):
 
 @needs_git
 def test_enrich_warns_on_an_invalid_side_wiki_tag_file(tmp_path, monkeypatch, capsys):
-    """A side wiki whose _meta/tags.txt is invalid (a colleague's typo) leaves out only its
+    """A side wiki whose _meta/tags.txt is invalid (another member's typo) leaves out only its
     tags: a WARNING names its sink, the enrichment runs with the other lists, rc 2."""
     db, cfg, doc, tag_file = _team_wiki_with_tags(tmp_path, "Kunden\n")
     client = _client(monkeypatch, [AI])

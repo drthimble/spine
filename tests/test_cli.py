@@ -679,7 +679,7 @@ def test_cli_without_enrich_a_stored_enrichment_adds_no_tags(tmp_path, monkeypat
 
 @needs_git
 def test_sync_prints_side_wiki_tag_warnings(tmp_path, monkeypatch, capsys):
-    """A side wiki whose _meta/tags.txt is invalid (a colleague's typo) leaves out only its
+    """A side wiki whose _meta/tags.txt is invalid (another member's typo) leaves out only its
     tags: with a tags filter among the sinks synced, the sync prints the warning once, before
     the first sink, every sink still runs, and the sync ends with rc 2. The run log keeps the
     warning. Only a filter makes the list matter to the sync: without one among the sinks

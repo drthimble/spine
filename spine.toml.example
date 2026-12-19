@@ -98,7 +98,7 @@ token_file = "secrets/hindsight.key"           # omit for an open endpoint
 #   token_file = ".forgejo-token"
 # description = "My notes, written from my chats"   # read by Thalamus only
 
-# A wiki shared with colleagues. Each colleague gives the same forge repo a connection and a sink
+# A wiki shared with others. Each member gives the same forge repo a connection and a sink
 # of their own: their own token and `author`, and maintain_pages = false (one instance writes the
 # pages).
 # [wikis.team_wiki]
@@ -221,7 +221,7 @@ timeout = 120                            # seconds per request (default 120)
 # related_min_shared  = 2                 # ... each sharing this many chats
 # split_excerpt_chars = 600               # characters of each chat the split call sees
 
-# The wiki shared with colleagues, on [wikis.team_wiki].
+# The wiki shared with others, on [wikis.team_wiki].
 # [sinks.team_wiki]
 # provider       = "wiki"
 # wiki           = "team_wiki"
