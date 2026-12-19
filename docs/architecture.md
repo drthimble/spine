@@ -15,7 +15,7 @@ describes the system as built; the reasons behind it are in the design specs in
                                                ▼
                  sink runner (one per sink: cursor, gate, render) ─────▶ Sink
                                                                           ├─ Hindsight bank
-                                                                          ├─ news radar
+                                                                          ├─ radar (experimental)
                                                                           └─ wiki (git) ─▶ Forge
 ```
 

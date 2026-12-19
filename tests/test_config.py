@@ -767,7 +767,7 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     text = re.sub(rf'(?m)^# (?=\w+\s*=\s*{value}\s*(#.*)?$|\[|\s+"|\]$)', "",
                   _example().read_text(encoding="utf-8"))
     cfg = load_config(_write(tmp_path, text))
-    assert list(cfg.sinks) == ["main", "radar", "med", "team", "home", "wiki", "team_wiki"]
+    assert list(cfg.sinks) == ["main", "med", "team", "home", "wiki", "team_wiki"]
     assert (list(cfg.hindsight), list(cfg.wikis)) == (["server"], ["wiki", "team_wiki"])
     # Three sinks on one server, each with its own bank.
     assert {cfg.sinks[name].base_url for name in ("main", "med", "team")} == {
@@ -822,8 +822,7 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     hindsight_key = (None, str(tmp_path / "secrets" / "hindsight.key"))   # the server's
     assert {name: (s.api_key_env, s.api_key_file) for name, s in cfg.sinks.items()
             if s.api_key_env or s.api_key_file} == {
-        "main": hindsight_key, "med": hindsight_key, "team": hindsight_key,
-        "radar": (None, str(tmp_path / "secrets" / "radar.key"))}
+        "main": hindsight_key, "med": hindsight_key, "team": hindsight_key}
     assert (e.prompt, e.merge_prompt, e.chars_per_token) == (
         str(tmp_path / "enrich-prompt.md"), str(tmp_path / "merge-prompt.md"), 3.0)
     # The OpenWebUI source: a name of its own, and its fetch with the file of its key.

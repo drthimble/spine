@@ -3,10 +3,9 @@
 **Spine** collects your chats with AI tools (ChatGPT, claude.ai, Claude Code, Perplexity, Hermes,
 OpenWebUI) into one append-only SQLite log, the **SSOT**, and passes them on to **sinks**:
 [Hindsight](https://github.com/vectorize-io/hindsight) memory banks that an agent recalls from,
-a news radar (a separate project) that proposes questions from your own turns, and git
-[wikis](docs/wiki.md): your home wiki, one on a Forgejo, GitLab or GitHub forge, one shared with others.
-An optional LLM [enrichment](docs/enrichment.md) gives every chat a title, tags, topics and a
-summary; the tags route chats to sinks, and the wikis are built from the summaries.
+and git [wikis](docs/wiki.md): your home wiki, one on a Forgejo, GitLab or GitHub forge, one
+shared with others. An optional LLM [enrichment](docs/enrichment.md) gives every chat a title,
+tags, topics and a summary; the tags route chats to sinks, and the wikis are built from the summaries.
 
 The **local app** `spine-app` runs all of it from the browser, in English or German: it sets up
 `spine.toml` through forms, runs updates, and shows the approvals and the chats.
@@ -14,10 +13,15 @@ See [the app](docs/app.md).
 
 - **Why.** One memory across every tool, and memory systems to compare and switch: the same
   log replays into any number of sinks, so a new one starts with everything.
+- **Where it came from.** Spine began as a test bench: several memory systems connected and
+  tried side by side, always fed with the same set of chats. When a better LLM comes along, a
+  memory breaks or you want to try other settings, you rebuild it from the same log; another
+  memory system joins as a sink of its own ([extending](docs/extending.md)). Today Spine is
+  above all the base of my digital long-term memory.
 - **The log is the truth.** It is append-only; a bank is a projection of it that a replay
   rebuilds. A forked chat keeps every branch. Ingesting the same export twice adds nothing.
-- **Where an LLM runs.** Ingest, and the sync into Hindsight and the radar, call none (Hindsight
-  extracts with its own). The enrichment calls one per chat, and a wiki that maintains topic
+- **Where an LLM runs.** Ingest and the sync into Hindsight call none (Hindsight extracts
+  with its own). The enrichment calls one per chat, and a wiki that maintains topic
   pages writes them through the same LLM when it syncs.
 - **The core is standard library only** (Python 3.14 or later; a wiki also needs git). The app
   needs Flask, waitress and tomlkit (the extra `app`).
