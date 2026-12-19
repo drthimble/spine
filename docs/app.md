@@ -22,7 +22,7 @@ the optional extra `app`. For what the core does, see [the README](../README.md)
 
 ## Installing
 
-Most users install Spine with [Dr.Thimble](https://github.com/ORG/drthimble), the
+Most users install Spine with [Dr.Thimble](https://github.com/drthimble/drthimble), the
 package that installs Spine and Thalamus (which gives Claude Desktop and Claude Code access to
 the wikis and banks) together, makes the shortcut **Dr.Thimble** and starts Spine; from then on,
 that shortcut starts Spine. Its README says how to install, update and uninstall. What the

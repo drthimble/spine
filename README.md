@@ -24,22 +24,22 @@ See [the app](docs/app.md).
 
 ## Spine, Thalamus and Dr.Thimble
 
-Spine writes the wikis and banks; [Thalamus](https://github.com/ORG/thalamus)
+Spine writes the wikis and banks; [Thalamus](https://github.com/drthimble/thalamus)
 lets your agents read them. Thalamus is the MCP server for your agents' memory: it gives Claude
 Desktop and Claude Code access to those wikis and banks, with users, tokens and rights of its
 own. It includes Spine's `spine.toml` and reads the same connections (`[wikis.*]`,
 `[hindsight.*]`), so one file sets up both; Spine's app can start it. Thalamus can also run
-alone, in a container. [Dr.Thimble](https://github.com/ORG/drthimble) is the
+alone, in a container. [Dr.Thimble](https://github.com/drthimble/drthimble) is the
 package that installs Spine and Thalamus together.
 
 ## Install
 
-- **Users:** the Dr.Thimble zip. Its [README](https://github.com/ORG/drthimble)
+- **Users:** the Dr.Thimble zip. Its [README](https://github.com/drthimble/drthimble)
   says how to install, update and uninstall; the shortcut **Dr.Thimble** starts the app.
 - **From source:** with [uv](https://docs.astral.sh/uv/), pinned to the committed `uv.lock`:
 
   ```bash
-  git clone https://github.com/ORG/spine.git
+  git clone https://github.com/drthimble/spine.git
   cd spine
   uv sync --locked --extra app
   ```
