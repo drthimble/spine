@@ -117,8 +117,8 @@ the file `--config` names; `--db` overrides the database.
 
 ## About this project
 
-Thalamus, Spine and Dr.Thimble are a private project by Thimo Göllnitz. Most of the code was
-written by AI coding agents (Claude Code), steered, reviewed and tested by me; the design
-documents behind that work are in `docs/superpowers/`, in German. Support is best effort: issues
-are welcome, but there are no guarantees on response times, and I do not take outside
-contributions for now. Licensed under the [Apache License 2.0](LICENSE).
+Thalamus, Spine and Dr.Thimble are a private project by Dr. Thimo-Christian Göllnitz
+(tcgoellnitz). Most of the code was written by AI coding agents (Claude Code), steered, reviewed
+and tested by me; the design documents behind that work are in `docs/superpowers/`, in German.
+Support is best effort: issues are welcome, but there are no guarantees on response times, and I
+do not take outside contributions for now. Licensed under the [Apache License 2.0](LICENSE).
