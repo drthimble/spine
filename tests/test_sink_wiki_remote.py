@@ -612,7 +612,7 @@ def test_a_push_behind_origin_merges_and_pushes_again(wiki, monkeypatch):
     lora = wiki.ingest(LORA)
     wiki.enrich(lora, "ai/y")
     assert wiki.sink.pull() == "up to date"
-    other = wiki.web_commit({"notes/colleague.md": "a colleague's note\n"}, "another instance")
+    other = wiki.web_commit({"notes/member.md": "another member's note\n"}, "another instance")
     calls = _git_calls(monkeypatch, wiki.repo)
     summary = wiki.runner.sync()
     assert summary.finish_error is None
@@ -626,7 +626,7 @@ def test_a_push_behind_origin_merges_and_pushes_again(wiki, monkeypatch):
     assert git(wiki.repo, "log", "-1", "--format=%s", ours).stdout.startswith("spine: 1 new, ")
     assert wiki.path_of(lora) in git(wiki.origin, "ls-tree", "-r", "--name-only",
                                      "main").stdout.split()
-    assert wiki.text("notes/colleague.md") == "a colleague's note\n"
+    assert wiki.text("notes/member.md") == "another member's note\n"
     assert git(wiki.repo, "status", "--porcelain").stdout == ""
     assert wiki.forge.calls == []
     assert TOKEN not in repr(details)
@@ -752,7 +752,7 @@ def test_behind_then_protected_merges_and_fails(wiki, monkeypatch):
     lora = wiki.ingest(LORA)
     wiki.enrich(lora, "ai/y")
     assert wiki.sink.pull() == "up to date"
-    other = wiki.web_commit({"notes/colleague.md": "a colleague's note\n"}, "another instance")
+    other = wiki.web_commit({"notes/member.md": "another member's note\n"}, "another instance")
     wiki.protect()
     calls = _git_calls(monkeypatch, wiki.repo)
     summary = wiki.runner.sync()
@@ -774,14 +774,14 @@ def test_delete_retries_its_push_too(wiki, monkeypatch):
     base = _base(wiki)
     path = wiki.path_of(base)
     wiki.use()                                         # spine delete does not pull
-    pending = _race(monkeypatch, wiki, {"notes/colleague.md": "a colleague's note\n"})
+    pending = _race(monkeypatch, wiki, {"notes/member.md": "another member's note\n"})
     report = delete_document(base, log=wiki.log, sinks=[("wiki", wiki.sink)],
                              deleted_at="2026-11-13T00:00:00+00:00")
     assert report.sinks["wiki"] == "deleted"
     assert pending == []
     assert wiki.remote() == wiki.head()
     assert git(wiki.origin, "cat-file", "-e", f"main:{path}", check=False).returncode != 0
-    assert git(wiki.origin, "show", "main:notes/colleague.md").stdout == "a colleague's note\n"
+    assert git(wiki.origin, "show", "main:notes/member.md").stdout == "another member's note\n"
 
 
 def test_publish_fetches_once_without_pull(wiki, monkeypatch):

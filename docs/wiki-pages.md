@@ -371,7 +371,7 @@ read stays English in every language: `_meta/` (`review.md` too), `SCHEMA.md`,
 - `[enrich] language` (default `de`) is the language of the summaries: the enrichment's prose
   (its prompt gets the pack's `llm_language` as `$language`) and the chat files of the home wiki
   (the pack's `chat.md`). It is one language per instance. Chat files are never translated:
-  every other wiki copies them from the home wiki, so a wiki shared with colleagues may hold chat
+  every other wiki copies them from the home wiki, so a wiki shared with others may hold chat
   files in several languages.
 - A wiki's `language` (default: `[enrich] language`) is the language of its topic pages (their
   headings from the pack's `page.md`, their text through `$language` in the page and split

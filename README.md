@@ -3,10 +3,9 @@
 **Spine** collects your chats with AI tools (ChatGPT, claude.ai, Claude Code, Perplexity, Hermes,
 OpenWebUI) into one append-only SQLite log, the **SSOT**, and passes them on to **sinks**:
 [Hindsight](https://github.com/vectorize-io/hindsight) memory banks that an agent recalls from,
-a news radar (a separate project) that proposes questions from your own turns, and git
-[wikis](docs/wiki.md): your home wiki, one on a Forgejo, GitLab or GitHub forge, one shared with colleagues.
-An optional LLM [enrichment](docs/enrichment.md) gives every chat a title, tags, topics and a
-summary; the tags route chats to sinks, and the wikis are built from the summaries.
+and git [wikis](docs/wiki.md): your home wiki, one on a Forgejo, GitLab or GitHub forge, one
+shared with others. An optional LLM [enrichment](docs/enrichment.md) gives every chat a title,
+tags, topics and a summary; the tags route chats to sinks, and the wikis are built from the summaries.
 
 The **local app** `spine-app` runs all of it from the browser, in English or German: it sets up
 `spine.toml` through forms, runs updates, and shows the approvals and the chats.
@@ -14,10 +13,15 @@ See [the app](docs/app.md).
 
 - **Why.** One memory across every tool, and memory systems to compare and switch: the same
   log replays into any number of sinks, so a new one starts with everything.
+- **Where it came from.** Spine began as a test bench: several memory systems connected and
+  tried side by side, always fed with the same set of chats. When a better LLM comes along, a
+  memory breaks or you want to try other settings, you rebuild it from the same log; another
+  memory system joins as a sink of its own ([extending](docs/extending.md)). Today Spine is
+  above all the base of my digital long-term memory.
 - **The log is the truth.** It is append-only; a bank is a projection of it that a replay
   rebuilds. A forked chat keeps every branch. Ingesting the same export twice adds nothing.
-- **Where an LLM runs.** Ingest, and the sync into Hindsight and the radar, call none (Hindsight
-  extracts with its own). The enrichment calls one per chat, and a wiki that maintains topic
+- **Where an LLM runs.** Ingest and the sync into Hindsight call none (Hindsight extracts
+  with its own). The enrichment calls one per chat, and a wiki that maintains topic
   pages writes them through the same LLM when it syncs. In a wiki every page says in its `author`
   line whose it is (a person, a chat, a topic, an agent); Spine writes only its own files and
   never moves a page. Pages of people and agents join the topic pages through their tags.
@@ -26,22 +30,22 @@ See [the app](docs/app.md).
 
 ## Spine, Thalamus and Dr.Thimble
 
-Spine writes the wikis and banks; [Thalamus](https://git.example.com/tcgoellnitz/thalamus)
+Spine writes the wikis and banks; [Thalamus](https://github.com/drthimble/thalamus)
 lets your agents read them. Thalamus is the MCP server for your agents' memory: it gives Claude
 Desktop and Claude Code access to those wikis and banks, with users, tokens and rights of its
 own. It includes Spine's `spine.toml` and reads the same connections (`[wikis.*]`,
 `[hindsight.*]`), so one file sets up both; Spine's app can start it. Thalamus can also run
-alone, in a container. [Dr.Thimble](https://git.example.com/tcgoellnitz/drthimble) is the
-package that installs Spine and Thalamus together for colleagues.
+alone, in a container. [Dr.Thimble](https://github.com/drthimble/drthimble) is the
+package that installs Spine and Thalamus together.
 
 ## Install
 
-- **Colleagues:** the Dr.Thimble zip. Its [README](https://git.example.com/tcgoellnitz/drthimble)
+- **Users:** the Dr.Thimble zip. Its [README](https://github.com/drthimble/drthimble)
   says how to install, update and uninstall; the shortcut **Dr.Thimble** starts the app.
 - **From source:** with [uv](https://docs.astral.sh/uv/), pinned to the committed `uv.lock`:
 
   ```bash
-  git clone https://git.example.com/tcgoellnitz/spine.git
+  git clone https://github.com/drthimble/spine.git
   cd spine
   uv sync --locked --extra app
   ```
@@ -110,3 +114,11 @@ the file `--config` names; `--db` overrides the database.
   forge (the four extension points), a coded message, an app text or the app's look.
 - [`spine.toml.example`](spine.toml.example): every key of the configuration, with its default.
 - [docs/superpowers/](docs/superpowers/): the design specs, plans and reviews (German).
+
+## About this project
+
+Thalamus, Spine and Dr.Thimble are a private project by Thimo Göllnitz. Most of the code was
+written by AI coding agents (Claude Code), steered, reviewed and tested by me; the design
+documents behind that work are in `docs/superpowers/`, in German. Support is best effort: issues
+are welcome, but there are no guarantees on response times, and I do not take outside
+contributions for now. Licensed under the [Apache License 2.0](LICENSE).

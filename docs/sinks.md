@@ -1,10 +1,10 @@
 # Sinks
 
 A sink is one table `[sinks.<name>]` in `spine.toml`, its name the table's key. Its `provider`
-is `hindsight` (a Hindsight memory bank), `radar` (the news radar) or `wiki` (a git wiki, see
-[The wiki](wiki.md); a wiki that accepts facts gets proposals for its pages, see
-[Facts](facts.md)). Every key, with its default, is in
-[`spine.toml.example`](../spine.toml.example); how one sync works is in
+is `hindsight` (a Hindsight memory bank), `radar` (experimental, see
+[The radar](#the-radar-experimental)) or `wiki` (a git wiki, see [The wiki](wiki.md); a wiki that
+accepts facts gets proposals for its pages, see [Facts](facts.md)). Every key, with its default,
+is in [`spine.toml.example`](../spine.toml.example); how one sync works is in
 [architecture.md](architecture.md#sink-path).
 
 Where a Hindsight server or a wiki's forge repository is stands in a **connection**, a table of
@@ -246,7 +246,7 @@ how of a long chat), so your own bank keeps `chat`. The trial behind this is in
   a new bank, whose cursor starts at 0.
 - **Two instances, one bank.** Two instances that hold the same chats (two copies of one SSOT),
   each with a summary sink on the same bank, would overwrite each other's version on every run;
-  neither can see the other's configuration. A colleague's chats have other ids and are left
+  neither can see the other's configuration. Another member's chats have other ids and are left
   alone.
 
 ## A bank that must exist first: `create_bank`
@@ -275,10 +275,10 @@ create_bank = false           # deliver only into a bank that exists
 - In the app it is the box **Do not create the bank** on the bank's form (settings, page
   Sinks, card Hindsight).
 
-## The radar
+## The radar (experimental)
 
-The news radar is a separate project. A radar sink sends each branch's own turns (role `user`,
-attachments left out) to `POST <base_url>/intake`; the radar skips a turn it already stores, so
+The radar sink may change or be removed in any release without notice. It sends each branch's
+own turns (role `user`, attachments left out) to `POST <base_url>/intake`; the radar skips a turn it already stores, so
 sending again is harmless. `bank` only names the sync cursor. A radar sink cannot delete, so
 `spine delete` and `spine reject` leave its copy, and `spine check` does not reach it (`skip`).
 

@@ -31,7 +31,7 @@ def test_build_backend_declared():
     # `uv run --extra app spine-app` would find no spine-app.
     build = _pyproject()["build-system"]
     assert build["build-backend"] == "setuptools.build_meta"
-    assert "setuptools>=61" in build["requires"]
+    assert "setuptools>=77" in build["requires"]
 
 
 def test_app_script_and_extra_declared():

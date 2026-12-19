@@ -1,5 +1,5 @@
-"""spine_app.web.settings: what the four settings pages (spec §5.7, §5.8: Eingang,
-Verarbeitung, Ziele, Daten & Instanz) share. The start logic opens them while the instance is not
+"""spine_app.web.settings: what the four settings pages (spec §5.7, §5.8: Sources,
+Processing, Sinks, Data & instance) share. The start logic opens them while the instance is not
 configured; a saved form is confirmed at its card, a refused request gets a German page, a broken
 spine.toml is said, "Prüfen" runs `spine check` as a job (tests/app_fake_spine.py in place of
 `python -m spine`), the cards fold, and the pages are shown in English too. The tests of each page
@@ -207,7 +207,7 @@ def test_wrong_key_and_foreign_host_get_the_apps_page(app, secret):
         assert secret not in page
 
 
-# --- Prüfen -----------------------------------------------------------------------------------
+# --- Check ------------------------------------------------------------------------------------
 
 def test_check_button_runs_spine_check(client, inst, runner):
     inst.config_path.write_text(

@@ -29,7 +29,7 @@ wiki's with **Home wiki**, a forge wiki's when it is cloned).
   none to save: no home wiki, one whose forge keeps it, or one without its working copy. Keep
   the file safe: with the database or the home wiki it holds every chat word for word. A backup
   with **Configuration** alone holds no chats and can be passed on as a template (see
-  [A template for a colleague](#a-template-for-a-colleague)). The download does not show what
+  [A template for someone else](#a-template-for-someone-else)). The download does not show what
   `spine backup` leaves out with a line of its own: a file `spine.toml` names that is not saved
   because it lies outside the folder of `spine.toml` or inside a wiki's folder, or a home wiki
   left out because git sees no file in it. `spine backup <file> --config <instance
@@ -97,12 +97,12 @@ cards or as the files `spine.toml` names, and check the sources the preview name
 `repo` that `spine.toml` gives as an absolute path is where the restore puts the database and the
 home wiki, so it has to fit the new computer.
 
-## A template for a colleague
+## A template for someone else
 
 Download a backup with **Configuration** alone (CLI: `spine backup <file> --only config`). It
 holds `spine.toml`, the files it names (prompts, tag lists) and the own language packs it
 chooses (their templates), but no chats, no
-wiki and no keys. Your colleague uploads it and restores it; the preview shows the `author` it
+wiki and no keys. They upload it and restores it; the preview shows the `author` it
 enters and the keys and sources their computer lacks. Their database and home wiki stay as they
 are; their own `spine.toml` is kept as `spine.toml.before-restore`. Then they enter their own
 author (**Author** on the **Sinks** page), their sources and their keys.

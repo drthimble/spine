@@ -1101,7 +1101,7 @@ def test_a_recursive_source_in_a_huge_tree_is_not_counted(client, inst, tmp_path
 
 
 def test_claude_chat_help_says_where_the_export_comes_from(client, inst):
-    # The script is in the app, not only in a repository a colleague has not got.
+    # The script is in the app, not only in a repository a new user has not got.
     _unlock(inst, "unsupported")
     help_text = _help(_card(_page(client), "sources")).text
     assert ("Das Skript steht in der Zeile der Quelle unter „Skript zum Kopieren“, sobald die "

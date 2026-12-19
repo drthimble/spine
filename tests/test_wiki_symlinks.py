@@ -1,4 +1,4 @@
-"""Symbolic links in a wiki working copy. A team wiki is shared: a colleague with push rights
+"""Symbolic links in a wiki working copy. A team wiki is shared: another member with push rights
 can commit `_meta/topics.toml -> ../../secrets/token`, and git checks the link out. spine never
 opens such a file (spine.wiki.repo.refuse_linked): the secret behind it reaches no message, no
 review.md, no LLM prompt; and no write or removal lands in a link's target. Each secret below is

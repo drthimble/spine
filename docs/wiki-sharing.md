@@ -49,7 +49,7 @@ every other wiki, and every summary bank (a Hindsight sink with `content = "summ
   whose chat the home wiki has a file of with the same content fingerprint gets that file's text,
   with its own `topics` line (its `author` line stays the home wiki's: a copy is the chat file of the person whose chat it is). So a summary you
   correct in the home wiki reaches the other wiki on its next run (`chats_synced` on the
-  `finish:` line, `… synced chats` in the commit message), and a change a colleague makes to such
+  `finish:` line, `… synced chats` in the commit message), and a change another member makes to such
   a copy is overwritten. The limits: a chat that changed keeps its old copy until the run
   delivers the chat again (with `approval = "manual"`, after you approve it again); a file is
   never created or removed this way; a file whose `author` differs from the one the copy would
@@ -91,7 +91,7 @@ after the home wiki has the file delivers it.
 
 ## A shared wiki
 
-A wiki you share with colleagues lives on a forge; every member's instance gives it a connection
+A wiki you share with others lives on a forge; every member's instance gives it a connection
 and a sink of its own, with the same `web_url` and `branch`, and copies its chat files
 from that member's own home wiki. Yours, beside your home wiki and your wiki with pages on your
 forge:
@@ -136,7 +136,7 @@ yes|no` whether it has topic pages): your instance writes the pages. A wiki sink
 top-level `author` (no colon, no control characters, no surrounding spaces); `with_author` is
 for Hindsight sinks only and an error on a wiki sink.
 
-A colleague runs a spine of their own (their own SSOT, enrichment and approvals) and sets:
+Every other member runs a spine of their own (their own SSOT, enrichment and approvals) and sets:
 
 - **Nothing for the pages**: the wiki's `_meta/wiki.toml` names one maintainer, the instance
   that builds its pages, here yours (`spine check` tells them `pages built by Ada Example`).
@@ -168,7 +168,7 @@ A colleague runs a spine of their own (their own SSOT, enrichment and approvals)
   One person with two machines (a laptop and a Mac mini) keeps the same `author` on both: both
   extend the one file (see [Facts](facts.md#one-author-several-instances)).
 
-If the shared wiki is a colleague's only wiki, it is their home wiki: their chat files are
+If the shared wiki is a member's only wiki, it is their home wiki: their chat files are
 rendered there, not copied. Two instances that publish to one branch at once are what the retry
 of a push is for (see [Publishing](wiki-forges.md#publishing)). Spine resolves a merge
 conflict in its generated files only, never in a chat file: when the same chat file changed in
@@ -203,7 +203,7 @@ built anew on every read and stored nowhere:
 
 So whoever joins a team wiki files their chats under the team's tags from the next run on,
 without keeping them in their own `tags.txt`. Your own `tags.txt` is still required; a
-colleague whose only wiki is the team wiki writes the team's list into it. Tags mean the same in
+member whose only wiki is the team wiki writes the team's list into it. Tags mean the same in
 every list: there is no mapping of your `homelab` onto the team's `infra`. Each wiki is read
 from its working copy as its last run left it: a change the team makes counts once a run has
 pulled it. A new tag applies to chats enriched from then on; chats enriched before keep their
@@ -222,7 +222,7 @@ What goes wrong, and what it does:
 - **Your own list, or the home wiki's `_meta/tags.txt`, cannot be read or is invalid**: an
   error. The enrichment stops before anything is read in or sent, and every sink with a `tags`
   filter reports it and is skipped (rc 2); the other sinks run.
-- **Another wiki's `_meta/tags.txt` cannot be read or is invalid** (a colleague's typo): only
+- **Another wiki's `_meta/tags.txt` cannot be read or is invalid** (another member's typo): only
   that wiki's tags are left out, with a warning; the rest goes on and the command ends with
   rc 2. A sync pulls the fix. Chats enriched meanwhile lack that wiki's tags until they are
   enriched again.

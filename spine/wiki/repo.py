@@ -70,7 +70,7 @@ class LinkedFileError(OSError):
 def refuse_linked(repo: Path, path: Path, *, name: bool = False) -> None:
     """Raise LinkedFileError when the file `path` (below the working copy `repo`, as `repo /
     relative`) must not be read: it, or a folder between it and `repo`, is a symbolic link
-    (dangling too), or it resolves outside `repo`. Wikis are shared: a colleague with push rights
+    (dangling too), or it resolves outside `repo`. Wikis are shared: another member with push rights
     could commit `_meta/topics.toml -> ../../secrets/wiki-token`; git checks the link out, and
     its target's content would reach the LLM prompt, a message or a pushed file. Every read of a
     file a person may edit in a working copy calls this first, so such a file is never opened;

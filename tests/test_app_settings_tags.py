@@ -424,7 +424,7 @@ def test_the_card_knows_a_message_by_its_code_not_its_text(app, monkeypatch):
 
 
 def test_page_hides_the_content_of_a_symlinked_wiki_list(client, inst):
-    # A colleague commits _meta/tags.txt -> a token file outside the working copy.
+    # Another member commits _meta/tags.txt -> a token file outside the working copy.
     token = inst.home / "wiki-token-team"
     token.write_text("c0ffee0123456789abcdef\nSecret Passphrase\n", encoding="utf-8")
     _setup(inst, SOURCE + HOME + TEAM + 'tags = ["ai"]\n', home="garden\n", team=None)

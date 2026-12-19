@@ -1,4 +1,4 @@
-"""spine_app: the card "Sicherung" of the settings page. "Herunterladen" runs `spine backup --only
+"""spine_app: the card "Backup" of the settings page. "Download" runs `spine backup --only
 <the ticked parts>` (the real core, waited for in the request) into a temp file of the instance
 and sends that file as the download spine-<date>.zip; the temp file is gone afterwards.
 "Hochladen" takes a backup zip into restore/upload.zip, shows the preview of `spine restore` (the
@@ -445,7 +445,7 @@ def _upload(client, content: bytes, name: str = "spine-2026-11-17.zip"):
 
 
 def _confirm(client, parts=SHOWN):
-    """"Endgültig wiederherstellen" of a preview of the `parts` (the form's hidden fields)."""
+    """"Restore now" of a preview of the `parts` (the form's hidden fields)."""
     return client.post(f"{BASE}/settings/restore/confirm", data={"parts": list(parts)},
                        headers=OWN)
 

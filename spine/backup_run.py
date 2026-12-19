@@ -193,8 +193,8 @@ class RestorePlan:
 
 def restore_preview_all(src: Path, *, parts: tuple[str, ...] | None, config_path: Path,
                         db_override: str | None, cfg: Config | None) -> RestorePlan:
-    """Check and preview the restore of the backup `src`, changing nothing (spec Teil 3,
-    "Prüfungen"): the `parts` chosen (None: every part the stamp names), the config restored to
+    """Check and preview the restore of the backup `src`, changing nothing (spec part 3,
+    "Checks"): the `parts` chosen (None: every part the stamp names), the config restored to
     `config_path` (whether a file is there or not), the database to `db_override` (--db) or the
     `db` of the config that holds afterwards (`cfg_after`: the zip's when the part config is
     chosen, else `cfg`, the current one), DEFAULT_DB without either. That config also names the

@@ -1645,7 +1645,7 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
     working copy of every wiki sink (in the order of spine.toml), each as its last run left
     it, merged; without a wiki there is none. A
     side wiki whose tag list or vocabulary cannot be read is left out of it with a warning
-    naming its sink (v2-wiki-team-app-design §5.5.5): a colleague's typo in a shared wiki must not
+    naming its sink (v2-wiki-team-app-design §5.5.5): another member's typo in a shared wiki must not
     stop every instance, and the sync pulls the fix. Sends nothing, so it runs before anything is
     read in or sent to the LLM."""
     cfg = getattr(args, "_config", None)
