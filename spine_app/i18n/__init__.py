@@ -7,6 +7,8 @@ parameters the web layer escapes all the same. A plural is a table of the forms 
 `other`, chosen by t(…, count=n). A list of texts (the names of the weekdays and months) is read
 with list(). Which language a request gets, and what a missing key does there, is the web layer's
 (spine_app.web.language); this module needs no Flask."""
+# Counterpart: Thalamus' src/thalamus/interfaces/web/i18n/__init__.py.
+# The same pattern, adapted to each side: a change to what both share goes to both.
 from __future__ import annotations
 
 import tomllib

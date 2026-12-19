@@ -9,6 +9,8 @@ call of its CLI (Spine never reads or writes Thalamus' config):
 The app starts Thalamus detached (a session or process group of its own, its output appended to
 logs/thalamus.log of the instance): quitting Spine never ends Thalamus, agents use it with the app
 closed as well. No Flask here."""
+# Counterpart: Thalamus' src/thalamus/interfaces/web/spine.py.
+# The same pattern, adapted to each side: a change to what both share goes to both.
 from __future__ import annotations
 
 import logging

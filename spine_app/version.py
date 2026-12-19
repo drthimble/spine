@@ -2,6 +2,8 @@
 at the `+` (a local version, PEP 440) into Spine's release and the build number of the
 Dr.Thimble package that stamped it into the wheel. Run from the source code (`uv run` in the
 checkout) the version has no build number. No Flask here."""
+# Counterpart: Thalamus' split_version in src/thalamus/__init__.py.
+# The same pattern, adapted to each side: a change to what both share goes to both.
 from __future__ import annotations
 
 from importlib import metadata

@@ -8,6 +8,8 @@ Thalamus' link to Spine).
 
 The module imports without the app extra (the entry point must resolve, and handing over needs
 no Flask): Flask and waitress are imported within main and serve only."""
+# Counterpart: Thalamus' src/thalamus/app/launcher.py.
+# The same pattern, adapted to each side: a change to what both share goes to both.
 from __future__ import annotations
 
 import argparse
