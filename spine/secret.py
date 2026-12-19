@@ -3,6 +3,8 @@
 variable (`<kind>_env`) or a file of its own (`<kind>_file`), so a spine.toml can be passed on, to
 someone who helps, without the secrets. read_secret reads one; its messages name the source,
 never the secret."""
+# Counterpart: Thalamus' resolve_secret in src/thalamus/core/config.py.
+# The same pattern, adapted to each side: a change to what both share goes to both.
 from __future__ import annotations
 
 import os

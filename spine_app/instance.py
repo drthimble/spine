@@ -3,6 +3,8 @@
 secrets/, logs/, app.json, app.lock). Without --config the app uses a folder of the user
 (default_home) and creates it with a minimal spine.toml; with --config the folder of that
 spine.toml is the instance, so the app and the CLI can point at the same one."""
+# Counterpart: Thalamus' src/thalamus/app/instance.py.
+# The same pattern, adapted to each side: a change to what both share goes to both.
 from __future__ import annotations
 
 import contextlib
