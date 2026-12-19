@@ -545,7 +545,7 @@ CHAT_KEYS = ["author", "chat_id", "source", "chat_date", "updated", "content_fin
 
 def test_shipped_schema_files_parse():
     schema = tomllib.loads(render_wiki_schema(None))
-    assert schema["base"] == 1
+    assert schema["base"] == 2
     # INDEX.md is an index page like README.md for Thalamus' check: it is checked. A human page
     # may lie anywhere outside chats/, pages/ and _…: no notes/ any more.
     assert schema["ignore"] == ["_meta/**", "_templates/**", "_facts/**", "SCHEMA.md"]

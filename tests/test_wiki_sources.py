@@ -114,7 +114,7 @@ def test_scan_pages_leaves_spines_chat_files_to_scan_chats(tmp_path):
 
 
 def test_read_ignore(tmp_path):
-    (tmp_path / "wiki-schema.toml").write_text('base = 1\nignore = ["skill/**", "x.md"]\n',
+    (tmp_path / "wiki-schema.toml").write_text('base = 2\nignore = ["skill/**", "x.md"]\n',
                                                encoding="utf-8")
     assert read_ignore(tmp_path) == ("skill/**", "x.md")
     (tmp_path / "wiki-schema.toml").write_text("ignore = [1]\n", encoding="utf-8")

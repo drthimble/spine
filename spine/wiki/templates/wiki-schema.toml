@@ -1,5 +1,5 @@
 # wiki-schema.toml – written by spine on every wiki run, for Thalamus' wiki check
-base = 1
+base = 2
 anchors = "{anchors}"
 ignore = ["_meta/**", "_templates/**", "_facts/**", "SCHEMA.md"]
 
