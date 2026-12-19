@@ -43,3 +43,6 @@ spine.toml
 .coverage
 .coverage.*
 htmlcov/
+
+# IDE settings stay local.
+.idea/
