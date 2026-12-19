@@ -1,12 +1,14 @@
 # A real build backend: uv installs the project (and its entry points spine and spine-app) into
 # its environment instead of treating it as a virtual project.
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "spine"
 version = "2.0.0"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 description = "Spine: collects your AI chats into one append-only log and passes them on to memory banks and wikis"
 requires-python = ">=3.14"
 
