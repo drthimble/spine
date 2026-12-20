@@ -3,7 +3,7 @@ release and the build number of the Dr.Thimble package (none when Spine runs fro
 code), and None when no metadata is there."""
 from importlib import metadata
 
-from spine_app.version import installed_version, split_version
+from spine_app.version import DISTRIBUTION, installed_version, split_version
 
 
 def test_split_version_with_a_build():
@@ -23,7 +23,7 @@ def test_installed_version_reads_the_metadata_of_spine(monkeypatch):
 
     monkeypatch.setattr(metadata, "version", version)
     assert installed_version() == "2.0.0rc1+26k26p07"
-    assert asked == ["spine"]
+    assert asked == [DISTRIBUTION]
 
 
 def test_installed_version_is_none_without_metadata(monkeypatch):

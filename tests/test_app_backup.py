@@ -25,6 +25,7 @@ pytest.importorskip("tomlkit")
 from spine.log import EventLog                                  # noqa: E402
 from spine_app.actions import Runner, one_step                  # noqa: E402
 from spine_app.instance import open_instance, remove_ssot_copies  # noqa: E402
+from spine_app.version import DISTRIBUTION                      # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
 from tests.helpers import ingest_copy                           # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
@@ -190,7 +191,7 @@ def _installed(monkeypatch, version: str | None) -> None:
     real = metadata.version
 
     def fake(name):
-        if name != "spine":
+        if name != DISTRIBUTION:
             return real(name)
         if version is None:
             raise metadata.PackageNotFoundError(name)

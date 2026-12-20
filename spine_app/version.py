@@ -16,9 +16,14 @@ def split_version(version: str) -> tuple[str, str | None]:
     return release, build or None
 
 
+# The name Spine is installed under: its pyproject.toml's name, which differs from the import
+# name spine, as PyPI has a different project called spine.
+DISTRIBUTION = "drthimble-spine"
+
+
 def installed_version() -> str | None:
-    """The version of the installed distribution `spine`; None when it has no metadata."""
+    """The version of the installed distribution `drthimble-spine`; None when it has no metadata."""
     try:
-        return metadata.version("spine")
+        return metadata.version(DISTRIBUTION)
     except metadata.PackageNotFoundError:
         return None
