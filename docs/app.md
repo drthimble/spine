@@ -30,8 +30,8 @@ package that installs Spine and Thalamus (which gives Claude Desktop and Claude 
 the wikis and banks) together, makes the shortcut **Dr.Thimble** and starts Spine; from then on,
 that shortcut starts Spine. Its README says how to install, update and uninstall. What the
 package expects of Spine (the commands `spine` and `spine-app`, `spine-app --quit`, the extra
-`app`) is in its section "The contract with Spine and Thalamus": a change to any of it here
-needs a change there.
+`app`) is in its [docs/contract.md](https://github.com/drthimble/drthimble/blob/main/docs/contract.md):
+a change to any of it here needs a change there.
 
 On Windows `spine-app` is a GUI program: it opens no console window and prints nothing in a
 terminal; what a start reports is in [the log](#the-log).
