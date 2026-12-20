@@ -1,0 +1,4 @@
+# Invented test tokens, not secrets (see the tests named here).
+ff7a49d610c4fa0512ba1b69fec7904dc286829f:tests/test_enrich_effective_tags.py:generic-api-key:190
+f44774ca2e8285dc47e2642e4a81230e02b33a85:tests/test_wiring_areas.py:generic-api-key:164
+6887e9efb86a4ecad1b368851734ee89855cf68d:tests/test_wiki_forge.py:generic-api-key:15
