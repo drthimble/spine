@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import unicodedata
-from datetime import datetime
+from datetime import date, datetime
 from dataclasses import dataclass, field
 
 SCHEMA_VERSION = 1
@@ -100,6 +100,14 @@ def finalize(raw: RawEvent, prev_id: str | None, ingested_at: str) -> Event:
         meta=raw.meta,
         schema_version=SCHEMA_VERSION,
     )
+
+
+def iso_day(text: str) -> date:
+    """The day of an ISO date or timestamp: date.fromisoformat of its date part, the text before
+    a T, at most ten characters (`2026-05-15`, `20260515`, `2026-W20-5`). Raises ValueError when
+    that is no ISO date. Cutting at the T matters: Python 3.14.11 no longer reads the first ten
+    characters of a compact timestamp (`20260515T0` of `20260515T09:30:00Z`)."""
+    return date.fromisoformat(text.split("T", 1)[0][:10])
 
 
 def _is_iso8601(value: object) -> bool:

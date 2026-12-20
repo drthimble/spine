@@ -18,7 +18,6 @@ import json
 import re
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from datetime import date
 from pathlib import Path
 from string import Template
 from typing import Any
@@ -28,7 +27,7 @@ from spine.enrich.store import Enrichment, is_current
 from spine.errtext import os_reason
 from spine.log import content_fingerprint
 from spine.messages import CodedError, CodedText, Message, coded_text
-from spine.schema import Event
+from spine.schema import Event, iso_day
 from spine.template import load_template
 from spine.wiki.repo import LinkedFileError, first_link, read_wiki_file, write_file
 from spine.wiki.topics import ChatRecord, normalize_label
@@ -429,7 +428,7 @@ def read_front_matter(text: str) -> dict:
         if key in front and not isinstance(front[key], str):
             raise FrontMatterError(f"{key}: must be a string")
     try:
-        date.fromisoformat(front["chat_date"][:10])
+        iso_day(front["chat_date"])
     except ValueError:
         raise FrontMatterError("chat_date: not an ISO date") from None
     topics = front["topics"]
