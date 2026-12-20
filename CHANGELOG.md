@@ -17,6 +17,9 @@ does not read.
 The first public release. Works with Thalamus 2.0.x: it writes wikis in the wiki format
 `base = 1`, and both read the same connection blocks `[wikis.*]` and `[hindsight.*]`.
 
+The package is called `drthimble-spine` (PyPI has another project called `spine`); the
+commands `spine` and `spine-app` and the import name `spine` are the same as before.
+
 - Chats from ChatGPT, claude.ai, Claude Code, Perplexity, Hermes and OpenWebUI collected into one
   append-only SQLite log, the SSOT.
 - Sinks: Hindsight banks and git wikis (local, Forgejo, GitLab, GitHub); a replay rebuilds a
