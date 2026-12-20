@@ -14,12 +14,12 @@ import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date
 from pathlib import Path
 from string import Formatter
 from types import MappingProxyType
 
 from spine.errtext import os_reason
+from spine.schema import iso_day
 from spine.template import TemplateFileError, load_template
 
 DEFAULT_LANGUAGE = "de"
@@ -113,9 +113,9 @@ class LanguagePack:
 
     def date(self, iso: str) -> str:
         """The day of `iso` in the pack's format: its first ten characters as date.fromisoformat
-        reads them (`2026-05-15`, `20260515`, …), as a chat file's chat_date is checked; day and
+        reads them (`2026-05-15`, `20260515`, …; iso_day), as a chat file's chat_date is checked; day and
         month with two digits, the year with four."""
-        day = date.fromisoformat(iso[:10])
+        day = iso_day(iso)
         return self.date_pattern.format(day=f"{day.day:02}", month=f"{day.month:02}",
                                         year=f"{day.year:04}")
 

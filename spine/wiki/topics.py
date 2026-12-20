@@ -13,13 +13,13 @@ import re
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
 from functools import cached_property
 from pathlib import Path
 
 from spine.enrich.schema import TOPIC_PATH
 from spine.enrich.vocabulary import Vocabulary
 from spine.errtext import os_reason
+from spine.schema import iso_day
 from spine.wiki.repo import refuse_linked
 
 TOPICS_FILE = "_meta/topics.toml"
@@ -453,7 +453,7 @@ def _parent(topic_id: str) -> str | None:
 
 def _days(earlier: str, later: str) -> int:
     """The days from the date of `earlier` to that of `later`, both ISO dates or timestamps."""
-    return (date.fromisoformat(later[:10]) - date.fromisoformat(earlier[:10])).days
+    return (iso_day(later) - iso_day(earlier)).days
 
 
 def _toml(text: str, where: str, valid: str) -> dict:
