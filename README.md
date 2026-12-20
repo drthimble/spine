@@ -11,6 +11,8 @@ The **local app** `spine-app` runs all of it from the browser, in English or Ger
 `spine.toml` through forms, runs updates, and shows the approvals and the chats.
 See [the app](docs/app.md).
 
+![Spine's app: the imported chats, each with its source, date and summary](docs/images/spine-chats.png)
+
 - **Why.** One memory across every tool, and memory systems to compare and switch: the same
   log replays into any number of sinks, so a new one starts with everything.
 - **Where it came from.** Spine began as a test bench: several memory systems connected and
