@@ -1,8 +1,8 @@
 # Changelog
 
 What changed in each release of Spine. A release counts major.feature.bugfix on its own, apart
-from Thalamus's (see [Versions](https://github.com/drthimble/drthimble#versions) in
-Dr.Thimble's README); each entry says which Thalamus it works with.
+from Thalamus's (see [Versions](https://github.com/drthimble/drthimble/blob/main/docs/versions.md)
+in Dr.Thimble's docs); each entry says which Thalamus it works with.
 
 ## 2.0.0 (unreleased)
 

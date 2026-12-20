@@ -28,13 +28,16 @@ See [the app](docs/app.md).
 
 ## Spine, Thalamus and Dr.Thimble
 
-Spine writes the wikis and banks; [Thalamus](https://github.com/drthimble/thalamus)
-lets your agents read them. Thalamus is the MCP server for your agents' memory: it gives Claude
-Desktop and Claude Code access to those wikis and banks, with users, tokens and rights of its
-own. It includes Spine's `spine.toml` and reads the same connections (`[wikis.*]`,
-`[hindsight.*]`), so one file sets up both; Spine's app can start it. Thalamus can also run
-alone, in a container. [Dr.Thimble](https://github.com/drthimble/drthimble) is the
-package that installs Spine and Thalamus together.
+[Spine](https://github.com/drthimble/spine) collects your chats with AI tools and writes them
+into Hindsight banks and git wikis; [Thalamus](https://github.com/drthimble/thalamus) is the MCP
+server that lets your agents read them, with a token and rights per agent;
+[Dr.Thimble](https://github.com/drthimble/drthimble) installs both together. Each runs on its own
+as well: Spine without Thalamus, Thalamus alone (also in a container), Spine's core as a CLI
+without the app. Which wikis and banks to set up:
+[a recommended memory setup](https://github.com/drthimble/drthimble#a-recommended-memory-setup).
+
+Thalamus includes Spine's `spine.toml` and reads the same connections (`[wikis.*]`,
+`[hindsight.*]`), so one file sets up both; Spine's app can start it.
 
 ## Install
 
@@ -111,6 +114,17 @@ the file `--config` names; `--db` overrides the database.
   forge (the four extension points), a coded message, an app text or the app's look.
 - [`spine.toml.example`](spine.toml.example): every key of the configuration, with its default.
 - [docs/superpowers/](docs/superpowers/): the design specs, plans and reviews (German).
+
+## Development
+
+```bash
+uv sync --locked --extra app
+uv run --extra app --with pytest pytest -q
+uvx ruff check
+```
+
+`main` holds the releases, work happens on `develop`. What changed in each release is in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## About this project
 
