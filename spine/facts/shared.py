@@ -27,6 +27,7 @@ MAX_FILE_BYTES = 5 * 1024 * 1024     # a facts file larger than this is not read
 MAX_FACTS = 10_000                   # a facts file with more entries is refused
 
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_NOT_ON_WINDOWS = re.compile(r'[<>"|?*]')     # and the colon, which no author's name has
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
 
 # The fields of an entry of a facts file; `chat_id` is the fact's document_id. The user is the
@@ -42,11 +43,14 @@ class FactsFileError(ValueError):
 
 def file_problem(name: str) -> str | None:
     """Why the author `name` cannot name a facts file `_facts/<author>.json`, or None: what
-    name_problem refuses (an author's rules), a `/` or a `\\`, a leading `.`, a file name over
-    MAX_NAME_BYTES in UTF-8."""
+    name_problem refuses (an author's rules), a `/` or a `\\`, a character no Windows file name
+    has (the file is shared with other systems), a leading `.`, a file name over MAX_NAME_BYTES
+    in UTF-8."""
     reason = name_problem(name)
     if reason is None and ("/" in name or "\\" in name):
         reason = "the name has a slash or a backslash"
+    if reason is None and (bad := _NOT_ON_WINDOWS.search(name)) is not None:
+        reason = f"the name has a {bad.group()}, which no file name on Windows can have"
     if reason is None and name.startswith("."):
         reason = "the name starts with a dot"
     if reason is None and len(f"{name}{_SUFFIX}".encode()) > MAX_NAME_BYTES:
@@ -184,7 +188,8 @@ def read_facts_files(repo: Path) -> tuple[list[Fact], list[tuple[str, str]]]:
         return [], []
     try:
         refuse_linked(repo, folder)
-        paths = sorted(folder.iterdir())
+        # By name: Windows compares paths without their letter case.
+        paths = sorted(folder.iterdir(), key=lambda path: path.name)
     except OSError as exc:
         return [], [(FACTS_DIR, exc.strerror or str(exc))]
     files = [path for path in paths if path.name.endswith(_SUFFIX)
@@ -199,7 +204,7 @@ def read_facts_files(repo: Path) -> tuple[list[Fact], list[tuple[str, str]]]:
         author = path.name.removesuffix(_SUFFIX)
         same = by_case[path.name.casefold()]
         if len(same) > 1:
-            if path == same[0]:
+            if path is same[0]:
                 others = ", ".join(f"{FACTS_DIR}/{other.name}" for other in same[1:])
                 problems.append((relative, f"differs only in letter case from {others}"))
             continue

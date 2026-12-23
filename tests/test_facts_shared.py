@@ -101,8 +101,8 @@ def test_read_facts_files(tmp_path):
     (folder / "otto.json").write_text(render_facts_file("otto", [fact()]), encoding="utf-8")
     (folder / "eve.json").write_text(render_facts_file("otto", [fact("e")]), encoding="utf-8")
     (folder / "karl.json").write_text('{"facts": [', encoding="utf-8")
-    (folder / "x:y.json").write_text(render_facts_file("otto", [fact("other")]),
-                                     encoding="utf-8")
+    (folder / " x.json").write_text(render_facts_file("otto", [fact("other")]),
+                                    encoding="utf-8")
     (tmp_path / "elsewhere.json").write_text(render_facts_file("otto", [fact("t")]),
                                              encoding="utf-8")
     (folder / "link.json").symlink_to(tmp_path / "elsewhere.json")
@@ -117,13 +117,13 @@ def test_read_facts_files(tmp_path):
     facts, problems = read_facts_files(tmp_path)
     assert facts == [fact(user="otto")]
     assert [path for path, _ in problems] == [
-        "_facts/eve.json", "_facts/karl.json", "_facts/latin.json", "_facts/link.json",
-        "_facts/nameless.json", "_facts/reserved.json", "_facts/x:y.json"]
+        "_facts/ x.json", "_facts/eve.json", "_facts/karl.json", "_facts/latin.json",
+        "_facts/link.json", "_facts/nameless.json", "_facts/reserved.json"]
     reasons = dict(problems)
     assert reasons["_facts/eve.json"] == "its author 'otto' is not the file's name"
     assert reasons["_facts/link.json"] == LINKED_FILE
     assert "UTF-8" in reasons["_facts/latin.json"]
-    assert "colon" in reasons["_facts/x:y.json"]
+    assert "whitespace" in reasons["_facts/ x.json"]
     assert "author" in reasons["_facts/nameless.json"]
     assert "the author 'spine' is no author's name" in reasons["_facts/reserved.json"]
 
@@ -196,7 +196,7 @@ def test_facts_path_names_the_authors_file():
 
 def test_facts_path_refuses():
     for name in ("a/b", "a\\b", "..x", ".otto", "a:b", "", "spine", " otto", "a" * 196,
-                 "ä" * 98, "a\ud800"):
+                 "ä" * 98, "a\ud800", "a?", "a*b", 'Ann "A" Lee', "a<b", "a>b", "a|b"):
         with pytest.raises(ValueError, match="_facts"):
             facts_path(name)
     assert facts_path("tcgoellnitz") == "_facts/tcgoellnitz.json"

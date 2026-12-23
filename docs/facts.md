@@ -63,8 +63,9 @@ spine check --sink facts             # the clone, origin, the token, the right t
 - spine.toml's `author` names your facts file `_facts/<author>.json`: there is nothing else to
   set, also when you run Spine on a second machine (see
   [One author, several instances](#one-author-several-instances)). For a wiki that accepts
-  facts the name must be a file name too: no `/` or `\`, no leading `.`, at most 200 bytes with
-  `.json`. With a name that is not, the run's facts step writes no file and runs no basket
+  facts the name must be a file name too, on every system: none of `/ \ < > " | ? *`, no
+  leading `.`, at most 200 bytes with `.json`. With a name that is not, the run's facts step
+  writes no file and runs no basket
   (`FACTS ERROR this wiki accepts facts: the author '…' cannot name the facts file …`, rc 2;
   the chat files and pages run all the same), and `spine check` fails for that wiki. It is
   checked there, not when `spine.toml` loads, because only the wiki's `_meta/wiki.toml` says
