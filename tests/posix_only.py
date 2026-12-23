@@ -24,6 +24,8 @@ _BY_REASON = {
         "test_wiki_repo.py::test_write_file_keeps_the_mode_of_the_file",
     ],
     "compares absolute POSIX paths": [
+        "test_backup.py::test_backup_without_database_config_and_wiki_has_nothing_to_back_up",
+        "test_cli.py::test_check_flags_select_the_parts",
         "test_app_settings_sources.py::test_archive_card_edits_the_ignore_line",
         "test_app_settings_sources.py::test_claude_config_dir_moves_the_suggestion",
         "test_app_settings_web.py::test_sources_renders_in_english",
@@ -38,6 +40,9 @@ _BY_REASON = {
         "test_config.py::test_wiki_sink_parses_repo_and_rules",
     ],
     "Windows words this error of the system in another way": [
+        "test_cli.py::test_check_of_the_tag_lists_names_the_codes",
+        "test_cli_enrich.py::test_enrich_with_broken_topics_toml_is_rc2_before_any_call",
+        "test_cli_wiki.py::test_wiki_init_names_the_repo_when_its_folder_cannot_be_made",
         "test_app_backup.py::test_backup_refusals_render_in_english",
         "test_cli.py::test_a_db_below_a_file_is_one_line",
         "test_cli.py::test_an_export_zip_that_cannot_be_removed_is_named_but_rc_stays_0",
@@ -66,10 +71,15 @@ _BY_REASON = {
         "test_archive.py::test_keep_fsyncs_the_folder_after_the_rename",
     ],
     "Python's launcher of a virtual environment has a pid of its own": [
+        "test_app_instance.py::test_lock_of_a_crashed_holder_is_free",
         "test_app_launcher.py::test_simultaneous_starts_make_one_server",
     ],
     "patches os.lstat for a path that Windows is asked about in its long form": [
         "test_archive.py::test_source_gone_after_its_folder_was_listed_is_skipped",
+    ],
+    "the fake Thalamus is a .cmd file there, whose child outlives it when it is killed": [
+        "test_app_thalamus.py::test_start_gives_up_after_the_timeout",
+        "test_app_web.py::test_thalamus_route_goes_to_the_card[no_answer]",
     ],
 }
 POSIX_ONLY = {name: reason for reason, names in _BY_REASON.items() for name in names}

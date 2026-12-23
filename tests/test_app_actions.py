@@ -373,10 +373,9 @@ def test_run_spine_gives_rc_and_output_of_the_child(instance):
 
 
 def _stdin(output: str) -> str:
-    """What the fake (echo_stdin) read from its stdin, byte for byte but for the CRLF a text pipe
-    writes on Windows (spine wiki edit makes it LF, chatfile.replace_body)."""
+    """What the fake (echo_stdin) read from its stdin."""
     [line] = [line for line in output.splitlines() if line.startswith("stdin ")]
-    return json.loads(line.removeprefix("stdin ")).replace(os.linesep, "\n")
+    return json.loads(line.removeprefix("stdin "))
 
 
 def test_run_spine_gives_the_child_its_stdin_as_utf8(instance):

@@ -160,7 +160,7 @@ def test_hand_written_path_is_shown(client, inst, tmp_path):
     inst.config_path.write_text(f'db = "spine.db"\n[[sources]]\nformat = "chatgpt"\n'
                                 f'path = "{folder}"\n', encoding="utf-8")
     [row] = _source_rows(_page(client))
-    assert "ChatGPT" in row.text and str(folder) in row.text
+    assert "ChatGPT" in row.text and folder.as_posix() in row.text
 
 
 def test_claude_code_row_shows_its_path(client, inst, tmp_path):

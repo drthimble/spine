@@ -417,7 +417,7 @@ def test_sources_and_sinks_are_listed(tmp_path):
     chat, code = ov.sources
     assert (chat.format, chat.path) == ("claude-chat", "knowledge/claude-chat")
     assert chat.resolved == tmp_path / "knowledge" / "claude-chat" and chat.exists is True
-    assert (code.path, code.resolved, code.exists) == (str(missing), missing, False)
+    assert (code.path, code.resolved, code.exists) == (missing.as_posix(), missing, False)
     # The folder of the instance is no place to show, a folder of Claude Code is. (A source's
     # name is the page's, in its language: the filter format_name.)
     assert (chat.in_instance, code.in_instance) == (True, False)

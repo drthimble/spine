@@ -14,7 +14,8 @@ from tests.posix_only import POSIX_ONLY
 # The global git configuration of the test session, in place of the user's: a commit needs no
 # identity of his and is never signed. init.defaultBranch is git's own default, set only so
 # `git init` prints no hint; the tests that check how an unborn HEAD is put on a branch keep
-# starting from a branch other than main.
+# starting from a branch other than main. core.autocrlf is what spine sets in the wikis it makes
+# (Git for Windows has it on).
 SESSION_GITCONFIG = """\
 [user]
 \tname = Spine Test
@@ -23,6 +24,8 @@ SESSION_GITCONFIG = """\
 \tgpgsign = false
 [init]
 \tdefaultBranch = master
+[core]
+\tautocrlf = false
 """
 
 

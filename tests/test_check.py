@@ -136,13 +136,13 @@ def test_a_source_is_named_by_its_name(tmp_path):
     cfg = _config(tmp_path, f'[[sources]]\npath = "{BASE}"\nformat = "perplexity"\n'
                             'name = "notes"\n')
     result = _one(_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"})))
-    assert result == CheckResult("ok", f"source notes {BASE}", "1 file")
+    assert result == CheckResult("ok", f"source notes {BASE.as_posix()}", "1 file")
 
 
 def test_a_source_file_is_one_file(tmp_path):
     cfg = _config(tmp_path, f'[[sources]]\npath = "{BASE}"\nformat = "perplexity"\n')
     result = _one(_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"})))
-    assert result == CheckResult("ok", f"source perplexity {BASE}", "1 file")
+    assert result == CheckResult("ok", f"source perplexity {BASE.as_posix()}", "1 file")
 
 
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0,
@@ -168,7 +168,7 @@ def test_a_missing_source_fails(tmp_path, monkeypatch):
     results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"}))
     n = len(list(FIX.glob("*.md")))
     assert results == [CheckResult("fail", "source perplexity nope", "missing"),
-                       CheckResult("ok", f"source fixtures {FIX}", f"{n} files")]
+                       CheckResult("ok", f"source fixtures {FIX.as_posix()}", f"{n} files")]
 
 
 def test_no_source_is_a_skip(tmp_path):
@@ -989,7 +989,7 @@ def test_without_parts_every_part_is_checked_in_order(tmp_path, monkeypatch):
     cfg = _config(tmp_path, f'[[sources]]\npath = "{FIX}"\nformat = "perplexity"\n'
                             + _HINDSIGHT + _hindsight("b", "other") + enrich_block(tmp_path))
     subjects = [r.subject for r in _checks(cfg, db=str(tmp_path / "d.db"))]
-    assert subjects == ["db", f"source perplexity {FIX}", "tags", "[enrich]", "sink 'main'",
+    assert subjects == ["db", f"source perplexity {FIX.as_posix()}", "tags", "[enrich]", "sink 'main'",
                         "sink 'b'"]
 
 

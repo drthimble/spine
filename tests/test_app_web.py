@@ -405,8 +405,9 @@ def test_overview_renders_counts(tmp_path, secret, shutdown):
     assert re.fullmatch(f"Letzter Lauf Quellen eingelesen gestartet {re.escape(_started(inst))} "
                         r"· Dauer \d+ s fertig, ohne Fehler", _last_run(page).text)
     assert "Montag, 2. März" in page.text
-    row = page.one("[data-card=sources]").one(f'[data-source="{FIX_CLAUDE_CODE}"]')
-    assert row.text == f"Claude Code {FIX_CLAUDE_CODE}"
+    source = FIX_CLAUDE_CODE.as_posix()
+    row = page.one("[data-card=sources]").one(f'[data-source="{source}"]')
+    assert row.text == f"Claude Code {source}"
 
 
 def test_overview_shows_the_state_of_the_last_run(client, inst, secret):

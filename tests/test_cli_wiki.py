@@ -1,10 +1,10 @@
 # tests/test_cli_wiki.py
 """The CLI with wiki sinks: one wiki, a forge, several wikis, a summary sink."""
-import shutil
 
 import pytest
 
 from spine.cli import main
+from spine.fsio import remove_tree
 from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, chat_files, delete_setup,
                                enrich_block, fake_bank, log_state, runs, toml)
 from tests.fakes import NoDeleteSink
@@ -650,7 +650,7 @@ def test_cli_wiki_repo_inside_another_repo_skips_only_the_wiki(tmp_path, capsys)
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     error = (f"sink 'wiki': wiki repo {outer / 'wiki'} is not the top of a git work tree "
-             f"(it lies inside {outer})")
+             f"(it lies inside {outer.as_posix()})")
     out = capsys.readouterr().out.splitlines()
     assert out[:5] == [
         "--- sink: wiki ---", error, "--- sink: main ---", f"[1/1] {doc} -> 0 items",
@@ -1297,7 +1297,7 @@ def test_a_forge_wiki_without_its_repo_names_wiki_init(tmp_path, monkeypatch, ca
     """A wiki with a forge whose repo does not exist: `spine wiki init` clones it, and the
     message says so (rc 2), in sync as in `spine wiki`."""
     w = _ForgeWiki(tmp_path, monkeypatch)
-    shutil.rmtree(w.repo)
+    remove_tree(w.repo)
     error = f"sink 'wiki': wiki repo {w.repo} does not exist (run spine wiki init)"
     capsys.readouterr()
     assert main([*argv, "--config", str(w.cfg)]) == 2
@@ -1394,7 +1394,7 @@ def test_wiki_init_local(tmp_path, monkeypatch, capsys):
     assert main(["wiki", "init", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
         f"wiki init: created a git repository in {repo}"]
-    assert git(repo, "rev-parse", "--show-toplevel").stdout.strip() == str(repo.resolve())
+    assert git(repo, "rev-parse", "--show-toplevel").stdout.strip() == repo.resolve().as_posix()
     assert git(repo, "config", "--local", "core.autocrlf").stdout.strip() == "false"
     assert runs(db)[0].details == {"wiki": {"action": "init", "sink": "wiki",
                                             "result": "created"}}
@@ -1425,7 +1425,7 @@ def test_wiki_init_names_a_missing_token_file(tmp_path, monkeypatch, capsys):
     cloned."""
     keys = f'forge = "forgejo"\nweb_url = "{_WEB_URL}"\ntoken_file = "missing-token"\n'
     db, cfg, _ = _init_setup(tmp_path, monkeypatch, keys)
-    error = (f"sink 'wiki': the token file '{tmp_path / 'missing-token'}' cannot be read "
+    error = (f"sink 'wiki': the token file {str(tmp_path / 'missing-token')!r} cannot be read "
              f"(No such file or directory)")
     capsys.readouterr()
     assert main(["wiki", "init", "--config", str(cfg)]) == 2
@@ -2188,7 +2188,7 @@ def test_delete_does_not_need_the_home_repo(tmp_path, monkeypatch, capsys):
     wiki's repo is gone."""
     db, doc, own, team, cfg = _two_wikis(tmp_path)
     assert main(["sync", "--config", str(cfg)]) == 0
-    shutil.rmtree(own)
+    remove_tree(own)
     capsys.readouterr()
     assert main(["delete", doc, "--yes", "--sink", "team", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines()[-3:] == [
@@ -2349,7 +2349,7 @@ def test_summary_sink_without_a_home_repo_is_skipped(tmp_path, monkeypatch, caps
     `sink '<sink>': the home wiki '<home>': <reason>`, rc 2 and never a traceback; the other
     sinks run."""
     db, doc, repo, cfg = _summary_setup(tmp_path, "", ONE_SINK)
-    shutil.rmtree(repo)
+    remove_tree(repo)
     bank = fake_bank(monkeypatch)
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
@@ -2746,7 +2746,6 @@ def test_wiki_edit_checks_the_repo_first(tmp_path, monkeypatch, capsys):
     """A home wiki that is no git work tree of its own (here a plain folder inside another one,
     whose repo the commit would land in) or is missing: rc 2, nothing written or committed; a
     missing one says its code (`wiki.no_working_copy`)."""
-    import shutil
     from spine.messages import MESSAGES_ENV
     from tests.cli_helpers import assert_said
     from tests.wiki_helpers import commits, init_repo
@@ -2755,7 +2754,7 @@ def test_wiki_edit_checks_the_repo_first(tmp_path, monkeypatch, capsys):
     before = text(path)
     body = tmp_path / "body.md"
     body.write_text(_BODY, encoding="utf-8")
-    shutil.rmtree(repo / ".git")
+    remove_tree(repo / ".git")
     outer = init_repo(tmp_path)
     capsys.readouterr()
     assert _edit(cfg, doc, "--file", str(body)) == 2
@@ -2763,7 +2762,7 @@ def test_wiki_edit_checks_the_repo_first(tmp_path, monkeypatch, capsys):
     assert out.startswith(f"wiki edit: wiki repo {repo} is not the top of a git work tree")
     assert text(path) == before
     assert commits(outer) == []
-    shutil.rmtree(repo)
+    remove_tree(repo)
     monkeypatch.setenv(MESSAGES_ENV, "json")
     assert _edit(cfg, doc, "--file", str(body)) == 2
     assert_said(capsys.readouterr().out, "wiki.no_working_copy",

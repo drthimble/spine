@@ -709,7 +709,7 @@ def test_restore_config_with_a_config_path_that_does_not_exist(instance, capsys)
     # Without the part config the missing --config is the error it always was.
     rc, lines = _restore(capsys, str(out), "--config", "other/spine.toml", "--only", "db")
     assert rc == 2
-    assert lines == ["config error: config file not found: other/spine.toml"]
+    assert lines == [f"config error: config file not found: {Path('other/spine.toml')}"]
 
 
 def test_broken_config_without_the_config_part_is_rc2(instance, capsys):
