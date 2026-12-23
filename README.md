@@ -45,6 +45,7 @@ Thalamus includes Spine's `spine.toml` and reads the same connections (`[wikis.*
 
 - **Users:** the Dr.Thimble zip. Its [README](https://github.com/drthimble/drthimble)
   says how to install, update and uninstall; the shortcut **Dr.Thimble** starts the app.
+- **From PyPI:** `uv tool install "drthimble-spine[app]"` (PyPI's `spine` is another project).
 - **From source:** with [uv](https://docs.astral.sh/uv/), pinned to the committed `uv.lock`:
 
   ```bash

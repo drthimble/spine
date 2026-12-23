@@ -1,6 +1,6 @@
-# A tag v<release> on main publishes that release: checked and built, then on PyPI once the
-# maintainer has approved it (environment pypi, Trusted Publishing: no token anywhere), then as a
-# release on GitHub with its section of CHANGELOG.md. Tags are made on Forgejo; its push mirror
+# A tag v<release> on main publishes that release: checked and built, then as a release on GitHub
+# with its section of CHANGELOG.md, and on PyPI once the maintainer has approved it (environment
+# pypi, Trusted Publishing: no token anywhere). Tags are made on Forgejo; its push mirror
 # would delete one made here.
 name: Release
 
@@ -71,7 +71,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
 
   github:
-    needs: pypi
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write  # the release

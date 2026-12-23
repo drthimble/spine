@@ -22,8 +22,15 @@ The app keeps its data in its instance folder (macOS `~/Library/Application Supp
 Windows `%LOCALAPPDATA%\spine`); an update or an uninstall leaves it alone. See
 [Starting](app.md#starting) for the instance folder.
 
-Spine is not on PyPI. Its package is called `drthimble-spine`, as PyPI's `spine` is a different
-project; the commands `spine` and `spine-app` and the import name `spine` stay as they are.
+## From PyPI, with uv
+
+```bash
+uv tool install "drthimble-spine[app]"   # the command line and the app; without [app] only spine
+```
+
+The package is called `drthimble-spine`, as PyPI's `spine` is a different project; the commands are
+`spine` and `spine-app`. uv takes the newest versions of the packages Spine needs, Dr.Thimble the
+ones it was tested with.
 
 ## From source, with uv
 
