@@ -108,8 +108,8 @@ token_file = "secrets/hindsight.key"           # omit for an open endpoint
 # token_file = ".team-wiki-token"
 # branch     = "main"
 
-# A curated wiki that Thalamus reads and that takes facts: the wiki sink `facts` below proposes
-# edits to its pages. Spine pushes straight to `branch`: the token needs that right.
+# A curated wiki that Thalamus reads and that takes facts (beta): the wiki sink `facts` below
+# proposes edits to its pages. Spine pushes straight to `branch`: the token needs that right.
 # [wikis.facts]
 # web_url    = "https://git.example/you/facts"
 # forge      = "forgejo"
@@ -217,7 +217,7 @@ timeout = 120                            # seconds per request (default 120)
 # related_limit       = 5                 # at most this many related topics on a page ...
 # related_min_shared  = 2                 # ... each sharing this many chats
 # split_excerpt_chars = 600               # characters of each chat the split call sees
-# The facts (docs/facts.md), where the wiki's _meta/wiki.toml has facts in `accepts`:
+# The facts (beta, docs/facts.md), where the wiki's _meta/wiki.toml has facts in `accepts`:
 # max_chat_age_days   = 30                # facts of older chats leave your _facts/<author>.json
 
 # The wiki shared with others, on [wikis.team_wiki].
@@ -228,7 +228,7 @@ timeout = 120                            # seconds per request (default 120)
 # tags           = ["homelab", "ai"]
 # approval       = "manual"
 
-# A wiki that takes facts only (docs/facts.md): a wiki like any other, whose _meta/wiki.toml has
+# A wiki that takes facts only (beta, docs/facts.md): a wiki like any other, whose _meta/wiki.toml has
 # accepts = ["facts"]. A sync writes the confirmed hard facts of your shared chats
 # into _facts/<author>.json; the maintainer's instance compares them with the human pages, and
 # each difference becomes a proposal they confirm or reject. Needs [enrich].

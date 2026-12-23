@@ -27,6 +27,9 @@ See [the app](docs/app.md).
   pages writes them through the same LLM when it syncs. In a wiki every page says in its `author`
   line whose it is (a person, a chat, a topic, an agent); Spine writes only its own files and
   never moves a page. Pages of people and agents join the topic pages through their tags.
+- **Facts (beta).** Spine can compare the hard facts of your chats (a port, a path, a date) with
+  the wiki pages you wrote and propose exact edits; it writes none without your yes. Off unless
+  a wiki accepts facts ([facts](docs/facts.md)).
 - **The core is standard library only** (Python 3.14 or later; a wiki also needs git). The app
   needs Flask, waitress and tomlkit (the extra `app`).
 
@@ -107,7 +110,7 @@ the file `--config` names; `--db` overrides the database.
 - [docs/enrichment.md](docs/enrichment.md): the LLM enrichment, the tag list, the prompts.
 - [docs/sinks.md](docs/sinks.md): Hindsight banks, routing by tag, manual approval, summary
   banks, `spine check`; [docs/facts.md](docs/facts.md): facts in a wiki that accepts them,
-  proposals for its human pages.
+  proposals for its human pages (beta).
 - [docs/wiki.md](docs/wiki.md): the wikis: setting one up, approval, deleting, the run log;
   [docs/wiki-files.md](docs/wiki-files.md): the repo, pages and their authors, chat files, topics;
   [docs/wiki-pages.md](docs/wiki-pages.md): topic pages, templates, languages;

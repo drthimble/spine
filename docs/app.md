@@ -6,7 +6,7 @@ your system is set; it has no switch of its own for that. Its pages:
 
 - **Overview**: the instance at a glance, and **Update now**, which brings it up to date.
 - **Approvals**: which chats go to a sink that takes only the chats you approve.
-- **Unconfirmed facts**: the proposed edits to the human pages of the wikis whose facts you
+- **Unconfirmed facts** (beta): the proposed edits to the human pages of the wikis whose facts you
   decide, each with a diff and Yes / No.
 - **Chats**: every chat, to find, read, correct its summary, decide and delete.
 - **Settings**: the sources, the language model, the sinks, backup and restore.

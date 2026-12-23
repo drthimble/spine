@@ -450,8 +450,8 @@ unavailable = "Die Freigaben dieses Ziels lassen sich gerade nicht lesen (der Gr
 # die Titel der Aufträge, die sie starten, vor dem Namen des Ziels.
 [facts]
 title = "Unbestätigte Fakten"
-crumb = "Vorschläge für die Wikis, deren Fakten du entscheidest"
-help = "Aus den geteilten Fakten aller Nutzer schlägt Spine genaue Änderungen an Seiten der Wikis vor, deren Maintainer du bist. Geschrieben wird erst, wenn du „Ja“ sagst: Dann committet Spine genau diese eine Änderung und schiebt sie auf den Zweig des Wikis (ein lokales Wiki ohne Forge bekommt nur den Commit). „Nein“ verwirft den Vorschlag; das Wiki bleibt, wie es ist. Unter jedem Fakt steht sein Chat: auf der Forge, wenn das Wiki die Chat-Datei hat, sonst bei deinen eigenen Fakten die Chat-Seite hier."
+crumb = "Beta · Vorschläge für die Wikis, deren Fakten du entscheidest"
+help = "Beta: Wie Fakten abgeglichen werden, kann sich noch ändern. Aus den geteilten Fakten aller Nutzer schlägt Spine genaue Änderungen an Seiten der Wikis vor, deren Maintainer du bist. Geschrieben wird erst, wenn du „Ja“ sagst: Dann committet Spine genau diese eine Änderung und schiebt sie auf den Zweig des Wikis (ein lokales Wiki ohne Forge bekommt nur den Commit). „Nein“ verwirft den Vorschlag; das Wiki bleibt, wie es ist. Unter jedem Fakt steht sein Chat: auf der Forge, wenn das Wiki die Chat-Datei hat, sonst bei deinen eigenen Fakten die Chat-Seite hier."
 confirm = "Bestätigen"
 reject = "Ablehnen"
 yes = "Ja"
@@ -948,7 +948,7 @@ settings_line = "Themenseiten: {pages} · Maintainer: {maintainer} · nimmt an: 
 yes = "ja"
 no = "nein"
 accepts_chats = "Chat-Zusammenfassungen"
-accepts_facts = "Fakten"
+accepts_facts = "Fakten (Beta)"
 accepts_none = "nichts"
 settings_missing = "keine _meta/wiki.toml: „Einstellungen anlegen“ schreibt sie"
 settings_error = "Einstellungen nicht lesbar: {error}"

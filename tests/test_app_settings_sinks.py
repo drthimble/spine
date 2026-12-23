@@ -1750,7 +1750,7 @@ def test_a_wiki_row_shows_its_settings_from_the_repository(client, complete):
     write_wiki_settings(repo, maintainer="Bo Other", pages=False, accepts=["chats", "facts"])
     card = _card(_page(client), "wiki")
     assert _settings_line(card, HOME) == (
-        "Themenseiten: nein · Maintainer: Bo Other · nimmt an: Chat-Zusammenfassungen, Fakten · Agenten: nein")
+        "Themenseiten: nein · Maintainer: Bo Other · nimmt an: Chat-Zusammenfassungen, Fakten (Beta) · Agenten: nein")
     assert _settings_form(card, HOME) is None             # only the maintainer changes them
     write_wiki_settings(repo, agents=True)                # the author is the maintainer
     card = _card(_page(client), "wiki")
@@ -1829,10 +1829,10 @@ def test_the_settings_of_a_wiki_render_in_english(client, complete):
     page = english_page(in_english(client).get(f"{BASE}/settings/sinks"))
     card = _card(page, "wiki")
     assert _settings_line(card, HOME) == (
-        f"Topic pages: yes · Maintainer: {AUTHOR} · accepts: facts · Agents: no")
+        f"Topic pages: yes · Maintainer: {AUTHOR} · accepts: facts (beta) · Agents: no")
     form_ = _settings_form(card, HOME)
     assert [label.text for label in form_.all("label")] == [
-        "Maintainer", "chat summaries", "facts", "Build topic pages", "Agents may write"]
+        "Maintainer", "chat summaries", "facts (beta)", "Build topic pages", "Agents may write"]
     assert form_.one("button[type=submit]").text == "Change settings"
 
 
@@ -1983,7 +1983,7 @@ def test_creating_a_working_copy_asks_what_the_wiki_accepts(client, inst, runner
     boxes = add.all("input[type=checkbox][name=init_accepts]")
     assert [(box["value"], box.has("checked")) for box in boxes] == [
         ("chats", True), ("facts", False)]
-    assert [box.closest("label").text for box in boxes] == ["Chat-Zusammenfassungen", "Fakten"]
+    assert [box.closest("label").text for box in boxes] == ["Chat-Zusammenfassungen", "Fakten (Beta)"]
     assert "Ein Wiki nur für Fakten nimmt nur Fakten an" in add.text
     sent = fields(add) | {"name": "facts", "web_url": TEAM_WEB, "init_accepts": "facts"}
     assert client.post(f"{BASE}/settings/wiki", data=sent, headers=OWN).status_code == 303

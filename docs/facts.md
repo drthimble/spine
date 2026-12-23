@@ -1,4 +1,9 @@
-# Facts
+# Facts (beta)
+
+**Beta:** built and tested, but with little experience from daily use yet. The commands, the
+settings and the format of `_facts/` may still change in a minor release. It is off unless a
+wiki accepts facts. How many facts find a page depends on your pages: most facts of a chat
+match none, and Spine then proposes nothing.
 
 Your chats mention hard facts: a port, a path, a host's address, how often a plant gets water.
 The enrichment pulls them out of every chat (`hard_facts`). A wiki whose `_meta/wiki.toml` has

@@ -444,8 +444,8 @@ unavailable = "This sink's approvals cannot be read right now (the reason is bel
 # titles of the jobs they start, before the sink's name.
 [facts]
 title = "Unconfirmed facts"
-crumb = "Proposals for the wikis whose facts you decide"
-help = "From the facts all users share Spine proposes exact edits to pages of the wikis you maintain. Nothing is written until you say “Yes”: then Spine commits that one edit and pushes it to the wiki's branch (a local wiki without a forge only gets the commit). “No” drops the proposal; the wiki stays as it is. Below each fact is its chat: on the forge when the wiki has the chat file, else, for your own facts, the chat page here."
+crumb = "Beta · Proposals for the wikis whose facts you decide"
+help = "Beta: how facts are matched may still change. From the facts all users share Spine proposes exact edits to pages of the wikis you maintain. Nothing is written until you say “Yes”: then Spine commits that one edit and pushes it to the wiki's branch (a local wiki without a forge only gets the commit). “No” drops the proposal; the wiki stays as it is. Below each fact is its chat: on the forge when the wiki has the chat file, else, for your own facts, the chat page here."
 confirm = "Confirm"
 reject = "Reject"
 yes = "Yes"
@@ -939,7 +939,7 @@ settings_line = "Topic pages: {pages} · Maintainer: {maintainer} · accepts: {a
 yes = "yes"
 no = "no"
 accepts_chats = "chat summaries"
-accepts_facts = "facts"
+accepts_facts = "facts (beta)"
 accepts_none = "nothing"
 settings_missing = "no _meta/wiki.toml: “Set up settings” writes it"
 settings_error = "Settings cannot be read: {error}"

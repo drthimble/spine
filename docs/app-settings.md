@@ -281,7 +281,7 @@ file or cannot be read. Without a language model there are no summaries and no c
    GitLab, subgroups too; no `.git`, no user or password): Spine clones it as `web_url` + `.git`
    and builds the links to the pages from it. Then a name, the branch (default `main`), the
    **Language of the wiki**, the token, **Build topic pages**, what the wiki **Accepts**
-   (**chat summaries** ticked; a wiki for facts ticks only **facts**, so no chat summaries are
+   (**chat summaries** ticked; a wiki for facts ticks only **facts (beta)**, so no chat summaries are
    pushed into it),
    approval and tags, and save. Forge, address, branch and token go into the connection
    `[wikis.<name>]`, the rest into the sink `[sinks.<name>]`, which names the connection with

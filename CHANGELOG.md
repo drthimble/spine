@@ -24,6 +24,11 @@ does not read.
 - Gone from a wiki's `[sinks.<name>]`, where each is now an error: `maintain_pages` (now `pages`
   in `_meta/wiki.toml`), `with_author` (a chat file always names its author) and `mode`. Spine
   opens no pull requests any more: it pushes to the branch, so the token needs that right.
+- Beta: a wiki with `facts` in its `accepts` takes the hard facts of the chats. Spine compares
+  them with the pages people wrote there and proposes exact edits; you confirm or reject each, on
+  the app's page **Unconfirmed facts** or with `spine facts`. Without a yes nothing is written.
+  Off by default; commands, settings and the format of `_facts/` may still change
+  ([facts](docs/facts.md)).
 - Chat files no longer list the hard facts of a chat.
 - On Windows a topic page's path with a backslash or a drive is refused.
 

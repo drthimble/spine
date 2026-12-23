@@ -148,6 +148,8 @@ keeps its name (see **Sinks**).
 
 ## Unconfirmed facts
 
+This page is beta, like the [facts](facts.md) it shows.
+
 **Unconfirmed facts** is in the sidebar while `spine.toml` has a wiki whose facts you decide
 (`facts` in its `accepts`, you its `maintainer`, see [Facts](facts.md)); its number is how many
 proposals are open over all of them. From the facts all users share with the wiki, Spine
