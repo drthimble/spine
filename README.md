@@ -17,7 +17,9 @@ The **local app** `spine-app` runs all of it from the browser, in English or Ger
 `spine.toml` through forms, runs updates, and shows the approvals and the chats.
 See [the app](docs/app.md).
 
-![A tour of Spine's app: approve a chat for a shared wiki, confirm an edit Spine proposes, and the topic page it writes](docs/images/spine-tour.gif)
+[![A tour of Spine's app: approve a chat for a shared wiki, confirm an edit Spine proposes, and the topic page it writes](docs/images/spine-tour.gif)](docs/spine-tour.md)
+
+Too fast? [The same tour, step by step](docs/spine-tour.md).
 
 - **Why.** One memory across every tool, and memory systems to compare and switch: the same
   log replays into any number of sinks, so a new one starts with everything.
@@ -84,7 +86,9 @@ Thalamus.
 
 In the app, start on its settings page **Sources** and follow the pages:
 
-![A tour of Spine's settings: sources, tags and language model, wikis and Hindsight banks, backup](docs/images/spine-settings.gif)
+[![A tour of Spine's settings: sources, tags and language model, wikis and Hindsight banks, backup](docs/images/spine-settings.gif)](docs/spine-settings.md)
+
+Too fast? [The same tour, step by step](docs/spine-settings.md).
 
 Every setting is explained in [the app's settings](docs/app-settings.md). From the command line
 (drop `uv run` where Dr.Thimble installed the commands):
