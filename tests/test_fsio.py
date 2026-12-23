@@ -4,7 +4,26 @@ import stat
 
 import pytest
 
-from spine.fsio import replace_atomically, umask
+from spine.fsio import remove_tree, replace_atomically, umask
+
+
+def test_remove_tree_takes_read_only_files_with_it(tmp_path, monkeypatch):
+    # As on Windows: a read-only file, such as git's objects, is not deleted until it is writable.
+    unlink = os.unlink
+
+    def guarded(path, *, dir_fd=None):
+        if not os.stat(path, dir_fd=dir_fd, follow_symlinks=False).st_mode & stat.S_IWRITE:
+            raise PermissionError(13, "Access is denied", path)
+        unlink(path, dir_fd=dir_fd)
+
+    monkeypatch.setattr(os, "unlink", guarded)
+    folder = tmp_path / "clone"
+    (folder / "objects").mkdir(parents=True)
+    (folder / "objects" / "ab").write_text("x", encoding="utf-8")
+    (folder / "objects" / "ab").chmod(0o444)
+    remove_tree(folder)
+    assert not folder.exists()
+    remove_tree(folder)                                     # nothing there: no error
 
 
 def test_umask_reads_without_changing_it():

@@ -14,7 +14,9 @@ from spine.enrich.tags import TagList
 from spine.log import EventLog, content_fingerprint
 
 TAGS = TagList(("ai", "homelab"), "- ai\n- homelab")
-DEEP_JSON = "[" * 100_000 + "]" * 100_000       # nesting json.loads refuses with a RecursionError
+# Nesting json.loads refuses with a RecursionError: how deep it goes depends on the stack, and
+# 100,000 levels fit into that of GitHub's Linux and macOS machines.
+DEEP_JSON = "[" * 2_000_000 + "]" * 2_000_000
 
 
 def masked(text: str) -> str:

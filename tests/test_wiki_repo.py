@@ -81,7 +81,7 @@ def test_check_repo_refuses_a_folder_inside_another_repo(tmp_path):
     with pytest.raises(WikiRepoError) as exc:
         check_repo(inner)
     assert str(exc.value) == (f"wiki repo {inner} is not the top of a git work tree "
-                              f"(it lies inside {outer.resolve()})")
+                              f"(it lies inside {outer.resolve().as_posix()})")   # as git prints it
     # The sink checks before it writes or commits anything: nothing lands in the other repo.
     sink = WikiSink(inner, enrichment_of=lambda document_id: None, pages=None, author="Ada")
     with pytest.raises(WikiRepoError):

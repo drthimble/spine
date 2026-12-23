@@ -8,9 +8,9 @@ from __future__ import annotations
 import os
 import re
 import secrets
-import shutil
 from pathlib import Path
 
+from spine.fsio import remove_tree
 from spine.wiki import git
 from spine.wiki.forge import Forge, token_hint
 from spine.wiki.git import WikiRepoError
@@ -68,7 +68,7 @@ def init_wiki(repo: Path, clone_url: str, forge: Forge, branch: str, token: str 
         _on_branch(temp, branch)
         os.rename(temp, repo)
     except BaseException:
-        shutil.rmtree(temp, ignore_errors=True)
+        remove_tree(temp)
         raise
     return "cloned"
 
@@ -101,7 +101,7 @@ def init_local_wiki(repo: Path) -> str:
             git.output(repo, "config", "user.email", LOCAL_EMAIL)
     except BaseException:
         # Not left half set up, which the next call would refuse (parent folders stay).
-        shutil.rmtree(repo, ignore_errors=True)
+        remove_tree(repo)
         raise
     return "created"
 

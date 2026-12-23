@@ -46,7 +46,8 @@ from spine_app.web.security import cookie_name                  # noqa: E402
 from spine_app.web.sidebar import sidebar_cookie                # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, fake_thalamus,  # noqa: E402,F401
                                in_english, in_german, in_request, log_in, output_value, runner,
-                               secret, strict, thalamus_scenario, wait_until)
+                               secret, strict, thalamus_handovers, thalamus_scenario,
+                               wait_until)
 from tests.app_html import (UMLAUT, Node, disabled, english_page, fields, is_open,  # noqa: E402
                             notes, parse)
 from tests.helpers import AUTHOR_LINE, alive                    # noqa: E402
@@ -408,8 +409,9 @@ def test_overview_renders_counts(tmp_path, secret, shutdown):
     assert re.fullmatch(f"Letzter Lauf Quellen eingelesen gestartet {re.escape(_started(inst))} "
                         r"· Dauer \d+ s fertig, ohne Fehler", _last_run(page).text)
     assert "Montag, 2. März" in page.text
-    row = page.one("[data-card=sources]").one(f'[data-source="{FIX_CLAUDE_CODE}"]')
-    assert row.text == f"Claude Code {FIX_CLAUDE_CODE}"
+    source = FIX_CLAUDE_CODE.as_posix()
+    row = page.one("[data-card=sources]").one(f'[data-source="{source}"]')
+    assert row.text == f"Claude Code {source}"
 
 
 def test_overview_shows_the_state_of_the_last_run(client, inst, secret):
@@ -1150,8 +1152,7 @@ def test_start_and_stop_from_the_card(client, inst, secret, thalamus_calls, fake
     assert client.post(f"{BASE}/thalamus/start", headers=OWN).status_code == 303
     assert len((fake_thalamus.parent / "starts.log").read_text(
         encoding="utf-8").splitlines()) == 1
-    assert (fake_thalamus.parent / "handovers.log").read_text(encoding="utf-8").count(
-        "--include") == 1
+    assert len(thalamus_handovers(fake_thalamus, 1)) == 1
     response = client.post(f"{BASE}/thalamus/stop", headers=OWN)
     assert response.status_code == 303
     assert response.headers["Location"] == "/#thalamus"

@@ -185,3 +185,18 @@ def fake_thalamus(tmp_path):
 def thalamus_scenario(exe: Path, **scenario) -> None:
     """The scenario of the fake Thalamus `exe` (fake_thalamus) from its next call on."""
     (exe.parent / "fake_thalamus.json").write_text(json.dumps(scenario), encoding="utf-8")
+
+
+def thalamus_handovers(exe: Path, count: int) -> list[list[str]]:
+    """The argv of each `app --include` the running fake Thalamus `exe` took over (it started no
+    second one), once there are `count` of them: start() returns as soon as the running one
+    answers, which may be before the process that hands over has written its line."""
+    path = exe.parent / "handovers.log"
+
+    def taken() -> list[str]:
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+    deadline = time.monotonic() + 15
+    while len(taken()) < count and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return [json.loads(line) for line in taken()]

@@ -160,7 +160,7 @@ def test_hand_written_path_is_shown(client, inst, tmp_path):
     inst.config_path.write_text(f'db = "spine.db"\n[[sources]]\nformat = "chatgpt"\n'
                                 f'path = "{folder}"\n', encoding="utf-8")
     [row] = _source_rows(_page(client))
-    assert "ChatGPT" in row.text and str(folder) in row.text
+    assert "ChatGPT" in row.text and folder.as_posix() in row.text
 
 
 def test_claude_code_row_shows_its_path(client, inst, tmp_path):
@@ -610,7 +610,8 @@ def test_help_names_the_ways_in_order(client, inst):
 
 
 def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    for name in ("HOME", "USERPROFILE"):             # the second is Windows' name for it
+        monkeypatch.setenv(name, str(tmp_path / "home"))
     response = _add(client, "claude-chat")              # empty path: the instance's own folder
     assert response.status_code == 303
     assert response.headers["Location"] == "/settings/sources?saved=sources#sources"
@@ -641,7 +642,8 @@ def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
 
 
 def test_claude_code_without_a_path_takes_the_suggestion(client, inst, tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    for name in ("HOME", "USERPROFILE"):             # the second is Windows' name for it
+        monkeypatch.setenv(name, str(tmp_path / "home"))
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     assert _add(client, "claude-code").status_code == 303
     [entry] = load_config(inst.config_path).sources
@@ -660,7 +662,8 @@ def test_claude_code_without_a_path_takes_the_suggestion(client, inst, tmp_path,
 @pytest.mark.parametrize("value", ["", None])
 def test_an_empty_or_missing_claude_config_dir_keeps_the_default(client, inst, tmp_path,
                                                                  monkeypatch, value):
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    for name in ("HOME", "USERPROFILE"):             # the second is Windows' name for it
+        monkeypatch.setenv(name, str(tmp_path / "home"))
     if value is None:
         monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     else:

@@ -16,7 +16,8 @@ import pytest
 
 from spine_app import thalamus
 from spine_app.thalamus import LOG_NAME, ThalamusError, find_thalamus, running_url, start, stop
-from tests.app_helpers import fake_thalamus, thalamus_scenario  # noqa: F401
+from tests.app_helpers import (fake_thalamus, thalamus_handovers, thalamus_scenario,  # noqa: F401
+                               wait_until)
 
 EXE_NAME = "thalamus.exe" if sys.platform == "win32" else "thalamus"
 
@@ -45,13 +46,6 @@ def _state(exe: Path) -> dict:
 def _starts(exe: Path) -> int:
     starts = exe.parent / "starts.log"
     return len(starts.read_text(encoding="utf-8").splitlines()) if starts.exists() else 0
-
-
-def _handovers(exe: Path) -> list:
-    """The argv of each `app --include` the running fake took over (none started)."""
-    path = exe.parent / "handovers.log"
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    return [json.loads(line) for line in lines]
 
 
 # --- finding it ---------------------------------------------------------------------------------
@@ -304,7 +298,7 @@ def test_start_starts_one_when_none_runs(fake, tmp_path):
     config, logs = tmp_path / "spine.toml", tmp_path / "logs"
     url = start(fake, config, logs)
     assert url == running_url(fake)
-    assert _starts(fake) == 1 and _handovers(fake) == []
+    assert _starts(fake) == 1 and thalamus_handovers(fake, 0) == []
 
 
 def test_start_hands_the_include_to_a_running_one(fake, tmp_path):
@@ -314,9 +308,10 @@ def test_start_hands_the_include_to_a_running_one(fake, tmp_path):
     pid = _state(fake)["pid"]
     config = tmp_path / "spine.toml"
     assert start(fake, config, tmp_path / "logs") == url
-    assert _handovers(fake) == [["app", "--include", str(config), "--no-browser"]]
+    assert thalamus_handovers(fake, 1) == [["app", "--include", str(config), "--no-browser"]]
     assert _starts(fake) == 1 and _state(fake)["pid"] == pid
-    assert "handed over" in (tmp_path / "logs" / LOG_NAME).read_text(encoding="utf-8")
+    log = tmp_path / "logs" / LOG_NAME
+    wait_until(lambda: "handed over" in log.read_text(encoding="utf-8"))
 
 
 def test_fake_hands_over_like_thalamus(fake, tmp_path):

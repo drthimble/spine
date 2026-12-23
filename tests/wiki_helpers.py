@@ -130,8 +130,8 @@ def git(repo, *args: str, check: bool = True) -> subprocess.CompletedProcess:
     the environment (a test may set them to check that the wiki ignores them)."""
     env = {key: value for key, value in os.environ.items()
            if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                          env=env, check=check)
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
+                          encoding="utf-8", env=env, check=check)
 
 
 def clone_from(monkeypatch, target: Path | str) -> None:

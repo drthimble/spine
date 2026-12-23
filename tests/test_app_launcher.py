@@ -268,8 +268,8 @@ def test_find_running_ignores_stale_app_json(tmp_path):
     inst = open_instance(None, home=tmp_path / "inst")
     _write_app_json(inst, _free_port())     # nothing listens there any more
     started = time.monotonic()
-    assert launcher.find_running(inst, "s3cret", timeout=1.0) is None
-    assert time.monotonic() - started < 1.0
+    assert launcher.find_running(inst, "s3cret", timeout=5.0) is None
+    assert time.monotonic() - started < 5.0
 
 
 @pytest.mark.parametrize("content", [

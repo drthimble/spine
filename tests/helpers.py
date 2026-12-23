@@ -9,6 +9,8 @@ import os
 import shutil
 import socket
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -90,6 +92,10 @@ def table_names(db) -> set[str]:
 
 def alive(pid: int) -> bool:
     """Whether the process `pid` still runs."""
+    if sys.platform == "win32":          # os.kill(pid, 0) sends Ctrl+C there
+        listed = subprocess.run(["tasklist", "/NH", "/FI", f"PID eq {pid}"], capture_output=True,
+                                text=True, check=True).stdout
+        return str(pid) in listed.split()
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

@@ -318,7 +318,7 @@ def test_dated_name_already_taken_gets_a_counter(tmp_path):         # rule 5, na
         s1.write_bytes(content)
         os.utime(s1, ns=(fixed, fixed))                   # every version carries the same date
         arc.mirror("claude-code", root)
-        fixed += 1                                        # rule 1 must not hide the rewrite
+        fixed += 1000              # rule 1 must not hide the rewrite (NTFS counts in 100 ns)
     stamp = datetime.fromtimestamp(1_800_000_000, UTC).strftime("%Y%m%dT%H%M%S")
     assert _versions(out) == [f"s1.jsonl.{stamp}-2.xz", f"s1.jsonl.{stamp}.xz", "s1.jsonl.xz"]
     assert _unpacked(out / f"s1.jsonl.{stamp}.xz") == b"one\n"
@@ -341,6 +341,7 @@ def test_two_roots_with_diverged_copies_do_not_swap(tmp_path):      # rules 3+5
     a = _projects(tmp_path, "a"); b = _projects(tmp_path, "b"); arc = Archive(tmp_path / "arc")
     _append(a / _PROJ / "s1.jsonl", b'{"from": "a"}\n')
     _append(b / _PROJ / "s1.jsonl", b'{"from": "b"}\n')
+    _bump_mtime(b / _PROJ / "s1.jsonl")                    # Windows' clock ticks slower
     out = tmp_path / "arc/claude-code" / _PROJ
     assert arc.mirror("claude-code", a).n_archived == 4
     assert arc.mirror("claude-code", b).n_archived == 1
