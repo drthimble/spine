@@ -552,6 +552,22 @@ def test_page_refs_cite_like_chat_refs():
         "title: no source markers here")
 
 
+def test_a_page_cited_without_its_at_sign_is_cited():
+    # Models drop the @ of a page's ref; the marker would stay in the page as plain text.
+    allowed, bare = ["2026/a", PORTS], PORTS[1:]
+    data = _page("2026/a", overview=f"Port 8888 [{bare}] [2026/a].",
+                 state=[_claim(f"Port 8888 [{bare}]", bare, f"[{bare}]", PORTS)],
+                 sections=[{"heading": "B", "text": f"Text [{bare}]."}])
+    content = validate_page_content(data, allowed, RESERVED)
+    assert content.overview == f"Port 8888 [{PORTS}] [2026/a]."
+    assert content.state == (Statement(f"Port 8888 [{PORTS}]", (PORTS,)),)
+    assert content.sections[0].text == f"Text [{PORTS}]."
+    # Brackets around anything but a source of the page, and a web link, stay as they are.
+    for text in ("Siehe [homelab/other.md].", f"[{bare}](https://example.com)"):
+        assert validate_page_content(_page("2026/a", overview=text), allowed,
+                                     RESERVED).overview == text
+
+
 def test_a_marker_in_a_sources_list_counts_as_its_ref():
     # The model tends to write a source in a list as it does in a text, with the brackets.
     allowed = ["2026/a", "2026/b", PORTS]

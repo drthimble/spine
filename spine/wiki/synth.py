@@ -495,6 +495,10 @@ def _joined(texts) -> str:
     return line
 
 
+# Brackets that may be a page's marker without its `@`; before parentheses they are a link.
+_BARE = re.compile(r"\[([A-Za-z0-9_.~%/-]+)\](?!\()")
+
+
 class _Check:
     """The checks of the texts of one answer; `allowed` are the refs it may cite."""
 
@@ -532,7 +536,8 @@ class _Check:
     def sources(self, value, where: str) -> tuple[str, ...]:
         """The refs of an entry's sources, each once. A source written as its marker (`[ref]`,
         as in a text: the prompt calls a source "a ref in square brackets", and models take
-        that at its word) counts as the ref; anything else must be a ref of `allowed`."""
+        that at its word) counts as the ref, and so does a page's without its `@`; anything
+        else must be a ref of `allowed`."""
         refs = _list(value, where)
         if not refs:
             raise PageResultError(f"{where}: must not be empty")
@@ -541,13 +546,17 @@ class _Check:
             marker = CITE.fullmatch(ref) if isinstance(ref, str) else None
             if marker and marker.group(1) in self._allowed:
                 ref = marker.group(1)
+            elif isinstance(ref, str):
+                bare = _BARE.fullmatch(ref)
+                ref = self._page_ref(bare.group(1) if bare else ref) or ref
             self._ref(ref, where)
             cited.append(ref)
         return tuple(dict.fromkeys(cited))
 
     def _text(self, value, where: str, *, cite: bool = True) -> str:
         """A string without links other than to the web or mail, whose markers all cite
-        `allowed` (`cite`) or that has no marker at all."""
+        `allowed` (`cite`) or that has no marker at all. A page's marker without its `@`, which
+        models drop, gets it back."""
         if not isinstance(value, str):
             raise PageResultError(f"{where}: must be a string")
         if _SURROGATE.search(value):
@@ -563,7 +572,14 @@ class _Check:
             raise PageResultError(f"{where}: no source markers here")
         for ref in refs:
             self._ref(ref, where)
-        return value
+        if not cite:
+            return value
+        return _BARE.sub(lambda m: f"[{self._page_ref(m[1]) or m[1]}]", value)
+
+    def _page_ref(self, path: str) -> str | None:
+        """The ref of the page `path` names without the `@`, if it is one of `allowed`."""
+        ref = f"@{path}"
+        return ref if path not in self._allowed and ref in self._allowed else None
 
     def _ref(self, ref, where: str) -> None:
         if not isinstance(ref, str) or ref not in self._allowed:
