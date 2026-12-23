@@ -4,7 +4,7 @@ What changed in each release of Spine. A release counts major.feature.bugfix on 
 from Thalamus's (see [Versions](https://github.com/drthimble/drthimble/blob/main/docs/versions.md)
 in Dr.Thimble's docs); each entry says which Thalamus it works with.
 
-## Unreleased (planned 2.1.0)
+## 2.1.0 (2026-12-23)
 
 Works with Thalamus 2.1.x: it writes wikis in the wiki format `base = 2`, which Thalamus 2.0
 does not read.
