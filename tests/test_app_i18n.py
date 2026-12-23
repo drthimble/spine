@@ -532,13 +532,13 @@ def test_local_time_keeps_non_iso_value(app):
 
 def test_format_names_by_language(app):
     with in_request(app, "en"):
-        assert format_name("claude-chat-export") == "claude.ai – official export"
-        assert format_name("claude-chat") == "claude.ai – console (with attachments)"
+        assert format_name("claude-chat-export") == "Claude"
+        assert format_name("claude-chat") == "Claude – console (with attachments)"
         assert format_name("chatgpt") == "ChatGPT"                      # a proper name
         assert format_name("own-format") == "own-format"                # unknown: as it is
     with in_request(app, "de"):
-        assert format_name("claude-chat-export") == "claude.ai – offizieller Export"
-        assert format_name("claude-chat") == "claude.ai – Konsole (mit Anhängen)"
+        assert format_name("claude-chat-export") == "Claude"
+        assert format_name("claude-chat") == "Claude – Konsole (mit Anhängen)"
         assert format_name("claude-code") == "Claude Code"
 
 
@@ -549,9 +549,9 @@ def test_a_filter_of_a_literal_follows_each_request_s_language(app):
     with in_request(app, "en"):
         template = app.jinja_env.from_string(
             '{{ "claude-chat"|format_name }}')
-        assert template.render() == "claude.ai – console (with attachments)"
+        assert template.render() == "Claude – console (with attachments)"
     with in_request(app, "de"):
-        assert template.render() == "claude.ai – Konsole (mit Anhängen)"
+        assert template.render() == "Claude – Konsole (mit Anhängen)"
 
 
 # --- no German left in the app's code -----------------------------------------------------------

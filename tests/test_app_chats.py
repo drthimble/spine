@@ -33,7 +33,7 @@ from spine_app.web import chats as chats_web, filters  # noqa: E402
 from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
                             notes, parse, posts_to)
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
-from tests.helpers import AUTHOR_LINE, ingest_copy, make_event, needs_git  # noqa: E402
+from tests.helpers import AUTHOR_LINE, export_zip, ingest_copy, make_event, needs_git  # noqa: E402
 from tests.wiki_helpers import git, init_repo, write_wiki_settings  # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, TIMEOUT, app, body_field,  # noqa: E402,F401
                                client, in_english, runner, secret, wait_until)
@@ -117,6 +117,21 @@ def _row(page: Node, document_id: str) -> Node:
 def _listed(page: Node) -> list[str]:
     """The ids of the chats the chats page lists, in their order."""
     return [row["data-chat"] for row in page.all("[data-chat]")]
+
+
+def test_a_chat_of_claude_ai_is_from_claude(inst, client, tmp_path):
+    # The export and the console fetch record their chats under one source, claude-chat; its
+    # chats do not say which way they came.
+    export = tmp_path / "export"
+    export.mkdir()
+    export_zip(export)
+    assert main(["ingest", str(export), "--source", "claude-chat-export",
+                 "--config", str(inst.config_path)]) == 0
+    row = next(row for row in _get(client).all("[data-chat]")
+               if row["data-chat"].startswith("claude-chat:"))
+    assert "Claude" in [cell.text for cell in row.all("td.minor")]
+    chat = _get(client, "/chats/chat", id=row["data-chat"])
+    assert "Claude · " in chat.text and "Konsole (mit" not in chat.text
 
 
 def _warnings(page: Node) -> list[str]:

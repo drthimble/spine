@@ -54,12 +54,18 @@ def forge_name(forge: str) -> str:
 
 
 def format_name(fmt: str) -> str:
-    """The name of the source format `fmt` (a [[sources]] format, a chat's source): its proper
+    """The name of the source format `fmt` (a [[sources]] format): its proper
     name in FORMAT_NAMES, else the request's text format.names.<fmt>; a format the core does not
     know as it is."""
     if fmt not in FORMAT_NAMES:
         return fmt
     return FORMAT_NAMES[fmt] or t(f"format.names.{fmt}")
+
+
+def chat_source(source: str) -> str:
+    """The name of a chat's source. Both ways out of claude.ai, the export and the console fetch,
+    record their chats as claude-chat, so such a chat is from "Claude", the export's name."""
+    return format_name("claude-chat-export" if source == "claude-chat" else source)
 
 
 def source_label(source) -> str:
@@ -90,5 +96,5 @@ def _per_request(func: Callable[..., str]) -> Callable[..., str]:
 
 
 # Those whose text depends on the request's language go through _per_request.
-FILTERS = (*map(_per_request, (long_date, local_time, format_name, source_label)),
+FILTERS = (*map(_per_request, (long_date, local_time, format_name, chat_source, source_label)),
            provider_name, forge_name)
