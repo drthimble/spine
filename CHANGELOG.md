@@ -32,6 +32,14 @@ does not read.
 - Chat files no longer list the hard facts of a chat.
 - On Windows a topic page's path with a backslash or a drive is refused.
 
+Updating from 2.0 (the database stays as it is):
+
+1. In `spine.toml`, delete the lines `maintain_pages`, `mode` and `with_author` from every wiki's
+   `[sinks.<name>]`. The app of 2.0 wrote `maintain_pages = false` into `[sinks.home]` itself.
+2. Set the top-level `author`, your name, if it is missing.
+3. Start the app: it gives the home wiki its `_meta/wiki.toml`. Every other wiki gets one from
+   `spine wiki init --sink <name>`, with `--pages no` where it had `maintain_pages = false`.
+
 ## 2.0.0 (2026-12-23)
 
 The first public release. Works with Thalamus 2.0.x: it writes wikis in the wiki format
