@@ -10,7 +10,6 @@ while a job runs (the jobs of `runner` run tests/app_fake_spine.py in place of `
 spine`)."""
 import io
 import json
-import shutil
 import sqlite3
 import zipfile
 from datetime import date
@@ -22,6 +21,7 @@ import pytest
 flask = pytest.importorskip("flask")
 pytest.importorskip("tomlkit")
 
+from spine.fsio import remove_tree                             # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine_app.actions import Runner, one_step                  # noqa: E402
 from spine_app.instance import open_instance, remove_ssot_copies  # noqa: E402
@@ -726,7 +726,7 @@ def test_restored_home_wiki_is_found_by_ensure_home_wiki(inst, home):
     out = inst.home / "b.zip"
     config = str(inst.config_path)
     assert main(["backup", str(out), "--config", config]) == 0
-    shutil.rmtree(home)
+    remove_tree(home)
     assert main(["restore", str(out), "--yes", "--config", config]) == 0
     assert (home / "note.md").read_text(encoding="utf-8") == "# Note\n"
     assert ensure_home_wiki(inst.config_path, command=FAKE) is None

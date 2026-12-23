@@ -123,16 +123,16 @@ def test_commit_all_commits_the_topic_pages_it_is_given(tmp_path):
     literally) that are spine's or gone, with _meta/paths.toml, and no other page: never one a
     person adopted, also not while the person's change is uncommitted."""
     repo = init_repo(tmp_path / "wiki")
-    for path in ("homelab/backup-mac-aaaaaa.md", "odd/[x]*.md", "kitchen/kitchen-bbbbbb.md"):
+    for path in ("homelab/backup-mac-aaaaaa.md", "odd/[x].md", "kitchen/kitchen-bbbbbb.md"):
         _write(repo, path, f"{TOPIC}x\n")
     _write(repo, "_meta/paths.toml")
     _write(repo, "homelab/ports.md", '---\nauthor: "tcgoellnitz"\n---\n\nmine\n')
-    pages = ["homelab/backup-mac-aaaaaa.md", "odd/[x]*.md", "gone/never.md",
+    pages = ["homelab/backup-mac-aaaaaa.md", "odd/[x].md", "gone/never.md",
              "kitchen/kitchen-bbbbbb.md", "homelab/ports.md"]
     assert commit_all(repo, "spine: pages", pages=pages)
     assert git(repo, "show", "--name-only", "--format=", "HEAD").stdout.split() == [
         "_meta/paths.toml", "homelab/backup-mac-aaaaaa.md", "kitchen/kitchen-bbbbbb.md",
-        "odd/[x]*.md"]
+        "odd/[x].md"]
     # A person adopts the kitchen page (not committed) and deletes the backup page by hand.
     adopted = '---\nauthor: "tcgoellnitz"\ntopic_id: "kitchen"\n---\n\nmine now\n'
     _write(repo, "kitchen/kitchen-bbbbbb.md", adopted)

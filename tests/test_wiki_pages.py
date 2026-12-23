@@ -456,7 +456,8 @@ def test_a_page_broken_by_hand_or_adopted_stays_and_gets_a_new_page_beside_it(tm
     assert valid(tmp_path, "ai/x") == [] and valid(tmp_path, "ai/new") == []
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only folder")
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0,
+                    reason="needs a folder the user cannot change")
 def test_a_page_that_cannot_be_written_fails_and_the_next_run_writes_it(tmp_path):
     """The page data is saved, but the page file cannot be written (a read-only folder): the
     page fails with the system's reason; the next run writes it from the saved data, without a
