@@ -1,0 +1,3 @@
+# Text files keep LF everywhere: Git for Windows would check them out with CRLF, and the wheels, the
+# zip and the files Spine and Thalamus share must be the same bytes on every system.
+* text=auto eol=lf
