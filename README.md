@@ -2,7 +2,7 @@
 
 **Spine** collects your chats with AI tools (ChatGPT, claude.ai, Claude Code, Perplexity, Hermes,
 OpenWebUI) into one append-only SQLite log, the **SSOT**, and passes them on to **sinks**:
-[Hindsight](https://github.com/vectorize-io/hindsight) memory banks that an agent recalls from,
+[Hindsight](https://github.com/hindsightai/hindsight) memory banks that an agent recalls from,
 and git [wikis](docs/wiki.md): your home wiki, one on a Forgejo, GitLab or GitHub forge, one
 shared with others. An optional LLM [enrichment](docs/enrichment.md) gives every chat a title,
 tags, topics and a summary; the tags route chats to sinks, and the wikis are built from the summaries.
