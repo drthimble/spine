@@ -1,0 +1,56 @@
+# Tests and ruff on every push to a branch other than main, unless it changes only documentation
+# (docs/ and the *.md of the root; a *.md in a package is code). Linux and Windows here; macOS runs
+# on the maintainer's own Mac before every release, since GitHub is often short of machines, or
+# here when started by hand (Run workflow). main only ever moves to a commit of develop: before it
+# does, the last run of this workflow on develop must be green.
+name: Tests
+
+on:
+  push:
+    branches-ignore: [main]
+    paths-ignore: ["docs/**", "*.md"]
+  workflow_dispatch:
+
+# Read only: CI changes nothing in the repository.
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the run that is still going.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+# uv's own Python, as the installers use it, not the one of the machine.
+env:
+  UV_PYTHON_PREFERENCE: only-managed
+
+jobs:
+  test:
+    name: tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch'
+          && '["ubuntu-latest", "macos-latest", "windows-latest"]'
+          || '["ubuntu-latest", "windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.14.0"  # the uv the installers fetch
+      - name: Install the locked versions
+        run: uv sync --locked --extra app
+      - name: Tests
+        run: uv run --locked --extra app --with pytest --with pytest-xdist pytest -q -n auto
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.14.0"
+      - name: ruff
+        run: uvx ruff check
