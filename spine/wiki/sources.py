@@ -16,7 +16,7 @@ import re
 import tomllib
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from spine.enrich.schema import TOPIC_PATH, is_topic_id
 from spine.enrich.tags import TAG_SLUG
@@ -158,9 +158,11 @@ def usable_page_path(page: str) -> bool:
     stays inside the repo, without a control character, neither one of Spine's files at the top
     (`_TOP`) nor below `chats/` or in a `.git` folder (each in any letter case: a
     case-insensitive file system mixes them up), nor below a folder (or a file) starting with
-    `_`."""
+    `_`. No backslash and no drive (`C:`) either, on any system: a wiki is shared, and on Windows
+    they lead out of the repo."""
     segments = page.split("/")
     return (page.endswith(".md") and not CONTROL.search(page)
+            and "\\" not in page and not PureWindowsPath(page).drive
             and segments[0].casefold() != "chats"
             and page.casefold() not in {name.casefold() for name in _TOP}
             and all(seg not in ("", ".", "..") and not seg.startswith("_")

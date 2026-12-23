@@ -79,7 +79,7 @@ def path_problem(topic: str, page: str) -> str | None:
     if not usable_page_path(page):
         return (f"{topic!r} = {page!r} is not the path of a .md file in the wiki (outside "
                 "chats/, .git and _ folders, not README.md, INDEX.md or SCHEMA.md at the top, "
-                "no control character)")
+                "no control character, no backslash, no drive)")
     return None
 
 

@@ -39,7 +39,7 @@ def test_render_and_load_round_trip(tmp_path):
 
 
 def test_render_escapes_what_toml_needs(tmp_path):
-    paths = {"a/b": 'odd "name"\\x.md'}
+    paths = {"a/b": 'odd "name".md'}
     _write(tmp_path, render_paths(paths))
     assert load_paths(tmp_path) == paths
     # DEL is escaped; such a path is refused on reading (a control character).

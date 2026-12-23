@@ -3,6 +3,8 @@ repo, Spine's topic pages found by their front matter, tags as people type them,
 of a page (spine/wiki/sources.py, spine/wiki/records.py)."""
 import re
 
+import pytest
+
 from spine.wiki.chatfile import body_of, fingerprint
 from spine.wiki.records import PAGE_REF, PageRecord, page_path_of, page_ref
 from spine.wiki.repo import LINKED_FILE
@@ -214,22 +216,31 @@ def test_a_chat_file_outside_chats_is_named(tmp_path):
 
 
 def test_a_topic_page_where_none_may_lie_is_no_page_of_its_topic(tmp_path):
-    """A topic page below chats/ (any letter case), with a control character in its name or as
-    a fixed file's name in another letter case is not its topic's page: it is named as
-    unreadable, its topic goes on as if it were not there."""
+    """A topic page below chats/ (any letter case) or as a fixed file's name in another letter
+    case is not its topic's page: it is named as unreadable, its topic goes on as if it were not
+    there."""
     topic = '---\nauthor: "spine"\ntopic_id: "kitchen"\n---\n\n# Kitchen\n'
     _put(tmp_path, "chats/2026/kitchen.md", topic)
     _put(tmp_path, "Chats/old/kitchen.md", topic)
     _put(tmp_path, "readme.md", topic)
-    _put(tmp_path, "kitchen/kit\tchen.md", topic)
     _put(tmp_path, "kitchen/kitchen-aaaaaa.md", topic)
     scan = scan_pages(tmp_path, ())
     assert scan.spine == {"kitchen": ("kitchen/kitchen-aaaaaa.md",)}
     # Chats/ is chats/ on a file system that ignores letter case.
     assert {(path.casefold(), reason) for path, reason in scan.unreadable} == {
         (path, NOT_HERE) for path in ("chats/2026/kitchen.md", "chats/old/kitchen.md",
-                                      "readme.md", "kitchen/kit\tchen.md")}
+                                      "readme.md")}
     assert scan.pages == {}
+
+
+@pytest.mark.parametrize("name", ["kitchen/kit\tchen.md", "kitchen/kit\\chen.md"])
+def test_a_topic_page_whose_name_another_system_cannot_hold_is_no_page_of_its_topic(
+        tmp_path, name):
+    """A control character or a backslash in the name of a topic page: named as unreadable, as
+    a page below chats/ is."""
+    _put(tmp_path, name, '---\nauthor: "spine"\ntopic_id: "kitchen"\n---\n\n# Kitchen\n')
+    scan = scan_pages(tmp_path, ())
+    assert (scan.spine, scan.unreadable) == ({}, ((name, NOT_HERE),))
 
 
 def test_usable_page_path():
@@ -240,6 +251,15 @@ def test_usable_page_path():
                  "Index.md", "schema.md", "_meta/a.md", "a/_x/b.md", "a\x00.md", "a\x85.md",
                  "a/../b.md", "/a.md", "a.txt"):
         assert not usable_page_path(page), page
+
+
+def test_usable_page_path_refuses_what_leaves_the_repo_on_windows():
+    """_meta/paths.toml is shared: a member may push any path. Windows takes a backslash as a
+    separator and a drive as an absolute path, so such a page would lie outside the repo there;
+    it is refused on every system. A colon further on names no drive."""
+    for page in ("..\\..\\x.md", "a\\b.md", "C:/Users/x/a.md", "c:a.md"):
+        assert not usable_page_path(page), page
+    assert usable_page_path("kitchen/a: b.md")
 
 
 def test_scan_pages_knows_the_folder_readmes_spine_wrote(tmp_path):
