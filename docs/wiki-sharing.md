@@ -166,7 +166,8 @@ Every other member runs a spine of their own (their own SSOT, enrichment and app
   `_facts/<author>.json`. Two people under one name would write into one file and count as one
   user; Spine cannot check this, since one instance does not see the other's configuration.
   One person with two machines (a laptop and a Mac mini) keeps the same `author` on both: both
-  extend the one file (see [Facts](facts.md#one-author-several-instances)).
+  extend the one file. The maintainer syncs the wiki from one machine only (see
+  [Facts](facts.md#one-author-several-instances)).
 
 If the shared wiki is a member's only wiki, it is their home wiki: their chat files are
 rendered there, not copied. Two instances that publish to one branch at once are what the retry

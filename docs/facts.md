@@ -131,8 +131,13 @@ author's name; an unknown or missing field, a wrong type, an empty key or `chat_
 ### One author, several instances
 
 Running Spine on a second machine (a laptop and a Mac mini) with the same `author` is rare, and
-needs no setting: both instances write the one file `_facts/<author>.json`, each extending it
-instead of replacing it.
+for the facts file needs no setting: both instances write the one file `_facts/<author>.json`,
+each extending it instead of replacing it.
+
+If that author is the wiki's **maintainer**, sync the wiki from one of the machines only (leave
+its sink out of the other's `spine.toml`). The maintainer is a name, not a machine: both would
+build the topic pages, each with its own LLM calls, and each would keep a basket of its own, so
+a fact you rejected on one is still proposed on the other.
 
 - An instance decides only on the chats it knows (those in its database, deleted ones too). The
   entries of a chat it does not know are the other instance's: it leaves them as they are and
