@@ -390,7 +390,7 @@ switch as saved and shows Thalamus' output at the card (a start: the last lines 
 Quitting Spine never ends Thalamus: agents use it with the app closed as well. Without Thalamus
 (a development install) the card says **Thalamus is not installed; reinstall Spine with
 Dr.Thimble.** and the box is greyed; one switched on before can still be switched off. On
-Windows this is built but not yet tried out, as Thalamus itself.
+Windows only the tests have done this so far.
 
 **Instance** shows where the instance keeps its files: its folder (with `secrets/` and
 `wikis/`), `spine.toml`, the database and the logs. Its first row, **Version**, names Spine's
