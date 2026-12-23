@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import errno
 import os
+import shutil
 import stat
 import tempfile
 from collections.abc import Callable
@@ -37,6 +38,22 @@ def missing_folders(folder: Path) -> list[Path]:
         missing.append(folder)
         folder = folder.parent
     return missing
+
+
+def remove_tree(path: str | Path) -> None:
+    """Remove the folder `path` with what is in it, read-only files included: git's objects are,
+    and Windows deletes such a file only once it may be written. What still cannot be removed
+    stays, without an error."""
+    def writable_again(remove: Callable[[str], object], name: str, _exc: BaseException) -> None:
+        if remove not in (os.unlink, os.rmdir):     # os.open of a folder without rights, say
+            return
+        with suppress(OSError):
+            mode = os.lstat(name).st_mode
+            if not stat.S_ISLNK(mode):              # chmod would go through a link
+                os.chmod(name, stat.S_IMODE(mode) | stat.S_IWRITE)
+            remove(name)
+
+    shutil.rmtree(path, onexc=writable_again)
 
 
 def umask() -> int:
