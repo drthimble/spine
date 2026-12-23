@@ -17,7 +17,7 @@ The **local app** `spine-app` runs all of it from the browser, in English or Ger
 `spine.toml` through forms, runs updates, and shows the approvals and the chats.
 See [the app](docs/app.md).
 
-![Spine's app: the imported chats, each with its source, date and summary](docs/images/spine-chats.png)
+![A tour of Spine's app: approve a chat for a shared wiki, confirm an edit Spine proposes, and the topic page it writes](docs/images/spine-tour.gif)
 
 - **Why.** One memory across every tool, and memory systems to compare and switch: the same
   log replays into any number of sinks, so a new one starts with everything.
@@ -51,6 +51,18 @@ without the app. Which wikis and banks to set up:
 
 Thalamus includes Spine's `spine.toml` and reads the same connections (`[wikis.*]`,
 `[hindsight.*]`), so one file sets up both; Spine's app can start it.
+
+## What you need besides
+
+These are programs of their own and not included. You run them yourself or use a hosted one, and
+enter the address. Each is optional; an LLM is enough to start with.
+
+| | For | Without it |
+|---|---|---|
+| **An LLM** (any OpenAI-compatible server) | Spine's summaries, tags and wikis | Spine still collects the chats and passes them on to Hindsight, without tags and wikis |
+| **[Hindsight](https://github.com/hindsightai/hindsight)**, a memory server | the memory banks | you use the wikis alone |
+
+The wikis also need git.
 
 ## Install
 
