@@ -1,11 +1,17 @@
 # <img src="spine_app/web/static/spine-day.svg" alt="" width="72" align="absmiddle"> Spine
 
-**Spine** collects your chats with AI tools (ChatGPT, claude.ai, Claude Code, Perplexity, Hermes,
-OpenWebUI) into one append-only SQLite log, the **SSOT**, and passes them on to **sinks**:
-[Hindsight](https://github.com/hindsightai/hindsight) memory banks that an agent recalls from,
-and git [wikis](docs/wiki.md): your home wiki, one on a Forgejo, GitLab or GitHub forge, one
-shared with others. An optional LLM [enrichment](docs/enrichment.md) gives every chat a title,
-tags, topics and a summary; the tags route chats to sinks, and the wikis are built from the summaries.
+**Spine turns your AI chat history into a memory you own.** It imports your chats from ChatGPT,
+claude.ai, Claude Code, Perplexity, Hermes and OpenWebUI into one append-only SQLite log on your
+computer. From there it feeds [Hindsight](https://github.com/hindsightai/hindsight) memory
+banks, which your agents recall from, and git [wikis](docs/wiki.md) in Markdown that an LLM
+writes from your chats.
+
+Claude Code deletes its session logs after about 30 days; Spine keeps them.
+
+The log is the **SSOT**, the banks and wikis are its **sinks**: your home wiki, one on a Forgejo,
+GitLab or GitHub forge, one shared with others. An optional LLM
+[enrichment](docs/enrichment.md) gives every chat a title, tags, topics and a summary; the tags
+route chats to sinks, and the wikis are built from the summaries.
 
 The **local app** `spine-app` runs all of it from the browser, in English or German: it sets up
 `spine.toml` through forms, runs updates, and shows the approvals and the chats.
