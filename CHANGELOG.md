@@ -12,7 +12,7 @@ does not read.
 - The wiki format is `base = 2` (`[frontmatter]` and `[kinds.*]` in `wiki-schema.toml`, the
   `author` line of each page); the next wiki run writes it into every wiki Spine keeps.
 
-## 2.0.0 (unreleased)
+## 2.0.0 (2026-12-23)
 
 The first public release. Works with Thalamus 2.0.x: it writes wikis in the wiki format
 `base = 1`, and both read the same connection blocks `[wikis.*]` and `[hindsight.*]`.

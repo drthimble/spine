@@ -1,0 +1,92 @@
+# A tag v<release> on main publishes that release: checked and built, then as a release on GitHub
+# with its section of CHANGELOG.md, and on PyPI once the maintainer has approved it (environment
+# pypi, Trusted Publishing: no token anywhere). Tags are made on Forgejo; its push mirror
+# would delete one made here.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+  contents: read
+
+env:
+  UV_PYTHON_PREFERENCE: only-managed
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # main as well, for the check below
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.14.0"
+      - name: The tag is on main and names the release of pyproject.toml
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          test "$TAG" = "v$(uv version --short)"
+      - name: The release's section of CHANGELOG.md
+        run: |
+          awk -v release="${TAG#v}" '
+            /^## / { inside = ($2 == release); if (inside && /unreleased/) exit 1; next }
+            inside { print }' CHANGELOG.md > notes.md
+          grep -q . notes.md
+      - name: README links that work outside the repository (PyPI)
+        run: |
+          perl -pi -e '
+            s{(src="|!\[[^\]]*\]\()(?!https?:)}{$1https://raw.githubusercontent.com/$ENV{GITHUB_REPOSITORY}/$ENV{TAG}/}g;
+            s{\]\((?!https?:|mailto:|#)}{](https://github.com/$ENV{GITHUB_REPOSITORY}/blob/$ENV{TAG}/}g' README.md
+      - run: uv build
+      - run: uvx twine check --strict dist/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: dist
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: notes
+          path: notes.md
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/drthimble-spine/
+    permissions:
+      id-token: write  # Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+
+  github:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: notes
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ contains(github.ref_name, 'a') || contains(github.ref_name, 'b') || contains(github.ref_name, 'rc') }}
+        run: >
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag
+          --title "Spine ${TAG#v}" --notes-file notes.md --prerelease="$PRERELEASE"
