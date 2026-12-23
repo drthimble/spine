@@ -309,9 +309,9 @@ People do not pick folders at random, so there the folders are the outline, not 
   folder, by path, each with its `description`, then the folders, each linked to its own
   `README.md`. One walk through the folders, the same list everywhere, so the repository reads
   like the folders on a disk. The one at the top links `INDEX.md` and `SCHEMA.md` first. Spine
-  knows its own by the head `author: "spine"` (the one at the top has no head) and writes one
-  only where none lies: a `README.md` you wrote, in any folder, stays yours and is what the
-  folder above links. Spine's list of a folder without pages is removed.
+  knows its own by the head `author: "spine"` (the one at the top has no head). A `README.md` you wrote in a
+  folder stays yours and is what the folder above links; the one at the top needs your name as
+  `author` in its head to stay (see below). Spine's list of a folder without pages is removed.
 - **`INDEX.md`** lists every page once, with its `description` and the date of its last review
   (`updated`): the pages at the top, then one section per folder there, a folder below it named
   and its pages indented. It is the page an AI starts from, so a `description` on a page pays

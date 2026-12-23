@@ -50,9 +50,10 @@ spine check --sink facts             # the clone, origin, the token, the right t
   `README.md` into every folder (its pages, then its folders, each linked to its own
   `README.md`), so the repository reads like the folders on a disk, and `INDEX.md` with every
   page, its `description` and the date of its last review: the page an AI starts from. A
-  `README.md` you wrote stays yours, at the top and in any folder: Spine writes one only where
-  none lies. `INDEX.md` and `SCHEMA.md` at the top are Spine's and are written over what is
-  there. See [the lists of a wiki without chats](wiki-files.md#a-wiki-that-takes-no-chats).
+  `README.md` you wrote in a folder stays yours. The one at the top stays yours only if its
+  front matter names you as `author`: one without front matter (such as the one a forge puts
+  into a new repository) is written over, and so are `INDEX.md` and `SCHEMA.md`; git's history
+  keeps the old ones. See [the lists of a wiki without chats](wiki-files.md#a-wiki-that-takes-no-chats).
 - **A wiki in which Spine writes no list at all** is set up with `--pages no`:
   `spine wiki init --sink facts --accepts facts --pages no`. Spine then writes only your facts
   file and the edits you confirm, and every other file stays yours. Switch later with

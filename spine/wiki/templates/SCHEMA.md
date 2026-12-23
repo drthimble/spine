@@ -47,8 +47,8 @@ the year lists have no front matter, a folder's list by spine has `author: "spin
 A wiki that takes no chats (`accepts` in `_meta/wiki.toml` has no `chats`) is listed by its
 folders: `README.md` at the top and in every folder lists the pages there and the folders, each
 linked to its own `README.md`, and `INDEX.md` lists every page with its `description` and the
-date of its last review. Spine writes a `README.md` only where none lies: one a person wrote
-stays theirs. Such a wiki has no list of links as a topic's page.
+date of its last review. Spine leaves a `README.md` a person wrote in a folder as it is;
+the one at the top it leaves only if its front matter names a person as `author`. Such a wiki has no list of links as a topic's page.
 
 ## Chat files
 
