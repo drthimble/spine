@@ -15,17 +15,31 @@ The home wiki (`home = true`) is local, without a connection and without pages: 
 itself (spine_app.home_wiki), and "Remove" takes it out only while there is no [enrich] (with one,
 the app would set it up again). The form Wiki writes a further wiki, always with a connection and
 its forge (the one chosen, Forgejo or GitLab: a form without the field keeps the wiki's, a new wiki
-gets NEW_FORGE), never `home`, and its working copy below wikis/; `spine wiki init --sink <name>`
-makes that, as a job: a clone, or for a wiki without a connection a git repository. A save of a
-wiki whose working copy is missing starts that job itself (_clone_if_missing), so a clone that
-fails shows at once in the run panel; its row's button "Create working copy" stays as the retry
-while the working copy is missing. A wiki without a
-connection is shown, checked and given its working copy, but has no form. A form names the sink it
-edits by `original_name` and changes only the keys it has fields for. A secret typed in goes into
-the file of the connection's name (the sink's, unless written by hand otherwise). Both
-forms set the approval, the tag filter (`tags`, `include_untagged`: _set_filter checks the tags
-against the tag list, which the core does only when it runs) and "with author"; the name that "with
-author" sends is the top-level `author` of the card Author, one for every sink (plan E4, R6).
+gets NEW_FORGE), never `home`, and its working copy below wikis/; `spine wiki init --sink <name>
+--pages yes|no` makes that, as a job: a clone, or for a wiki without a connection a git
+repository, with a _meta/wiki.toml unless the repository has one (whose values win): the
+author of the card Author its maintainer, and topic pages as the box "Build topic pages" of the
+form or the button says (init_pages; the home wiki never: `--pages no`). A save of a wiki whose
+working copy is missing starts that job itself (_clone_if_missing), so a clone that fails shows
+at once in the run panel; its row's button "Create working copy" stays as the retry while the
+working copy is missing. A working copy that is there without a _meta/wiki.toml (a wiki removed
+and added again, which keeps it; one from before the settings) has the button "Set up settings"
+instead, the same `spine wiki init` with the same box, which finds the repository present and
+writes the settings into it. A wiki without a connection is shown, checked and given its working
+copy, but has no form. A form names the sink it edits by `original_name` and changes only the
+keys it has fields for. A secret typed in goes into the file of the connection's name (the
+sink's, unless written by hand otherwise). Both forms set the approval and the tag filter
+(`tags`, `include_untagged`: _set_filter checks the tags against the tag list, which the core
+does only when it runs); a bank's also "with author", the top-level `author` of the card Author
+(plan E4, R6): a wiki's chat files and commits always carry it. A wiki needs that author (its
+form is refused without one: NEEDS_AUTHOR; the card points at the card Author), as does the home
+wiki, which the app sets up once the author is saved (save_author).
+
+A wiki's row shows its settings, its working copy's _meta/wiki.toml (WikiForm.settings), read
+only: topic pages, maintainer, what it accepts, agents. Where the author is its maintainer
+(WikiForm.maintains), a form in its fold "Edit" changes them by a job, `spine wiki settings
+--sink <name> --maintainer=… --accepts … --pages … --agents …` (save_wiki_settings), which
+commits and publishes the file; for everyone else they are shown only.
 
 The tags the wikis bring along (their _meta/tags.txt) have two buttons at the sinks' rows, each
 sending the tags the page showed: "Add" adds those of a wiki's own list that its filter
@@ -38,14 +52,13 @@ The language of the summaries ([enrich] language) is chosen at the home wiki's r
 is an [enrich] (save_summary_language), in its fold "Edit" as every wiki's form (with the home
 wiki's own form, when it has a forge): the home wiki follows it, and its own form (with a
 connection, by hand) then has no language. A `language` of its own, by hand, counts only for its
-pages (with maintain_pages): the row says so then, and no form changes it. The form of the language
-model has no language.
+pages (where this instance builds them): the row says so then, and no form changes it. The form
+of the language model has no language.
 
-A wiki with pages has the thresholds of its topic pages (PAGE_RULE_KEYS: split_tokens, ...) in
-its form's fold "Advanced", each a whole number: an empty field takes the key out (the core's
-default, PAGE_DEFAULTS, holds), a field the request lacks leaves its key as written, the core
-checks the range. A form that unticks the pages takes out those it sent, which the core refuses
-without pages (config.page_keys_unused).
+A wiki whose pages this instance builds (WikiForm.pages: its _meta/wiki.toml) has the thresholds
+of its topic pages (PAGE_RULE_KEYS: split_tokens, ...) in its form's fold "Advanced", each a
+whole number: an empty field takes the key out (the core's default, PAGE_DEFAULTS, holds), a
+field the request lacks leaves its key as written, the core checks the range.
 
 The refusals are keys of the catalogs, their text made where they are raised (t)."""
 from __future__ import annotations
@@ -56,12 +69,14 @@ from types import SimpleNamespace
 
 import flask
 
-from spine.config import CONNECTIONS, DEFAULT_MAINTAIN_PAGES, EVENT_SOURCES, NAME, PAGE_RULE_KEYS
+from spine.config import CONNECTIONS, EVENT_SOURCES, NAME, PAGE_RULE_KEYS
 from spine.errtext import os_reason
-from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE
+from spine.wiki.forge import DEFAULT_BRANCH
 from spine.wiki.forges import FORGES
 from spine.wiki.language import DEFAULT_LANGUAGE
+from spine.wiki.authors import name_problem
 from spine.wiki.plan import PageRules
+from spine.wiki.settings import ACCEPTS
 from spine_app.actions import one_step
 from spine_app.config_edit import (ConfigRejected, drop_named, named_tables, set_named,
                                    write_secret)
@@ -74,6 +89,7 @@ from spine_app.web.run_panel import start_job
 from spine_app.web.settings import (STALE_SINKS, Refusal, _edit, _secret_not_kept, _Stale, _start,
                                     _wikis, form_values, language_choices, name_secret, render,
                                     saved)
+from spine_app.web.settings.processing import set_up_home_wiki
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("sinks", __name__)
@@ -96,12 +112,28 @@ _NOT_IN_NAME = re.compile(r"[^a-z0-9_]+")
 # The name filled in the form that adds the very first wiki; only there: sent blank, a name is
 # refused (NAME), never filled in.
 DEFAULT_WIKI = "wiki"
-# The key of the title of the job that makes a wiki's working copy: the name of its button.
+# The key of the title of the job that makes a wiki's working copy: the name of its button; and
+# of the one that writes the settings into a working copy that is there without them.
 WIKI_INIT_TITLE = text_key("forms.init_wiki")
+SETTINGS_INIT_TITLE = text_key("forms.init_settings")
+# The key of the title of the job that changes a wiki's settings (save_wiki_settings).
+WIKI_SETTINGS_TITLE = text_key("settings.sinks.wiki.settings_title")
+# The key of the title of the job that rebuilds all topic pages (regen_wiki).
+WIKI_REGEN_TITLE = text_key("settings.sinks.wiki.regen")
+NO_PAGES_BUILT = text_key("settings.sinks.errors.no_pages_built")
+# What a wiki may accept (its _meta/wiki.toml `accepts`): (value, the key of its name).
+ACCEPT_NAMES = {"chats": text_key("settings.sinks.wiki.accepts_chats"),
+                "facts": text_key("settings.sinks.wiki.accepts_facts")}
+# What a new _meta/wiki.toml accepts unless its boxes say otherwise (`spine wiki init`'s
+# default).
+INIT_ACCEPTS = ("chats",)
 # The keys of the refusals (their text: t(…) where they are raised).
 NO_HOME_REMOVAL = text_key("settings.sinks.errors.no_home_removal")
 NO_LOCAL_EDIT = text_key("settings.sinks.errors.no_local_edit")
 NO_AUTHOR = text_key("settings.sinks.errors.no_author")
+NEEDS_AUTHOR = text_key("settings.sinks.errors.needs_author")
+BAD_MAINTAINER = text_key("settings.sinks.errors.bad_maintainer")
+NOT_MAINTAINER = text_key("core.wiki.not_maintainer")
 # The card Author's keys, at the top of spine.toml: the name and the e-mail.
 AUTHOR_KEYS = ("author", "author_email")
 NO_TAG_LIST = text_key("settings.sinks.errors.no_tag_list")
@@ -128,9 +160,10 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
     summary_form = form_values(refusal, "wiki", SUMMARY_LANGUAGE_AT, dict(
         language=view.enrich.language if view.enrich else DEFAULT_LANGUAGE))
     summary_form.languages = language_choices(view.languages, summary_form.language)
-    # A home wiki's own `language` (by hand) counts only for its pages: with maintain_pages.
+    # A home wiki's own `language` (by hand) counts only for its pages: where this instance
+    # builds them.
     home = view.wiki
-    home_pages = home is not None and home.maintain_pages
+    home_pages = home is not None and home.pages
     home_language = home.language if home_pages else ""
     max_output = (view.enrich.tokens or {}).get("max_output_tokens") if view.enrich else None
     if type(max_output) is not int or max_output < 1:     # unset, or one the core refuses
@@ -151,6 +184,12 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
                     for wiki in wikis},
         new_wiki=_wiki_form(refusal, None, names, None, languages, add_first=not wikis,
                             new_name="" if wikis else DEFAULT_WIKI),
+        # Each wiki's settings, a line of its row; those the author maintains, a form each
+        # (save_wiki_settings).
+        settings_lines={wiki.name: _settings_line(wiki) for wiki in wikis},
+        settings_forms={wiki.name: _settings_form(refusal, wiki) for wiki in wikis
+                        if wiki.maintains},
+        accept_choices=tuple((value, t(ACCEPT_NAMES[value])) for value in ACCEPTS),
         bank_forms={bank.name: _bank_form(refusal, bank, names, saved_sinks.get("hindsight"))
                     for bank in view.hindsight},
         new_bank=_bank_form(refusal, None, names, None, add_first=not view.hindsight))
@@ -174,17 +213,20 @@ def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, language
     the form's language when it is none of them, language_choices). The forge is the one sent,
     else the wiki's, else NEW_FORGE; the language the one sent, else the wiki's (a form without
     the field: a wiki without pages, or the home wiki, whose row chooses the language instead:
-    not `own_language`)."""
+    not `own_language`). A form whose save makes the working copy (a new wiki, one without it but
+    the home wiki) has the box init_pages, ticked unless a refused form sent it unticked, and
+    the boxes init_accepts (INIT_ACCEPTS ticked, else as a refused form sent them)."""
     if wiki is None:
         values = dict(original_name="", name=new_name, forge=NEW_FORGE, web_url="",
-                      branch=DEFAULT_BRANCH, language="", mode=DEFAULT_MODE,
-                      maintain_pages=DEFAULT_MAINTAIN_PAGES,
-                      **dict.fromkeys(PAGE_RULE_KEYS, ""), **_routing_values(None))
+                      branch=DEFAULT_BRANCH, language="", pages=True,
+                      init_pages=True, init_accepts=INIT_ACCEPTS,
+                      **dict.fromkeys(PAGE_RULE_KEYS, ""),
+                      **_routing_values(None))
     else:
         values = dict(original_name=wiki.name, name=wiki.name, forge=wiki.forge,
                       web_url=wiki.web_url, branch=wiki.branch,
                       language=wiki.language,
-                      mode=wiki.mode or DEFAULT_MODE, maintain_pages=wiki.maintain_pages,
+                      pages=wiki.pages, init_pages=True, init_accepts=INIT_ACCEPTS,
                       **{key: "" if value is None else str(value)
                          for key in PAGE_RULE_KEYS
                          for value in ((wiki.page_rules or {}).get(key),)},
@@ -198,6 +240,7 @@ def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, language
     same, packs = languages
     form.languages = [same, *language_choices(packs, form.language)]
     form.own_language = own_language
+    form.init_pages_box = wiki is None or not (wiki.repo_exists or wiki.home)
     # "Advanced" stands open while one of its fields is set or refused.
     form.pages_open = any(getattr(form, key, "") for key in PAGE_RULE_KEYS) or bool(
         form.refusal and form.refusal.field in PAGE_RULE_KEYS)
@@ -210,12 +253,13 @@ def _bank_form(refusal: Refusal | None, bank, names, saved: str | None, *,
     adds one)."""
     if bank is None:
         values = dict(original_name="", name="", url="", bank="", content="chat",
-                      no_create_bank=False, async_sources=(), **_routing_values(None))
+                      no_create_bank=False, async_sources=(), with_author=False,
+                      **_routing_values(None))
     else:
         values = dict(original_name=bank.name, name=bank.name, url=bank.url,
                       bank=bank.bank, content=bank.content or "chat",
                       no_create_bank=not bank.create_bank, async_sources=bank.async_sources,
-                      **_routing_values(bank))
+                      with_author=bank.with_author, **_routing_values(bank))
     form = form_values(refusal, "hindsight", f"sink-{bank.name}" if bank else "hindsight-new",
                        values)
     if bank is not None:
@@ -227,9 +271,37 @@ def _bank_form(refusal: Refusal | None, bank, names, saved: str | None, *,
 def _routing_values(sink) -> dict:
     """The routing fields of the sink `sink` (None: a new one's defaults)."""
     if sink is None:
-        return dict(approval="auto", with_author=False, tags=(), include_untagged=False)
-    return dict(approval=sink.approval, with_author=sink.with_author, tags=sink.tags,
-                include_untagged=sink.include_untagged)
+        return dict(approval="auto", tags=(), include_untagged=False)
+    return dict(approval=sink.approval, tags=sink.tags, include_untagged=sink.include_untagged)
+
+
+def _settings_line(wiki) -> str:
+    """The line of the row of the wiki `wiki` (a WikiForm) that says its _meta/wiki.toml: its
+    values, why it cannot be read, or that it is missing (once there is a working copy; ""
+    before)."""
+    settings = wiki.settings
+    if settings is not None:
+        yes_no = {True: t("settings.sinks.wiki.yes"), False: t("settings.sinks.wiki.no")}
+        accepts = ", ".join(t(ACCEPT_NAMES[value]) for value in settings.accepts)
+        return t("settings.sinks.wiki.settings_line", pages=yes_no[settings.pages],
+                 maintainer=settings.maintainer,
+                 accepts=accepts or t("settings.sinks.wiki.accepts_none"),
+                 agents=yes_no[settings.agents])
+    if wiki.settings_error:
+        return t("settings.sinks.wiki.settings_error", error=wiki.settings_error)
+    if wiki.repo_exists:
+        return t("settings.sinks.wiki.settings_missing")
+    return ""
+
+
+def _settings_form(refusal: Refusal | None, wiki) -> SimpleNamespace:
+    """The values of the form of the settings of the wiki `wiki` (a WikiForm the author
+    maintains): its _meta/wiki.toml as read, a refused form's inputs in their place. It shares
+    the place of the wiki's row (sink-<name>), where its message stands."""
+    settings = wiki.settings
+    return form_values(refusal, "wiki", f"sink-{wiki.name}", dict(
+        maintainer=settings.maintainer, accepts=settings.accepts, topic_pages=settings.pages,
+        agents=settings.agents))
 
 
 def _with_boxes(form: SimpleNamespace, sink, names, opened: bool) -> SimpleNamespace:
@@ -265,7 +337,12 @@ def save_author():
             else:
                 doc.pop(key, None)
 
-    return _edit("author", change, given) or saved("author")
+    response = _edit("author", change, given)
+    if response is not None:
+        return response
+    # The home wiki waited for an author (home_wiki.AUTHOR_MISSING): set up now, as the start
+    # does.
+    return saved("author", error=set_up_home_wiki(app_state().config_path))
 
 
 @bp.post("/settings/author/remove")
@@ -331,6 +408,10 @@ def save_wiki():
     secret = {}                 # the secret file of the connection saved
 
     def change(doc) -> None:
+        # Its chat files and commits carry the author, the maintainer of a new _meta/wiki.toml:
+        # asked for here, before the core refuses the wiki (config.author_missing).
+        if not doc.get("author"):
+            raise ConfigRejected(t(NEEDS_AUTHOR))
         table = (_named_sink(_existing_tables(doc, "sinks"), wiki.original, "wiki")
                  if wiki.original else None)
         if table is not None and "wiki" not in table:
@@ -352,19 +433,37 @@ def save_wiki():
             write_secret(instance, secret["name"], token)
         except OSError as exc:
             return refused(t("settings.secret.token_not_saved", reason=os_reason(exc)))
-    return _clone_if_missing(wiki.name)
+    return _clone_if_missing(wiki.name, wiki.init_pages, wiki.init_accepts)
 
 
-def _clone_if_missing(name: str) -> flask.Response:
+def _sent_accepts(form) -> tuple[str, ...] | None:
+    """What the boxes init_accepts of a form say a new _meta/wiki.toml accepts, in the order of
+    ACCEPTS (another value sent is no box of the page); None from a page without them (its
+    marker init_accepts_box: an unticked box sends nothing, so none ticked is "nothing")."""
+    if form.get("init_accepts_box") != "1":
+        return None
+    return tuple(value for value in ACCEPTS if value in form.getlist("init_accepts"))
+
+
+def _init_argv(wiki, pages: bool, accepts: tuple[str, ...] | None) -> tuple[str, ...]:
+    """`wiki init` of the wiki `wiki` (a WikiForm), with topic pages as `pages` says (the box
+    init_pages), never for the home wiki, and what it accepts as `accepts` says (the boxes
+    init_accepts; None: the CLI's default, chats)."""
+    argv = ("wiki", "init", "--sink", wiki.name,
+            "--pages", "yes" if pages and not wiki.home else "no")
+    return argv if accepts is None else (*argv, "--accepts", ",".join(accepts))
+
+
+def _clone_if_missing(name: str, pages: bool, accepts: tuple[str, ...] | None) -> flask.Response:
     """Back to the wiki `name` just saved; when it has a forge and no working copy yet, with its
-    `spine wiki init` started (DONE "cloning", the run in the run panel), or said to be left for
-    later while a job runs or a short action holds the runner (DONE "not_cloned"), or why the
-    job did not start (`error`)."""
+    `spine wiki init` started (_init_argv, with `pages` and `accepts`; DONE "cloning", the run
+    in the run panel), or said to be left for later while a job runs or a short action holds
+    the runner (DONE "not_cloned"), or why the job did not start (`error`)."""
     view = read_settings(app_state().instance)
     wiki = next((w for w in _wikis(view) if w.name == name), None)
     if wiki is None or not wiki.forge or wiki.repo_exists:
         return saved("wiki", item=name)
-    code = start_job(t(WIKI_INIT_TITLE), one_step(("wiki", "init", "--sink", name)))
+    code = start_job(t(WIKI_INIT_TITLE), one_step(_init_argv(wiki, pages, accepts)))
     if code is None:
         return saved("wiki", "cloning", item=name)
     if code in ("busy", "held"):
@@ -378,7 +477,59 @@ def init_wiki(name: str):
     wiki = next((w for w in _wikis(view) if w.name == name), None)
     if wiki is None:
         return render(422, "wiki", t(STALE_SINKS), view=view)
-    return _start(t(WIKI_INIT_TITLE), one_step(("wiki", "init", "--sink", wiki.name)), "sinks")
+    # The button of a working copy without settings writes them (the CLI finds it present).
+    title = SETTINGS_INIT_TITLE if wiki.repo_exists else WIKI_INIT_TITLE
+    form = flask.request.form
+    return _start(t(title), one_step(_init_argv(wiki, "init_pages" in form,
+                                                _sent_accepts(form))), "sinks")
+
+
+@bp.post("/settings/wiki/<name>/settings")
+def save_wiki_settings(name: str):
+    # Only a wiki whose _meta/wiki.toml the page showed, and only its maintainer: the CLI checks
+    # both again after pulling the forge's branch, and the values (WikiSettings). The boxes of
+    # `accepts` are those of ACCEPTS; another value sent is no box of the page.
+    form = flask.request.form
+    maintainer = form.get("maintainer", "")
+    accepts = tuple(value for value in ACCEPTS if value in form.getlist("accepts"))
+    pages, agents = "topic_pages" in form, "agents" in form
+    kept = dict(maintainer=maintainer, accepts=accepts, topic_pages=pages, agents=agents)
+    view = read_settings(app_state().instance)
+    wiki = next((w for w in _wikis(view) if w.name == name), None)
+    at = f"sink-{name}"
+    if wiki is None or wiki.settings is None:
+        return render(422, "wiki", t(STALE_SINKS), at=at, view=view)
+    if wiki.home:                           # no box: its pages stay as its settings say
+        pages = wiki.settings.pages
+    if not wiki.maintains:
+        return render(422, "wiki", t(NOT_MAINTAINER, maintainer=wiki.settings.maintainer,
+                                     author=view.author), at=at, view=view)
+    if name_problem(maintainer):
+        return render(422, "wiki", t(BAD_MAINTAINER), at=at, field="maintainer", view=view,
+                      **kept)
+    # The maintainer joined to its option: a name may start with "-".
+    argv = ("wiki", "settings", "--sink", name, f"--maintainer={maintainer}",
+            "--accepts", ",".join(accepts), "--pages", "yes" if pages else "no",
+            "--agents", "yes" if agents else "no")
+    return _start(t(WIKI_SETTINGS_TITLE), one_step(argv), "sinks")
+
+
+@bp.post("/settings/wiki/<name>/regen")
+def regen_wiki(name: str):
+    # `spine wiki regen --all`: only the maintainer's wiki that builds pages (the CLI checks
+    # both again after pulling the forge's branch). The button asks first: one LLM call a page.
+    view = read_settings(app_state().instance)
+    wiki = next((w for w in _wikis(view) if w.name == name), None)
+    at = f"sink-{name}"
+    if wiki is None or wiki.settings is None:
+        return render(422, "wiki", t(STALE_SINKS), at=at, view=view)
+    if not wiki.maintains:
+        return render(422, "wiki", t(NOT_MAINTAINER, maintainer=wiki.settings.maintainer,
+                                     author=view.author), at=at, view=view)
+    if not wiki.settings.pages:
+        return render(422, "wiki", t(NO_PAGES_BUILT), at=at, view=view)
+    argv = ("wiki", "regen", "--sink", name, "--all")
+    return _start(t(WIKI_REGEN_TITLE), one_step(argv), "sinks")
 
 
 @bp.post("/settings/wiki/<name>/remove")
@@ -417,10 +568,12 @@ def save_hindsight():
                      + tuple(s for s in sent if s not in EVENT_SOURCES))
     async_editable = form.get("async_editable") == "1"
     api_key = form.get("api_key", "").strip()       # never logged, never shown again
+    with_author = "with_author" in form
     routing = _Routing.of(form)
     kept = dict(name=form.get("name", ""), original_name=original,
                 url=masked_url(url), bank=bank, content=content,
-                no_create_bank=no_create_bank, async_sources=async_sources, **routing.kept())
+                no_create_bank=no_create_bank, async_sources=async_sources,
+                with_author=with_author, **routing.kept())
 
     at = f"sink-{original}" if original else "hindsight-new"
 
@@ -453,6 +606,10 @@ def save_hindsight():
         elif async_editable:
             table.pop("async_sources", None)      # none ticked: no key
         routing.apply(table, names)
+        if with_author:
+            table["with_author"] = True       # the core checks the top-level author
+        else:
+            table.pop("with_author", None)
         secret["name"] = hindsight_key_name(connection_name)
         name_secret(connection, "token", secret["name"], bool(api_key), instance)
 
@@ -654,10 +811,10 @@ class _WikiInput:
     web_url: str
     branch: str
     language: str | None        # None from a page without the field (no pages): kept as it is
-    mode: str
-    maintain_pages: bool
     page_rules: dict            # the fields of PAGE_RULE_KEYS sent, stripped
     routing: _Routing
+    init_pages: bool            # the box of its topic pages, for a new working copy
+    init_accepts: tuple[str, ...] | None  # its boxes of what it accepts (_sent_accepts), too
     raw_name: str               # the name and the branch as typed, for a refused form
     raw_branch: str
     raw_language: str | None
@@ -671,10 +828,9 @@ class _WikiInput:
                    web_url=form.get("web_url", "").strip(),
                    branch=form.get("branch", "").strip() or DEFAULT_BRANCH,
                    language=language.strip() if language is not None else None,
-                   mode=form.get("mode", "").strip() or DEFAULT_MODE,
-                   maintain_pages="maintain_pages" in form,
                    page_rules={key: form[key].strip() for key in PAGE_RULE_KEYS if key in form},
-                   routing=_Routing.of(form),
+                   routing=_Routing.of(form), init_pages="init_pages" in form,
+                   init_accepts=_sent_accepts(form),
                    raw_name=form.get("name", ""), raw_branch=form.get("branch", ""),
                    raw_language=language)
 
@@ -684,15 +840,15 @@ class _WikiInput:
         return dict(name=self.raw_name, original_name=self.original, forge=self.forge or "",
                     web_url=masked_url(self.web_url),
                     branch=self.raw_branch,
-                    language=self.raw_language, mode=self.mode,
-                    maintain_pages=self.maintain_pages, **self.page_rules,
+                    language=self.raw_language, **self.page_rules,
+                    init_pages=self.init_pages,
+                    init_accepts=(INIT_ACCEPTS if self.init_accepts is None
+                                  else self.init_accepts),
                     **self.routing.kept())
 
     def bad_page_rule(self) -> str | None:
         """The first page rule sent that is neither empty nor a whole number (digits only);
-        None when there is none, or when the form unticks the pages (they go anyway)."""
-        if not self.maintain_pages:
-            return None
+        None when there is none."""
         return next((key for key, given in self.page_rules.items()
                      if given and not _DIGITS.fullmatch(given)), None)
 
@@ -713,19 +869,10 @@ class _WikiInput:
             table["language"] = self.language
         elif self.language is not None:
             table.pop("language", None)     # "as the summaries": [enrich] language
-        # A default is not written (R3): the core fills it in.
-        if self.mode == DEFAULT_MODE:
-            table.pop("mode", None)
-        else:
-            table["mode"] = self.mode       # the core checks it (pr_only needs a token)
-        if self.maintain_pages == DEFAULT_MAINTAIN_PAGES:
-            table.pop("maintain_pages", None)
-        else:
-            table["maintain_pages"] = self.maintain_pages
-        # The page rules sent (bad_page_rule checked them): an empty one, or any without pages,
-        # goes; the core checks the range.
+        # The page rules sent (bad_page_rule checked them): an empty one goes; the core checks
+        # the range.
         for key, given in self.page_rules.items():
-            if given and self.maintain_pages:
+            if given:
                 table[key] = int(given)
             else:
                 table.pop(key, None)
@@ -738,7 +885,6 @@ class _Routing:
     approval: str               # "auto" (also when absent) or as sent; the core checks it
     tags: tuple[str, ...]       # the tags ticked, in the form's order, each once
     include_untagged: bool
-    with_author: bool
     tags_editable: bool         # the page showed the tag boxes unlocked (tags_editable=1)
 
     @classmethod
@@ -747,22 +893,17 @@ class _Routing:
         return cls(approval=form.get("approval", "").strip() or "auto",
                    tags=tuple(dict.fromkeys(tag for tag in tags if tag)),
                    include_untagged="include_untagged" in form,
-                   with_author="with_author" in form,
                    tags_editable=form.get("tags_editable") == "1")
 
     def kept(self) -> dict:
         """The inputs of a refused form, as the page fills them in again."""
         return dict(approval=self.approval, tags=self.tags,
-                    include_untagged=self.include_untagged, with_author=self.with_author)
+                    include_untagged=self.include_untagged)
 
     def apply(self, table, names: tuple[str, ...] | None) -> None:
         """Set them in the sink `table`; `names` is the tag list (tag_names)."""
         table["approval"] = self.approval     # written as it is ("auto" too), like the banks'
         _set_filter(table, self.tags, self.include_untagged, names, self.tags_editable)
-        if self.with_author:
-            table["with_author"] = True       # the core checks the top-level author
-        else:
-            table.pop("with_author", None)
 
 
 def _set_filter(table, tags: tuple[str, ...], include_untagged: bool,

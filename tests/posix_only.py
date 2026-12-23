@@ -56,6 +56,8 @@ _BY_REASON = {
         "test_backup_config.py::test_config_files_names_a_file_a_backup_cannot_hold_without_taking_it",
         "test_backup_wiki.py::test_wiki_files_refuses_a_name_a_restore_would_refuse",
         "test_backup_zip.py::test_open_backup_refuses_a_name_outside_its_part",
+        "test_wiki_sources.py::"
+        "test_a_topic_page_whose_name_another_system_cannot_hold_is_no_page_of_its_topic",
         "test_wiki_versions.py::test_a_path_is_no_glob",
     ],
     "no time.tzset on Windows": [

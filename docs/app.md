@@ -6,10 +6,13 @@ your system is set; it has no switch of its own for that. Its pages:
 
 - **Overview**: the instance at a glance, and **Update now**, which brings it up to date.
 - **Approvals**: which chats go to a sink that takes only the chats you approve.
+- **Unconfirmed facts** (beta): the proposed edits to the human pages of the wikis whose facts you
+  decide, each with a diff and Yes / No.
 - **Chats**: every chat, to find, read, correct its summary, decide and delete.
 - **Settings**: the sources, the language model, the sinks, backup and restore.
 
-The overview, **Update now**, **Approvals** and **Chats** are in [Daily work in the app](app-daily-work.md), the settings in
+The overview, **Update now**, **Approvals**, **Unconfirmed facts** and **Chats** are in
+[Daily work in the app](app-daily-work.md), the settings in
 [The settings](app-settings.md), backup and restore in [Backup and restore](backup.md).
 
 The app writes `spine.toml`, `tags.txt`, uploaded files and the files of keys and tokens itself.
@@ -115,7 +118,7 @@ The main labels:
 
 | English | German |
 |---|---|
-| Overview · Approvals · Chats · Settings · Thalamus ↗ · Quit | Übersicht · Freigaben · Chats · Einstellungen · Thalamus ↗ · Beenden |
+| Overview · Approvals · Unconfirmed facts · Chats · Settings · Thalamus ↗ · Quit | Übersicht · Freigaben · Unbestätigte Fakten · Chats · Einstellungen · Thalamus ↗ · Beenden |
 | Settings' pages: Sources · Processing · Sinks · Data & instance | Eingang · Verarbeitung · Ziele · Daten & Instanz |
 | Cards: Sources, Archive raw data · Tags, Language model · Author, Wiki, Hindsight · Backup, Thalamus, Instance | Quellen, Rohdaten archivieren · Tags, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Thalamus, Instanz |
 | Update now · Cancel · Output · Copy | Jetzt aktualisieren · Abbrechen · Ausgabe · Kopieren |

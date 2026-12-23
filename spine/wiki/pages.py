@@ -1,16 +1,36 @@
-"""The page step of a wiki run (v2-wiki-team-app-design §5.5.2): every promoted topic has a page.
-The chats that flow into a generated page are folded onto it, or it is rebuilt from all of them
-(plan.plan_page, synth.PageWriter); a page grown too large is split once per run (synth.Splitter),
-which rewrites the labels of the chats that move; the page data of a topic without a generated page
-is deleted; every generated page is rendered from its data and checked before it is written.
+"""The page step of a wiki run (v2-wiki-team-app-design §5.5.2): every topic with a page gets
+one (plan.all_topics: a promoted topic, or one a human or agent page is tagged with). A page
+into which a chat or an agent page flows is written by the LLM: its chats and pages are folded
+onto it, or it is rebuilt from all of them (plan.plan_page, synth.PageWriter); a page grown too
+large is split once per run (synth.Splitter), which rewrites the labels of the chats that move.
+Any other page is a list of links to its human pages, made without the LLM (render_link_page),
+and the page data it had is deleted; a wiki that takes no chats has no such lists (update_pages'
+`link_lists`): there the `README.md` of every folder lists its pages (report.py). Every page is
+rendered and checked before it is written.
 
-`pages/` is spine's alone: every page there is generated (the user's own pages live in
-`notes/`), whatever its front matter says. A page that fails is reported and its page file stays as it was (none, for a new one); its page data
-keeps the batches done, so the next run goes on from there. The other pages go on. Every file
-goes through repo.write_file, so a run without changes calls no LLM and writes nothing."""
+Where a page lies: Spine knows its topic pages by their front matter (`author: "spine"` and
+`topic_id`, sources.scan_pages), not by their path, and keeps the path of each in
+`_meta/paths.toml` (paths.locate). A new page goes next to its parent's page (plan.page_parent;
+a topic without one in a folder named after its first segment), named after the topic and a
+random suffix; Spine never moves it afterwards. A page a person moved is written where it lies.
+A file at the kept path that is not Spine's (a person adopted it, or its front matter cannot be
+read) stays as it is: the topic gets a new page next to it, its page data stays, and the adopted
+file is a human page like any other (a source of the topic through its `tags`). A second Spine
+file of a topic is a copy: Spine leaves it and names it (PagesReport.copies); a topic whose page
+lies only in copies, none at the kept path, rests (it is neither folded nor rendered) until a
+person removes or adopts one. A topic renamed in topics.toml keeps its page: the `topic_id` of
+the pages and the keys of `_meta/paths.toml` follow topics.toml (canonical).
+
+Spine writes a topic page only where no file lies or at Spine's file of the same topic, and
+deletes only that file of a topic that lost its page. A page that fails is reported and its page
+file stays as it was (none, for a new one); its page data keeps the batches done, so the next
+run goes on from there. The other pages go on. Every file goes through repo.write_file, so a run
+without changes calls no LLM and writes nothing. The links of every human and agent page are
+checked (PagesReport.broken_links), never repaired."""
 from __future__ import annotations
 
 import dataclasses
+import os
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,22 +40,29 @@ from spine.errtext import os_reason
 from spine.messages import coded
 from spine.wiki import anchors
 from spine.wiki.anchors import Slug
-from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, parse_front_matter,
-                                 read_front_matter, rewrite_topics, split_labels)
+from spine.wiki.authors import owned_by_spine
+from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, read_front_matter, rewrite_topics,
+                                 split_labels)
+from spine.wiki.frontmatter import parse_front_matter
 from spine.wiki.language import LanguagePack
 from spine.wiki.pagefile import (Link, PageContent, PageContext, PageData, PageDataError,
-                                 content_chars, data_path, dump_page_data, page_path,
-                                 parse_page_data, ref_of, render_page, template_headings,
-                                 validate_page)
-from spine.wiki.plan import (Action, PageRules, keep_promotable, labels_into, orphans,
-                             oversize_tokens, page_topics, plan_page, related, resolve_see_also,
-                             split_due, wanted)
+                                 content_chars, data_path, dump_page_data,
+                                 parse_page_data, ref_of, render_link_page, render_page,
+                                 template_headings, validate_page)
+from spine.wiki.paths import (PATHS_FILE, Located, PathsFileError, creation_folder, load_paths,
+                              locate, new_path, path_problem, render_paths)
+from spine.wiki.paths import suffix as random_suffix
+from spine.wiki.plan import (Action, PageRules, all_topics, keep_promotable, labels_into,
+                             oversize_tokens, page_form, page_parent, plan_page, related,
+                             resolve_see_also, split_due, wanted)
+from spine.wiki.records import PageRecord, is_page_ref
 from spine.wiki.repo import read_wiki_file, refuse_linked, write_file
+from spine.wiki.sources import PageScan, broken_links, read_ignore, scan_pages, tagged
 from spine.wiki.state import WikiState, read_state
 from spine.wiki.synth import PageError, PageWriter, SourceChat, Splitter
-from spine.wiki.topics import ChatRecord, Rules, canonical, normalize_label
+from spine.wiki.topics import ChatRecord, Rules, TopicsFile, canonical, normalize_label
 
-# `force` for every generated page (`spine wiki regen --all`).
+# `force` for every page the LLM writes (`spine wiki regen --all`).
 ALL = object()
 
 
@@ -43,11 +70,12 @@ ALL = object()
 class PageSetup:
     """What the page step of a wiki works with, the same in every run: the LLM side (`writer`
     folds and rebuilds pages, `splitter` proposes splits), the checked page `template`, the
-    wiki's language pack `pack` (the LLM writes in its llm_language), the thresholds
-    `page_rules`, the token estimate `chars_per_token` (characters per token), the heading anchor
-    rule `slug` (the forge's, Forgejo's without one) and `progress`, which gets a line per page
-    fold or rebuild and per split check. Built once per sink (build); a WikiSink without one
-    maintains no pages."""
+    wiki's language pack `pack` (the LLM writes in its llm_language; its `links` template makes
+    the link lists), the thresholds `page_rules`, the token estimate `chars_per_token`
+    (characters per token), the heading anchor rule `slug` (the forge's, Forgejo's without one),
+    `progress`, which gets a line per page fold or rebuild and per split check, and `suffix`,
+    which makes the suffix of a new page's name (paths.suffix; tests give fixed ones). Built
+    once per sink (build); a WikiSink without one maintains no pages."""
     writer: PageWriter
     splitter: Splitter
     template: str
@@ -56,12 +84,14 @@ class PageSetup:
     chars_per_token: float
     slug: Slug = anchors.slug
     progress: Callable[[str], None] | None = None
+    suffix: Callable[[], str] = random_suffix
 
     @classmethod
     def build(cls, client: ChatClient, *, template: str, page_prompt: str, split_prompt: str,
               pack: LanguagePack, chars_per_token: float, page_rules: PageRules,
               slug: Slug = anchors.slug,
-              progress: Callable[[str], None] | None = None) -> PageSetup:
+              progress: Callable[[str], None] | None = None,
+              suffix: Callable[[], str] = random_suffix) -> PageSetup:
         """The setup whose writer and splitter call `client` with the checked prompts
         `page_prompt` and `split_prompt` (synth.load_wiki_prompt), in the llm_language of
         `pack`; a section of a page may not take a heading of `template` (template_headings),
@@ -72,18 +102,21 @@ class PageSetup:
                             reserved=template_headings(template))
         splitter = Splitter(client, split_prompt, language=pack.llm_language,
                             excerpt_chars=page_rules.split_excerpt_chars)
-        return cls(writer, splitter, template, pack, page_rules, chars_per_token, slug, progress)
+        return cls(writer, splitter, template, pack, page_rules, chars_per_token, slug, progress,
+                   suffix)
 
 
 @dataclass(frozen=True)
 class PageStatus:
-    """A page after the page step, for the index and review.md. `title` and `description` come
-    from the page data, or are the topic id and "". The page data's `regenerated`, `reason`,
-    `split_on`, `split_into` and `split_checked` are None (or empty) for a page without data.
-    `tokens` is the estimated size of a page larger than `split_tokens` (plan.oversize_tokens),
-    None for any other. `behind` counts the chats that flow into the page but are not yet among
-    its sources. `linkable`: the page file exists after the step (written now or before), so it
-    can be linked."""
+    """A page after the page step, for the index and review.md. `path` is where its page lies
+    (`_meta/paths.toml`; "" for a topic that rests without one). `title` and `description` come
+    from the page data, or are the topic id (a link list's title: PageContent.empty) and "". The
+    page data's `regenerated`, `reason`, `split_on`, `split_into` and `split_checked` are None
+    (or empty) for a page without data. `tokens` is the estimated size of a page larger than
+    `split_tokens` (plan.oversize_tokens), None for any other. `behind` counts the chats that
+    flow into the page but are not yet among its sources. `linkable`: Spine's page file exists
+    after the step (written now or before), so it can be linked. `pages` are the human and agent
+    pages of its topic, by path."""
     topic: str
     title: str
     description: str
@@ -96,15 +129,20 @@ class PageStatus:
     split_checked: int | None
     behind: int
     linkable: bool
+    pages: tuple[PageRecord, ...] = ()
 
 
 @dataclass
 class PagesReport:
-    """What the page step did: the pages written new, folded and rebuilt (each page counted once,
-    by what it last got), the page data of topics without a page deleted, the pages split; the
-    failures `(topic, reason)` (a reason holds the coded message of a cut-off answer:
-    spine.messages.coded); the problems found on the way (sorted); the status of every page
-    by topic; the cost of the LLM calls."""
+    """What the page step did. Counts: pages written `new`, `folded`, `rebuilt` (each once,
+    by what it last got), `deleted` (topics without a page), `splits`. `failures` are
+    (topic, reason), a reason holding a coded message; `problems` (sorted) what was found on the
+    way; `statuses` every page's PageStatus; `tally` the LLM calls. Each sorted: `foreign` (chat
+    files not spine's a split left), `copies` (path, topic), `broken_links` (page,
+    destination), `without_author`, `unreadable_pages` (path, reason), `loose` (human and agent
+    pages without a valid tag), `deleted_paths` (topic pages deleted now), `moved_from` (kept
+    paths a person moved a page away from), `pages` (every human and agent page, by path) and
+    `indexes` (the folder lists Spine wrote: PageScan.indexes)."""
     new: int = 0
     folded: int = 0
     rebuilt: int = 0
@@ -114,67 +152,106 @@ class PagesReport:
     problems: list[str] = field(default_factory=list)
     statuses: dict[str, PageStatus] = field(default_factory=dict)
     tally: LLMTally = field(default_factory=LLMTally)
+    foreign: tuple[str, ...] = ()
+    copies: tuple[tuple[str, str], ...] = ()
+    broken_links: tuple[tuple[str, str], ...] = ()
+    without_author: tuple[str, ...] = ()
+    unreadable_pages: tuple[tuple[str, str], ...] = ()
+    loose: tuple[PageRecord, ...] = ()
+    deleted_paths: tuple[str, ...] = ()
+    moved_from: tuple[str, ...] = ()
+    pages: tuple[PageRecord, ...] = ()
+    indexes: tuple[str, ...] = ()
 
 
 def update_pages(root: Path, state: WikiState, rules: Rules, setup: PageSetup, *, today: str,
-                 force: Collection[str] | object = ()) -> tuple[PagesReport, WikiState]:
+                 force: Collection[str] | object = (),
+                 link_lists: bool = True) -> tuple[PagesReport, WikiState]:
     """The page step on the wiki working copy `root`, whose `state` was just read, with `setup`:
-    fold or rebuild every generated page (those in `force`, or all for ALL, are rebuilt), split
-    the pages grown too large once, a page whose fold failed included (then plan every page
-    again on the state read anew, the split pages rebuilt), delete the page data (and generated
-    page) of topics without a generated page, and render every page with data from the setup's
-    template (but a page whose fold failed in this run, whose page file stays as it was), its
-    heading anchors checked by the setup's `slug` (validate_page). `today` (YYYY-MM-DD) dates a
-    rebuild and a split. Returns the report and the state after the step (read anew after a
-    split). The walkthrough is docs/wiki-pages.md."""
-    return _Step(Path(root), rules, setup, today).run(state, force)
-
-
-def read_front(root: Path, path: str) -> dict | None:
-    """The front matter of the file `path` (relative to the repo `root`); None without the file.
-    Raises what reading (read_wiki_file: a symbolic link is refused unread) and
-    parse_front_matter raise."""
-    try:
-        text = read_wiki_file(Path(root), Path(root) / path)
-    except FileNotFoundError:
-        return None
-    return parse_front_matter(text)
+    find every topic's page (see the module), fold or rebuild every page the LLM writes (those
+    in `force`, or all for ALL, are rebuilt), split the pages grown too large once, a page whose
+    fold failed included (then plan every page again on the state read anew, the split pages
+    rebuilt), delete the page data and page of topics without a page and the page data of link
+    lists, render every page (but one whose fold failed in this run, whose page file stays as it
+    was), its heading anchors checked by the setup's `slug` (validate_page), write
+    `_meta/paths.toml` and check the links of the human and agent pages. `today` (YYYY-MM-DD)
+    dates a rebuild and a split. Without `link_lists` (a wiki that takes no chats) a topic whose
+    page would be a list of links has no page: one it had is deleted like that of any topic
+    without a page. Returns the report and the state after the step (read anew after a split).
+    The walkthrough is docs/wiki-pages.md."""
+    return _Step(Path(root), rules, setup, today, link_lists).run(state, force)
 
 
 @dataclass
 class _View:
     """The pages of one state of the wiki: every topic with a page, by id; the page data that
-    could be read, by topic; the topics whose data could not; the topics of all data files; the
-    chats that flow into each page (plan.wanted)."""
+    could be read, by topic; the topics whose data could not (together: the topics of all data
+    files); the chats that flow into each page (plan.wanted); the human and agent pages of each
+    topic (ref -> record; sources.tagged); the form of each page (plan.page_form)."""
     state: WikiState
     pages: list[str]
     datas: dict[str, PageData]
     invalid: set[str]
-    data_topics: set[str]
     want: dict[str, dict[str, ChatRecord]]
+    tagged: Mapping[str, Mapping[str, PageRecord]]
+    forms: dict[str, str]
 
 
 class _Step:
     """One run of update_pages."""
 
-    def __init__(self, root: Path, rules: Rules, setup: PageSetup, today: str):
+    def __init__(self, root: Path, rules: Rules, setup: PageSetup, today: str,
+                 link_lists: bool = True):
         self.root, self.rules, self.today = root, rules, today
+        self.link_lists = link_lists
         self.writer, self.splitter, self.template = setup.writer, setup.splitter, setup.template
+        self.links_template = setup.pack.links
         self.page_rules, self.chars_per_token = setup.page_rules, setup.chars_per_token
         self.progress = setup.progress or (lambda line: None)
-        self.slug = setup.slug
+        self.slug, self.suffix = setup.slug, setup.suffix
         self.report = PagesReport()
         self.done: dict[str, str] = {}     # page -> "new", "folded" or "rebuilt"
         self.failed: set[str] = set()
         # The pages whose fold failed in this run: their data may hold only the batches done,
         # so they are not rendered.
         self.unfinished: set[str] = set()
+        # The chat files not spine's that a split left (by path).
+        self.foreign: set[str] = set()
+        # Where the pages lie (_scan, _locate): the pages of the repo, the human and agent
+        # pages of every topic, Spine's files of every topic and the paths of paths.toml (both
+        # by canonical topic id), where each page is written this run, the topics that rest,
+        # the copies (path, topic), the paths given out this run (casefolded).
+        self.scan = PageScan({}, {}, (), ())
+        self.tagged: dict[str, dict[str, PageRecord]] = {}
+        self.found: dict[str, tuple[str, ...]] = {}
+        self.registry: dict[str, str] = {}
+        self.paths: dict[str, str] = {}
+        self.paused: set[str] = set()
+        self.copies: set[tuple[str, str]] = set()
+        self.given: set[str] = set()
+        # The topics whose path was made in this run (new, or next to an adopted page), and
+        # those of them _meta/paths.toml holds already.
+        self.fresh: set[str] = set()
+        self.kept: set[str] = set()
+        # The topics whose new path could not be kept: neither folded nor written.
+        self.unkept: set[str] = set()
+        # The paths of the pages written in this run, and those deleted.
+        self.written: set[str] = set()
+        self.deleted_paths: list[str] = []
+        # The kept paths of the pages a person moved, where no file is left.
+        self.moved_from: set[str] = set()
 
     def run(self, state: WikiState, force) -> tuple[PagesReport, WikiState]:
+        self._scan(state.topics)
         view = self._read(state)
-        forced = set(view.pages) if force is ALL else set(force)
+        llm = {topic for topic in view.pages if view.forms[topic] == "llm"}
+        forced = llm if force is ALL else set(force)
         for topic in sorted(forced - set(view.pages)):
             self.report.problems.append(f"{topic}: not regenerated, it has no generated page")
+        for topic in sorted(forced - llm & set(view.pages)):
+            self.report.problems.append(
+                f"{topic}: not regenerated, a list of links has nothing to rebuild")
+            self.progress(f"page {topic}: a list of links, nothing to rebuild")
         self._fold_all(view, lambda topic: "command" if topic in forced else None)
         split = self._split_all(view)
         if split:
@@ -192,26 +269,131 @@ class _Step:
                         split_into=into))
         self._delete_orphans(view)
         self._render(view)
+        self._write_paths(view.pages)
         report = self.report
         for kind in self.done.values():
             setattr(report, kind, getattr(report, kind) + 1)
         report.statuses = {topic: self._status(view, topic) for topic in view.pages}
         report.problems = sorted(set(report.problems))
         report.failures.sort(key=lambda failure: failure[0])
+        report.foreign = tuple(sorted(self.foreign))
+        report.copies = tuple(sorted(self.copies))
+        report.broken_links = self._broken_links()
+        report.without_author = self.scan.without_author
+        report.unreadable_pages = self.scan.unreadable
+        report.pages = tuple(page for _, page in sorted(self.scan.pages.items()))
+        report.indexes = self.scan.indexes
+        report.deleted_paths = tuple(sorted(self.deleted_paths))
+        report.moved_from = tuple(sorted(self.moved_from))
         return report, state
 
-    # --- steps 1 and 2: the pages and their data ---
+    # --- step 1: where the pages lie ---
+
+    def _scan(self, topics: TopicsFile) -> None:
+        """Read the pages (scan_pages, with the wiki's `ignore`), their topics (an invalid tag or
+        a `tags` that is no list is a problem; a page without a valid tag is loose), Spine's
+        files and paths.toml, both by canonical topic id. Of two paths.toml keys of one topic
+        the one equal to it wins, else the first by sort. A paths.toml that cannot be read is a
+        problem and is written anew from the pages found."""
+        self.scan = scan_pages(self.root, read_ignore(self.root))
+        self.tagged, invalid = tagged(self.scan.pages, topics)
+        self.report.problems += [f"{path}: tag {tag!r} is no topic path" for path, tag in invalid]
+        self.report.problems += [f"{path}: tags {value!r} is no list"
+                                 for path, value in self.scan.tags_no_list]
+        on_topic = {ref for refs in self.tagged.values() for ref in refs}
+        self.report.loose = tuple(page for _, page in sorted(self.scan.pages.items())
+                                  if page.ref not in on_topic)
+        found: dict[str, list[str]] = {}
+        for topic_id, paths in self.scan.spine.items():
+            found.setdefault(_canonical(topic_id, topics), []).extend(paths)
+        self.found = {topic: tuple(sorted(paths)) for topic, paths in found.items()}
+        try:
+            registered = load_paths(self.root)
+        except PathsFileError as exc:
+            self.report.problems.append(f"{exc}; written anew from the pages found")
+            registered = {}
+        keys: dict[str, list[str]] = {}
+        for key in sorted(registered):
+            keys.setdefault(_canonical(key, topics), []).append(key)
+        self.registry = {topic: registered[topic if topic in names else names[0]]
+                         for topic, names in keys.items()}
+        self.given = {path.casefold() for path in self.registry.values()}
+
+    def _locate(self, topics: Collection[str]) -> None:
+        """Find the page of every topic of `topics` not found yet, parents first (by the number
+        of segments): at its kept path, where a person moved it, or a new path (paths.locate).
+        An adopted page gets a new page next to it; a new topic one next to its parent's page
+        (page_parent among `topics`); a topic whose page lies only in copies rests."""
+        with_page = frozenset(topics)
+        for topic in sorted(set(topics) - set(self.paths) - self.paused,
+                            key=lambda topic: (topic.count("/"), topic)):
+            registered, _, where = self._where(topic)
+            self.copies.update((path, topic) for path in where.copies)
+            if where.how == "paused":
+                self.paused.add(topic)
+                continue
+            if (where.how == "moved" and registered is not None
+                    and not os.path.lexists(self.root / registered)):
+                self.moved_from.add(registered)
+            path = where.path
+            if where.how in ("adopted", "new"):
+                self.fresh.add(topic)
+            if where.how == "adopted":
+                path = self._new_path(topic, creation_folder(topic, registered))
+            elif where.how == "new":
+                parent = page_parent(topic, with_page)
+                path = self._new_path(topic, creation_folder(
+                    topic, self.paths.get(parent) if parent is not None else None))
+            self.paths[topic] = path
+            self.given.add(path.casefold())
+
+    def _where(self, topic: str) -> tuple[str | None, tuple[str, ...], Located]:
+        """The kept path of the page of `topic` (paths.toml; None without one), the files of
+        Spine's of the topic found, and where its page is (paths.locate)."""
+        registered = self.registry.get(topic)
+        found = self.found.get(topic, ())
+        taken = (registered is not None and registered not in found
+                 and os.path.lexists(self.root / registered))
+        return registered, found, locate(registered, found, taken)
+
+    def _new_path(self, topic: str, folder: str) -> str:
+        """A new path for the page of `topic` in `folder`: none a file on disk or a page of this
+        run has, letter case ignored (a case-insensitive file system would mix them up)."""
+        def taken(path: str) -> bool:
+            return path.casefold() in self.given or _exists_ignoring_case(self.root, path)
+        return new_path(topic, folder, taken, self.suffix)
+
+    def _writable(self, topic: str, path: str) -> bool:
+        """Whether Spine may write the page of `topic` at `path`: no file lies there, or Spine's
+        file of this topic."""
+        return not os.path.lexists(self.root / path) or path in self.found.get(topic, ())
+
+    # --- step 2: the pages and their data ---
 
     def _read(self, state: WikiState) -> _View:
-        pages = page_topics(state.model)
+        pages = all_topics(state.model, self.tagged)
+        if not self.link_lists:
+            # No chat flows into a link list, so the chats of the other pages stay theirs.
+            flow = wanted(state.model, state.chats, frozenset(pages))
+            pages = [topic for topic in pages
+                     if self._form(topic, len(flow[topic])) == "llm"]
+        self._locate(pages)
+        # The paths are kept before any page or page data is written: a run that ends early
+        # leaves no page Spine would not find again.
+        if self._write_paths(pages):
+            self.kept |= self.fresh
+        else:
+            for topic in sorted(self.fresh - self.kept):
+                self._fail(topic, f"its path could not be kept in {PATHS_FILE}")
+                self.unkept.add(topic)
+        want = wanted(state.model, state.chats, frozenset(pages))
+        forms = {topic: self._form(topic, len(want[topic])) for topic in pages}
         datas: dict[str, PageData] = {}
         invalid: set[str] = set()
-        data_topics: set[str] = set()
         base = self.root / "_meta" / "pages"
         for file in sorted(base.glob("**/*.json")):
             topic = file.relative_to(base).as_posix().removesuffix(".json")
             path = data_path(topic)
-            data_topics.add(topic)
             try:
                 data = parse_page_data(read_wiki_file(self.root, file), path)
                 if data.topic != topic:
@@ -219,7 +401,7 @@ class _Step:
                         f"{path}: topic: {data.topic!r} is not the topic of this file")
             except (PageDataError, OSError, UnicodeDecodeError) as exc:
                 invalid.add(topic)
-                if topic in pages:
+                if forms.get(topic) == "llm":
                     message = str(exc) if isinstance(exc, PageDataError) else (
                         f"{path}: {os_reason(exc)}")
                     self.report.problems.append(f"{message}; the page is rebuilt")
@@ -230,54 +412,82 @@ class _Step:
                 self.report.problems.append(
                     f"{chat.path}: the file name does not fit chats/<year>/<name>.md; it is "
                     f"left out of the pages")
-        want = wanted(state.model, state.chats, frozenset(pages))
-        return _View(state, pages, datas, invalid, data_topics, want)
+        view = _View(state, pages, datas, invalid, want, self.tagged, forms)
+        self._drop_link_data(view)
+        return view
+
+    def _form(self, topic: str, chats: int) -> str:
+        """The form of the page of `topic`, into which `chats` chats flow (plan.page_form)."""
+        return page_form(chats, sum(page.kind == "agent"
+                                    for page in self.tagged.get(topic, {}).values()))
+
+    def _drop_link_data(self, view: _View) -> None:
+        """Delete the page data of every link list (it had chats or agent pages before): a
+        chat that comes back rebuilds the page ("new"). A topic that rests keeps it."""
+        for topic in view.pages:
+            if (view.forms[topic] != "links" or topic in self.paused
+                    or (topic not in view.datas and topic not in view.invalid)):
+                continue
+            file = self.root / data_path(topic)
+            try:
+                refuse_linked(self.root, file)    # never a file in a link's target
+                file.unlink(missing_ok=True)
+            except OSError as exc:
+                self._fail(topic, os_reason(exc))
+                continue
+            _prune(file.parent, self.root / "_meta" / "pages")
+            view.datas.pop(topic, None)
+            view.invalid.discard(topic)
 
     # --- step 3: fold or rebuild ---
 
     def _fold_all(self, view: _View, forced_of: Callable[[str], str | None]) -> None:
-        """Plan and fold every generated page that has not failed in this run. A page with a
-        source whose chat file cannot be read is kept (plan_page); review.md lists the file."""
+        """Plan and fold every page the LLM writes that has not failed in this run and does not
+        rest. A page with a source whose chat file cannot be read is kept (plan_page); review.md
+        lists the file."""
         unreadable = {ref for path, _ in view.state.unreadable if (ref := _ref(path)) is not None}
         for topic in view.pages:
-            if topic in self.failed:
+            if topic in self.failed or topic in self.paused or view.forms[topic] != "llm":
                 continue
             forced = "invalid data" if topic in view.invalid else forced_of(topic)
             action = plan_page(topic, view.datas.get(topic), view.want[topic], forced,
-                               unreadable)
+                               unreadable, view.tagged.get(topic, {}))
             if action.kind != "keep":
                 self._fold(view, action)
 
     def _fold(self, view: _View, action: Action) -> None:
         topic, rebuild = action.topic, action.kind == "rebuild"
         old, want = view.datas.get(topic), view.want[topic]
+        mine = view.tagged.get(topic, {})
         split = (old.split_checked, old.split_on, old.split_into) if old else (None, None, ())
         base = {} if rebuild else dict(old.sources)
 
+        def record(ref: str) -> ChatRecord | PageRecord:
+            # plan_page folds only onto sources it still has: every ref is a key here.
+            return mine[ref] if is_page_ref(ref) else want[ref]
+
         def checkpoint(content: PageContent, folded: tuple[str, ...]) -> None:
-            # A rebuild is dated by its first batch; a fold keeps the date and counts its chats.
-            sources = {**base, **{ref: want[ref].body_fp for ref in folded}}
+            # A rebuild is dated by its first batch; a fold keeps the date and counts its
+            # chats and pages.
+            sources = {**base, **{ref: record(ref).body_fp for ref in folded}}
             if rebuild:
                 dated = (self.today, action.reason, 0)
             else:
                 dated = (old.regenerated, old.reason, old.since_regen + len(folded))
             self._save(view, PageData(topic, content, sources, *dated, *split))
 
-        if not action.chats:
-            # A page all of whose chats flow into its subpages: empty, without a call.
-            checkpoint(PageContent.empty(topic), ())
-        else:
-            try:
-                chats = [self._source(view, topic, chat) for chat in action.chats]
-                self.progress(f"page {topic}: {action.kind} {action.reason}".rstrip()
-                              + f" ({len(chats)} chats)")
-                self.writer.fold(topic, None if rebuild else old.content,
-                                 {ref: want[ref] for ref in base}, chats, self.report.tally,
-                                 checkpoint)
-            except (PageError, *READ_ERRORS) as exc:
-                self._fail(topic, coded(os_reason(exc), exc))
-                self.unfinished.add(topic)
-                return
+        try:
+            chats = [self._source(view, topic, chat) for chat in action.chats]
+            pages = f", {len(action.pages)} pages" if action.pages else ""
+            self.progress(f"page {topic}: {action.kind} {action.reason}".rstrip()
+                          + f" ({len(chats)} chats{pages})")
+            self.writer.fold(topic, None if rebuild else old.content,
+                             {ref: record(ref) for ref in base}, chats, self.report.tally,
+                             checkpoint, pages=action.pages)
+        except (PageError, *READ_ERRORS) as exc:
+            self._fail(topic, coded(os_reason(exc), exc))
+            self.unfinished.add(topic)
+            return
         self.done[topic] = ("new" if action.reason == "new" else
                             "rebuilt" if rebuild else "folded")
 
@@ -298,13 +508,15 @@ class _Step:
         page whose fold failed in this run is judged by its page data as stored: a page grown
         beyond what one answer can hold (its fold cut off at the output limit) would otherwise
         fail on every run and never shrink. If it splits, its failure is dropped: pass 2 rebuilds
-        it from the chats that stay."""
+        it from the chats that stay. A link list, a page that rests and one whose new path
+        could not be kept are not split."""
         done: dict[str, tuple[str, ...]] = {}
         for topic in view.pages:
             data, want = view.datas.get(topic), view.want[topic]
-            if data is None or not split_due(
-                    data, len(want), content_chars(data.content), self.chars_per_token,
-                    self.page_rules, self.rules):
+            if (topic in self.paused or topic in self.unkept or view.forms[topic] != "llm"
+                    or data is None or not want or not split_due(
+                        data, len(want), content_chars(data.content), self.chars_per_token,
+                        self.page_rules, self.rules)):
                 continue
             try:
                 into = self._split(view, topic, data, want)
@@ -326,8 +538,10 @@ class _Step:
         brings the chat here through a subtopic without a page stays (keep_split_labels could not
         recover a sideways move), and so does one below the topic that topics.toml makes an alias
         of it: a split the user undid. The labels are those of the file as it is now: an earlier
-        split in this run may have rewritten it. Every file is read and rewritten in memory
-        before any is written. The topics split into; () when nothing moves."""
+        split in this run may have rewritten it. A chat file that is not spine's keeps its
+        labels (and the page): the step names it. Human and agent pages never move. Every file
+        is read and rewritten in memory before any is written. The topics split into; () when
+        nothing moves."""
         model, topics = view.state.model, view.state.topics
         texts = {ref: read_wiki_file(self.root, self.root / chat.path)
                  for ref, chat in want.items()}
@@ -346,7 +560,9 @@ class _Step:
             undone = norm.startswith(f"{topic}/") and topics.lookup(norm) == topic
             return found is not None and found.topic == topic and not undone
 
-        moving = {ref: {label for label in labels if moves(label)}
+        theirs = {ref for ref, text in texts.items() if not owned_by_spine(text)}
+        self.foreign.update(want[ref].path for ref in theirs)
+        moving = {ref: set() if ref in theirs else {label for label in labels if moves(label)}
                   for ref, labels in current.items()}
         groups = {slug: tuple(ref for ref in refs if moving[ref])
                   for slug, refs in groups.items()}
@@ -365,67 +581,114 @@ class _Step:
             write_file(self.root / path, text, repo=self.root)
         return tuple(canonical(f"{topic}/{slug}", view.state.topics) for slug in kept)
 
-    # --- step 5: page data without a page ---
+    # --- step 5: topics without a page ---
 
     def _delete_orphans(self, view: _View) -> None:
-        """Delete the page data of every topic without a page, and its page. The page goes
-        before its data, so a page that cannot be deleted keeps the data that marks it for the
-        next run."""
-        for topic in orphans(view.data_topics, frozenset(view.pages)):
-            data, md = self.root / data_path(topic), self.root / page_path(topic)
+        """For every topic without a page that has page data, a path in paths.toml or a file of
+        Spine's: delete its page, if it lies at the kept path or where a person moved it and is
+        Spine's file of this topic (an adopted one stays), then its page data, and forget its
+        path. The page goes before its data, so a page that cannot be deleted keeps the data and
+        the path that mark it for the next run. Spine's other files of the topic are copies."""
+        topics = {*view.datas, *view.invalid, *self.registry, *self.found} - set(view.pages)
+        for topic in sorted(topics):
+            registered, found, where = self._where(topic)
+            page = (where.path if registered is not None and where.how in ("here", "moved")
+                    else None)
+            self.copies.update((path, topic) for path in (
+                where.copies if page is not None else found))
+            data = self.root / data_path(topic)
+            md = self.root / page if page is not None else None
             try:
                 for path in (md, data):
-                    refuse_linked(self.root, path)    # never a file in a link's target
-                md.unlink(missing_ok=True)
+                    if path is not None:
+                        refuse_linked(self.root, path)    # never a file in a link's target
+                if md is not None:
+                    md.unlink(missing_ok=True)
                 data.unlink(missing_ok=True)
             except OSError as exc:
                 self._fail(topic, os_reason(exc))
                 continue
             _prune(data.parent, self.root / "_meta" / "pages")
-            _prune(md.parent, self.root / "pages")
+            if md is not None:
+                _prune(md.parent, self.root)
+                self.deleted_paths.append(page)
+            if topic in view.datas or topic in view.invalid or md is not None:
+                self.report.deleted += 1
             view.datas.pop(topic, None)
-            view.data_topics.discard(topic)
-            self.report.deleted += 1
+            view.invalid.discard(topic)
+            self.registry.pop(topic, None)
 
     # --- step 6: render ---
 
     def _render(self, view: _View) -> None:
-        """Render every generated page with data whose fold did not fail in this run, and write
-        it if it passes validate_page; an invalid one fails and its old page stays. A page links
-        what exists after the step: files on disk and the pages rendered here."""
-        rendered = {page_path(topic) for topic in view.pages
-                    if topic in view.datas and topic not in self.unfinished}
-
-        def exists(path: str) -> bool:
-            return path in rendered or (self.root / path).is_file()
-
+        """Render every page: a link list, or a page the LLM writes that has data and whose fold
+        did not fail in this run; not a topic that rests. Write it if it passes validate_page
+        and Spine may write its path (else the topic fails, "path taken"); an invalid one fails
+        and its old page stays. A page links what exists after the step: files on disk and the
+        pages written here; when a page fails, the others are rendered again without it."""
+        todo = []
+        for topic in view.pages:
+            if (topic in self.unfinished or topic in self.paused or topic in self.unkept
+                    or (view.forms[topic] == "llm" and topic not in view.datas)):
+                continue
+            if not self._writable(topic, self.paths[topic]):
+                self._fail(topic, "path taken")
+                continue
+            todo.append(topic)
         headings = template_headings(self.template)
+        link_headings = template_headings(self.links_template)
         records = {ref: chat for chat in view.state.chats
                    if (ref := _ref(chat.path)) is not None}
-        for topic in view.pages:
-            data = view.datas.get(topic)
-            if data is None or topic in self.unfinished:
-                continue
-            text = render_page(data, self._context(view, topic, exists, records), self.template)
-            findings = validate_page(text, headings, exists, page_path(topic), slug=self.slug)
-            if findings:
-                self._fail(topic, "invalid page: " + "; ".join(findings))
-                continue
+        while True:
+            good = {self.paths[topic] for topic in todo}
+
+            def exists(path: str) -> bool:
+                return path in good or (self.root / path).is_file()
+
+            texts: dict[str, str] = {}
+            for topic in todo:
+                path = self.paths[topic]
+                ctx = self._context(view, topic, exists, records)
+                if view.forms[topic] == "links":
+                    text = render_link_page(topic, ctx, self.links_template, path=path)
+                    findings = validate_page(text, link_headings, exists, path, slug=self.slug,
+                                             synthesized=False)
+                else:
+                    text = render_page(view.datas[topic], ctx, self.template, path=path)
+                    findings = validate_page(text, headings, exists, path, slug=self.slug)
+                if findings:
+                    self._fail(topic, "invalid page: " + "; ".join(findings))
+                else:
+                    texts[topic] = text
+            if len(texts) == len(todo):
+                break
+            todo = list(texts)
+        for topic, text in texts.items():
+            path = self.paths[topic]
             try:
-                write_file(self.root / page_path(topic), text, repo=self.root)
+                write_file(self.root / path, text, repo=self.root)
             except OSError as exc:
                 self._fail(topic, os_reason(exc))
+                continue
+            self.written.add(path)
 
     def _context(self, view: _View, topic: str, exists: Callable[[str], bool],
                  records: Mapping[str, ChatRecord]) -> PageContext:
-        """The parent, the `see_also` entries, the related topics and the subpages of `topic`,
-        each linked only if it exists after the run."""
+        """The parent (page_parent), the `see_also` entries, the related topics, the subpages
+        (whose parent is `topic`) and the human and agent pages of `topic`, each page linked
+        only if it exists after the run. A topic only tags make (not in the model) has no
+        related topics; a candidate's page is active."""
         model, topics = view.state.model, view.state.topics
         with_page = frozenset(view.pages)
 
         def link(other: str, note: str = "") -> Link:
-            path = page_path(other)
-            return Link(self._title(view, other), path if exists(path) else None, note)
+            path = self.paths.get(other)
+            return Link(self._title(view, other), path if path and exists(path) else None, note)
+
+        def note(sub: str) -> str:
+            found = model.topics.get(sub)
+            count = f" ({len(found.chats)})" if found is not None else ""
+            return f"{self._description(view, sub)}{count}".strip()
 
         entry = topics.entries.get(topic)
         found, findings = resolve_see_also(topic, entry.see_also if entry else (), topics,
@@ -436,31 +699,69 @@ class _Step:
         named = {target for kind, target in found if kind == "page"}
         near = tuple(link(other, f"({shared})") for other, shared
                      in related(topic, model, with_page, self.page_rules, named))
-        subpages = tuple(
-            link(sub, f"{self._description(view, sub)} ({len(model.topics[sub].chats)})".strip())
-            for sub in view.pages if model.topics[sub].parent == topic)
-        parent = model.topics[topic].parent
-        return PageContext(model.topics[topic].status,
-                           link(parent) if parent else None, see_also, near,
-                           subpages, records, self.slug)
+        subpages = tuple(link(sub, note(sub)) for sub in view.pages
+                         if page_parent(sub, with_page) == topic)
+        parent = page_parent(topic, with_page)
+        mine = model.topics.get(topic)
+        status = mine.status if mine is not None and mine.status != "candidate" else "topic"
+        return PageContext(status, link(parent) if parent else None, see_also, near,
+                           subpages, records, self.slug, pages=view.tagged.get(topic, {}),
+                           parent_topic=parent)
+
+    # --- step 7: paths.toml, links of the human and agent pages ---
+
+    def _write_paths(self, pages: Collection[str]) -> bool:
+        """Write `_meta/paths.toml`: the path of every page of `pages` found or made in this
+        run, the kept path of a topic that rests, and of a topic without a page whose files are
+        not deleted (yet); a line load_paths would refuse (path_problem) is left out and is a
+        problem. Not written while it would be empty and is missing. Whether it holds
+        these paths now; a file that cannot be written is a problem."""
+        paths = {**self.registry,
+                 **{topic: path for topic, path in self.paths.items() if topic in pages}}
+        for topic, path in sorted(paths.items()):
+            # Never a line load_paths refuses: from then on no run could commit.
+            problem = path_problem(topic, path)
+            if problem:
+                self.report.problems.append(f"{PATHS_FILE}: {problem}; not kept")
+                del paths[topic]
+        file = self.root / PATHS_FILE
+        if not paths and not os.path.lexists(file):
+            return True
+        try:
+            write_file(file, render_paths(paths), repo=self.root)
+        except OSError as exc:
+            self.report.problems.append(f"{PATHS_FILE}: {os_reason(exc)}")
+            return False
+        return True
+
+    def _broken_links(self) -> tuple[tuple[str, str], ...]:
+        """(page, destination) of every link of a human or agent page to no file of the repo
+        after the step, or out of it (sources.broken_links)."""
+        def exists(path: str) -> bool:
+            return (self.root / path).is_file()
+        return tuple(sorted((path, target) for path, page in self.scan.pages.items()
+                            for target in broken_links(page, exists)))
 
     # --- helpers ---
 
     def _status(self, view: _View, topic: str) -> PageStatus:
-        data = view.datas.get(topic) if topic in view.want else None
+        data = view.datas.get(topic) if view.forms[topic] == "llm" else None
         tokens = (oversize_tokens(content_chars(data.content), self.chars_per_token,
                                   self.page_rules) if data else None)
         sources = data.sources if data else {}
+        path = self.paths.get(topic) or self.registry.get(topic) or ""
         return PageStatus(
             topic=topic, title=self._title(view, topic),
-            description=self._description(view, topic), path=page_path(topic),
+            description=self._description(view, topic), path=path,
             regenerated=data.regenerated if data else None,
             reason=data.reason if data else None, split_on=data.split_on if data else None,
             split_into=data.split_into if data else (),
             tokens=tokens,
             split_checked=data.split_checked if data else None,
             behind=sum(ref not in sources for ref in view.want.get(topic, {})),
-            linkable=(self.root / page_path(topic)).is_file())
+            linkable=topic not in self.paused and bool(path) and (
+                path in self.written or path in self.found.get(topic, ())),
+            pages=tuple(sorted(view.tagged.get(topic, {}).values(), key=lambda page: page.path)))
 
     def _title(self, view: _View, topic: str) -> str:
         return self._about(view, topic, "title") or topic
@@ -470,26 +771,26 @@ class _Step:
 
     @staticmethod
     def _about(view: _View, topic: str, key: str) -> str:
-        """The title or description of a page: from its data; "" if there is none."""
-        data = view.datas.get(topic) if topic in view.want else None
+        """The title or description of a page: from its data, a link list's as
+        PageContent.empty makes it; "" if there is none."""
+        form = view.forms.get(topic)
+        if form == "links":
+            return getattr(PageContent.empty(topic), key)
+        data = view.datas.get(topic) if form is not None else None
         return getattr(data.content, key) if data else ""
 
     def _file_title(self, path: str) -> str:
         """The title in the front matter of the file `path`, else the path."""
         try:
-            title = (self._front(path) or {}).get("title")
+            title = parse_front_matter(read_wiki_file(self.root, self.root / path)).get("title")
         except READ_ERRORS:
             title = None
         return title if isinstance(title, str) and title.strip() else path
-
-    def _front(self, path: str) -> dict | None:
-        return read_front(self.root, path)
 
     def _save(self, view: _View, data: PageData) -> None:
         write_file(self.root / data_path(data.topic), dump_page_data(data), repo=self.root)
         view.datas[data.topic] = data
         view.invalid.discard(data.topic)
-        view.data_topics.add(data.topic)
 
     def _fail(self, topic: str, reason: str) -> None:
         if (topic, reason) not in self.report.failures:
@@ -509,6 +810,31 @@ def _ref(path: str) -> str | None:
         return ref_of(path)
     except ValueError:
         return None
+
+
+def _canonical(topic: str, topics: TopicsFile) -> str:
+    """Where the topic `topic` lives now: a topic path through topics.toml (canonical), one
+    segment as it is (only tags make those)."""
+    return canonical(topic, topics) if "/" in topic else topic
+
+
+def _exists_ignoring_case(root: Path, path: str) -> bool:
+    """Whether a file or folder lies at `path` (relative to `root`, with `/`), letter case
+    ignored in every segment. A folder that cannot be listed hides what is in it."""
+    here = [root]
+    for part in path.split("/"):
+        name = part.casefold()
+        found = []
+        for folder in here:
+            try:
+                entries = os.listdir(folder)
+            except OSError:
+                continue
+            found += [folder / entry for entry in entries if entry.casefold() == name]
+        if not found:
+            return False
+        here = found
+    return True
 
 
 def _prune(folder: Path, base: Path) -> None:

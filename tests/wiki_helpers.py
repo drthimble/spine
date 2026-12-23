@@ -28,13 +28,13 @@ from spine.wiki.forges.forgejo import ForgejoForge
 from spine.wiki.language import SHIPPED_LANGUAGES, LanguagePack, find_pack
 from spine.wiki.pagefile import data_path, parse_page_data, ref_of, template_headings
 from spine.wiki.pages import PageSetup
+from spine.wiki.paths import load_paths, suffix
 from spine.wiki.plan import PageRules
-from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
-                              SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
+from spine.wiki.synth import DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, load_wiki_prompt
 from spine.wiki.topics import ChatRecord, Rules
 from tests.enrich_helpers import put_enrichment
 from tests.fakes import FakeChatClient
-from tests.helpers import ingest_copy
+from tests.helpers import AUTHOR, ingest_copy
 
 # The Perplexity fixtures the wiki sink tests ingest: the folder and file names in it.
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -50,11 +50,24 @@ PROMOTE = Rules(promote_chats=1, promote_days=0)
 GERMAN = find_pack("de", None)
 CHAT_TEMPLATE = GERMAN.chat
 PAGE_TEMPLATE = GERMAN.page
-PAGE_PROMPT = load_wiki_prompt(DEFAULT_PAGE_PROMPT, required=PAGE_PROMPT_REQUIRED)
-SPLIT_PROMPT = load_wiki_prompt(DEFAULT_SPLIT_PROMPT, required=SPLIT_PROMPT_REQUIRED)
+LINKS_TEMPLATE = GERMAN.links
+PAGE_PROMPT = load_wiki_prompt(DEFAULT_PAGE_PROMPT, needs_language=True)
+SPLIT_PROMPT = load_wiki_prompt(DEFAULT_SPLIT_PROMPT, needs_language=False)
 HEADINGS = template_headings(PAGE_TEMPLATE)
 # Why a page fails whose LLM is UnreachableLLM.
 UNREACHABLE = "the LLM is out of reach"
+
+
+def page_file(repo, topic: str) -> str:
+    """Where the page of `topic` lies in the wiki `repo`, relative to it: its path in
+    `_meta/paths.toml`."""
+    return load_paths(Path(repo))[topic]
+
+
+def suffixes():
+    """Fixed suffixes of new pages, one after the other: `aaaaaa`, `bbbbbb`, …"""
+    names = iter(letter * 6 for letter in "abcdefghijklmnopqrstuvwxyz")
+    return lambda: next(names)
 
 
 def copy_pack(folder, source: str = "en", **files: str | None) -> Path:
@@ -88,14 +101,15 @@ def page_setup(client=None, *, page_rules: PageRules = PageRules(),
                template: str = PAGE_TEMPLATE,
                chars_per_token: float = EnrichConfig.chars_per_token,
                pack: LanguagePack = GERMAN, slug: Slug = slug,
-               progress=None) -> PageSetup:
+               progress=None, suffix=suffix) -> PageSetup:
     """The PageSetup of a wiki that maintains its pages, as wiring._prepare_wiki builds it with
-    the shipped prompts: the LLM `client` (None: UnreachableLLM), the language pack `pack`."""
+    the shipped prompts: the LLM `client` (None: UnreachableLLM), the language pack `pack`, the
+    suffixes of new pages `suffix` (random, or suffixes())."""
     return PageSetup.build(client if client is not None else UnreachableLLM(),
                            template=template, page_prompt=PAGE_PROMPT,
                            split_prompt=SPLIT_PROMPT, pack=pack,
                            chars_per_token=chars_per_token, page_rules=page_rules, slug=slug,
-                           progress=progress)
+                           progress=progress, suffix=suffix)
 
 
 def record(chat_id: str, chat_date: str, *labels: str, content_fp: str = "",
@@ -137,6 +151,26 @@ def init_repo(path) -> Path:
     return path
 
 
+def write_wiki_settings(repo, *, commit: bool | None = None, **kw) -> Path:
+    """Write the wiki's _meta/wiki.toml into `repo` (spine.wiki.settings.write_settings): the
+    maintainer AUTHOR unless `kw` names one, `accepts` (a list or tuple), `pages` and `agents`
+    as `kw` gives them, else their defaults. With `commit` the file is committed alone, as
+    `spine wiki init` and `spine wiki settings` commit it (SETTINGS_SUBJECT); by default (None)
+    whenever `repo` is a git repository (a folder that is none, as the app's tests use, stays
+    uncommitted). Returns the repo's path."""
+    from spine.wiki.settings import SETTINGS_FILE, SETTINGS_SUBJECT, WikiSettings, write_settings
+    repo = Path(repo)
+    if "accepts" in kw:
+        kw["accepts"] = tuple(kw["accepts"])
+    write_settings(repo, WikiSettings(**{"maintainer": AUTHOR, **kw}))
+    if commit is None:
+        commit = (repo / ".git").exists()
+    if commit:
+        git(repo, "add", SETTINGS_FILE)
+        git(repo, "commit", "-q", "-m", SETTINGS_SUBJECT, "--", SETTINGS_FILE)
+    return repo
+
+
 def commits(repo) -> list[str]:
     """The subjects of the commits of `repo`, newest first; [] without a commit."""
     done = git(repo, "log", "--format=%s", check=False)
@@ -155,15 +189,13 @@ def page_reply(topic: str, *refs: str, overview: str = "") -> str:
         "title": f"Page {topic}", "description": f"About {topic}.",
         "overview": " ".join([overview, *(f"[{ref}]" for ref in refs)]).strip(),
         "state": [{"text": f"Fact {ref}", "sources": [ref]} for ref in refs],
-        "sections": [], "decisions": [], "rejected": [], "history": []})
+        "sections": [], "decisions": [], "rejected": [], "history": [], "conflicts": []})
 
 
 class FakeForge:
     """The forge's API for the repository o/wiki: the same rights on every branch, the
     repository's (empty, can_push) in `repo` and its branches in `branch_names` (has_branch
-    looks there), and pull requests kept in `open` ((head, base) -> web URL): find_pull gives
-    the open one, open_pull opens the next. `calls` notes each API call, `opened` each opened
-    pull request with its title and body. `fail` maps a method's name to the ForgeError it
+    looks there). `calls` notes each API call. `fail` maps a method's name to the ForgeError it
     raises."""
 
     full_name = "o/wiki"
@@ -174,8 +206,6 @@ class FakeForge:
         self.repo = (False, True)
         self.branch_names = ["main"]
         self.fail: dict[str, ForgeError] = {}
-        self.open: dict[tuple[str, str], str] = {}
-        self.opened: list[tuple[str, str, str, str]] = []
         self.calls: list[tuple[str, ...]] = []
 
     def edit_url(self, branch, path):
@@ -183,6 +213,9 @@ class FakeForge:
 
     def history_url(self, branch, path):
         return f"https://forge.invalid/o/wiki/commits/branch/{branch}/{path}"
+
+    def view_url(self, branch, path):
+        return f"https://forge.invalid/o/wiki/src/branch/{branch}/{path}"
 
     def branch_rights(self, branch):
         self._call("branch_rights", branch)
@@ -200,17 +233,6 @@ class FakeForge:
         self._call("branches")
         return list(self.branch_names)
 
-    def find_pull(self, head, base):
-        self._call("find_pull", head, base)
-        return self.open.get((head, base))
-
-    def open_pull(self, head, base, title, body):
-        self._call("open_pull", head, base)
-        url = f"https://forge.invalid/o/wiki/pulls/{len(self.opened) + 1}"
-        self.opened.append((head, base, title, body))
-        self.open[(head, base)] = url
-        return url
-
     def _call(self, *call):
         self.calls.append(call)
         if call[0] in self.fail:
@@ -220,9 +242,9 @@ class FakeForge:
 def forgejo_stand_in(build):
     """`build(web_url, token)` as a stand-in for FORGES["forgejo"]: wiring builds the forge with
     it, while config still checks web_url with ForgejoForge's own parse_web_url and the pages read
-    its class parts (NAME, ANCHORS, PULL_TERM, slug)."""
+    its class parts (NAME, ANCHORS, slug)."""
     build.parse_web_url = ForgejoForge.parse_web_url
-    for part in ("NAME", "ANCHORS", "PULL_TERM", "slug"):
+    for part in ("NAME", "ANCHORS", "slug"):
         setattr(build, part, getattr(ForgejoForge, part))
     return build
 
@@ -235,8 +257,8 @@ class RecordingTransport:
         self.answers = list(answers)
         self.calls = []
 
-    def __call__(self, method, url, body):
-        self.calls.append((method, url, body))
+    def __call__(self, url):
+        self.calls.append(url)
         if not self.answers:
             raise AssertionError("RecordingTransport: no answer left")
         return self.answers.pop(0)
@@ -318,19 +340,20 @@ class Wiki:
         self.cursor = CursorStore(self.db)
         self.use()
 
-    def use(self, client=None, *, maintain_pages: bool = True, progress=None,
+    def use(self, client=None, *, pages: bool = True, progress=None,
             publisher=None, pack: LanguagePack = GERMAN, **kw) -> None:
         """Build the sink and its runner anew, as the next CLI command does: the shipped chat
-        template; with `maintain_pages` the page setup (page_setup) with the LLM `client`
+        template; with `pages` the page setup (page_setup) with the LLM `client`
         (None: UnreachableLLM), `progress`, the language pack `pack` and its page template and
-        the anchor rule of `publisher`'s forge; the other WikiSink arguments `kw`."""
-        pages = None
-        if maintain_pages:
-            pages = page_setup(client, progress=progress, template=pack.page, pack=pack,
+        the anchor rule of `publisher`'s forge; the other WikiSink arguments `kw` (the author
+        AUTHOR unless they name one)."""
+        setup = None
+        if pages:
+            setup = page_setup(client, progress=progress, template=pack.page, pack=pack,
                                slug=slug if publisher is None else publisher.forge.slug)
         self.sink = WikiSink(self.repo, enrichment_of=self.store.get, today=self._today,
-                             chat_template=CHAT_TEMPLATE, pages=pages, publisher=publisher,
-                             **kw)
+                             chat_template=CHAT_TEMPLATE, pages=setup, publisher=publisher,
+                             **{"author": AUTHOR, **kw})
         self.runner = SinkRunner(self.log, self.cursor, self.sink, provider="wiki",
                                  gate=Gate(self.log, tags_of=self.store.tags,
                                            preconditions=[EnrichmentCurrent(self.log,

@@ -4,6 +4,10 @@ Stand $latest · $chats · $topics · $pages
 
 $tree
 
+## Seiten ohne Thema
+
+$loose
+
 ## Kandidaten
 
 Mit $vocabulary_chats oder mehr Chats: $candidates

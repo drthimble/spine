@@ -146,6 +146,7 @@ in `spine/sink/base.py` is their contract.
 | `delete(document_ids)` | `spine delete` and `spine reject` remove the chat; sync never calls it | `HindsightSink`, `WikiSink` |
 | `finish() -> dict \| None` | once per sync, after the cursor (one commit per run, say) | `WikiSink` |
 | `pull()` | before a command writes into the sink | `WikiSink` (its forge's branch) |
+| `use_gate(verdict, known)` | gets the gate's verdict on a chat and whether this SSOT knows a chat (`wiring.gate_for`, so only where a command gates: `sync`, `run`) | `WikiSink` (its author's facts file follows what the gate would deliver; the entries of chats it does not know stay) |
 | `probe() -> str` | `spine check`'s one read-only request | `HindsightSink` |
 | `enrichment` (class attribute) | `"required"` or `"used"`: how the sink depends on the enrichment | `HindsightSink.enrichment = "used"` |
 
@@ -198,7 +199,7 @@ SINK_BUILDERS = {
   its `api_key_env` or `api_key_file` (`None` without them; a Hindsight sink's come from its
   connection's `token_env` or `token_file`); a key it does not give is `None`, and
   `_given` leaves those out, so the constructor keeps its default. `resolved.author` is the
-  top-level `author` for a sink with `with_author = true`; `resolved.commit_author` the author of a
+  top-level `author` for a Hindsight sink with `with_author = true`; `resolved.commit_author` the author of a
   wiki's commits (`author` and `author_email`, a `git.Author`; `None` for other providers);
   `resolved.home` the home wiki's sink for a sink that copies from it. `prepared` is `{}` for
   every provider but the wiki.
@@ -213,8 +214,8 @@ SINK_BUILDERS = {
   `bank = "radar"`). A provider whose address Thalamus should read too gets a
   connection table of its own, as Hindsight has (`CONNECTIONS`, `_parse_hindsight_connection`).
 - A default that the CLI or the app needs too is a module constant that `load_config` fills in
-  (`DEFAULT_MAINTAIN_PAGES` in `spine/config.py`, `DEFAULT_BRANCH` and `DEFAULT_MODE` in
-  `spine/wiki/forge.py`), so every reader sees the effective value.
+  (`DEFAULT_MAX_CHAT_AGE_DAYS` in `spine/config.py`, `DEFAULT_BRANCH` and
+  `DEFAULT_PUSH_ATTEMPTS` in `spine/wiki/forge.py`), so every reader sees the effective value.
 - Give the provider's keys a commented example in [`spine.toml.example`](../spine.toml.example).
 
 **3. Mind the contract the engine assumes:**
@@ -304,7 +305,7 @@ A wiki with a forge pulls from and publishes to a repository there (see
 [A forge](wiki-forges.md#a-forge-forgejo-gitlab-github)). Fetch, merge and push are plain git, the same for
 every forge (`spine/wiki/remote.py`), and so is the `Publisher` around them
 (`spine/wiki/publish.py`); an adapter covers what differs: the addresses, the web links, the
-heading anchors and the API for a branch's protection and for pull requests. Three are built in,
+heading anchors and the API for a repository and a branch's rights. Three are built in,
 one file each in `spine/wiki/forges/`: `ForgejoForge`, `GitLabForge` (gitlab.com and
 self-hosted, projects in subgroups) and `GitHubForge` (github.com and GitHub Enterprise Server),
 all on the shared REST base class `RestForge` of `spine/wiki/forge.py`. Everything that differs
@@ -319,17 +320,15 @@ class Forge(Protocol):
     slug: Slug        # the rule of heading anchors (spine/wiki/anchors.py), a staticmethod
     def edit_url(self, branch: str, path: str) -> str: ...          # the web editor of a file
     def history_url(self, branch: str, path: str) -> str: ...       # the commits that changed it
+    def view_url(self, branch: str, path: str) -> str: ...          # the file as it is
     def repository(self) -> tuple[bool, bool]: ...                  # (empty, user_can_push)
     def has_branch(self, branch: str) -> bool: ...                  # asked for by name
     def branches(self) -> list[str]: ...                            # the branches' names
-    def branch_rights(self, branch: str) -> tuple[bool, bool]: ...  # (protected, user_can_push)
-    def find_pull(self, head: str, base: str) -> str | None: ...    # an open pull request's URL
-    def open_pull(self, head: str, base: str, title: str, body: str) -> str: ...  # its URL
+    def branch_rights(self, branch: str) -> tuple[bool, bool | None]: ...  # (protected, user_can_push)
 
 # and on the class, which load_config, the pages and the app read without an instance:
 #     NAME = "Forgejo"                 # the forge's name on the pages and in messages
 #     ANCHORS = "forgejo"              # its anchor rule's name in wiki-schema.toml (Thalamus)
-#     PULL_TERM = "pull_request"       # or "merge_request": what the app calls a pull request
 #     @staticmethod
 #     def parse_web_url(web_url: str) -> tuple[str, str]: ...      # (API base, full_name)
 ```
@@ -346,12 +345,17 @@ class Forge(Protocol):
   `gitlab_slug` and `github_slug` in their forge's file; write one there for a forge that builds
   anchors otherwise, and the same rule under the name `ANCHORS` in Thalamus' `thalamus/forges/`,
   which checks the wiki's links with it.
-- The links go into the pages and `review.md` as they are: quote the branch and the path.
+- The links go into the pages, `review.md` and the app's facts page as they are: quote the
+  branch and the path.
 - `repository` raises `RepositoryNotFound` (a `ForgeError`) for a repository the forge does not
   show. `branch_rights` of a missing branch is not protected; with a token, ask `repository`
   then (a forge may answer "not found" also for a repository the token cannot see); without a
-  token answer `(False, True)`, since git pushes with the user's own credentials. The
-  `Publisher` falls back to a pull request only for `(True, False)`, after a refused push.
+  token answer `(False, True)`, since git pushes with the user's own credentials.
+  `user_can_push` is `None` only when the forge cannot tell (GitHub: a protected branch, as
+  GitHub does not say whether its rule takes the push, unless the user is an admin whose rule
+  for admins can be read); `spine check` warns then. Spine only reads the
+  rights: the `Publisher` pushes straight to the branch, and `spine check` fails a branch the
+  token cannot push to.
 - **Raise `ForgeError` on every failure** (a status outside 2xx, a network failure, an answer of
   the wrong shape) with a message naming the method, the path and the status, never a header or
   the token. A message with 401 or 403 as a word of its own gets the hint at the token's source.

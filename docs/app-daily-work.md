@@ -30,8 +30,8 @@ The overview shows the instance at a glance:
   "3 chats sent", the chats it held back and why ("2 chats held back, no summary yet" or "…, not
   in the home wiki yet"; a chat held back for both counts in both), "1 chat not sent, approval
   open", "1 chat not sent (error)" with the reasons under **Reasons**, and for a wiki where it
-  published ("published to the branch main", or a link to the pull request it opened; GitLab
-  calls it a merge request) and "2 topic pages not updated (error)". A sink with nothing to do
+  published ("published to the branch main"), "2 topic pages not updated (error)" and, in a wiki
+  that accepts facts, "facts not reconciled (1 error)". A sink with nothing to do
   says "nothing to send". Backups, previews of a deletion and successful approval decisions do
   not count as the last run.
 
@@ -44,8 +44,8 @@ The overview shows the instance at a glance:
   its file in the home wiki, and once that is there the next run sends it.
 - **Sources** and **Sinks** of `spine.toml`. A source shows how many files it has, or "file or
   folder missing – not read in". Each wiki and Hindsight bank links to its row in the settings
-  and shows chips for what it does: "Home wiki", how a wiki publishes ("publishes directly to
-  <branch>" or "publishes as a pull request"), what a bank gets ("gets whole chats" or "gets
+  and shows chips for what it does: "Home wiki", where a wiki publishes ("publishes directly to
+  <branch>"), what a bank gets ("gets whole chats" or "gets
   summaries"), "approved only · N approvals open" for a sink that takes only approved chats
   (just "approved only" while none are open), "Tags: …" (with "+ no tag" when it also takes
   chats without one) for a tag filter, "all chats" for a sink that takes everything, and
@@ -146,6 +146,45 @@ The decisions are kept in the SSOT under the sink's name. A sink removed and add
 the same name gets them back; to start afresh, give it another name. That is also why a sink
 keeps its name (see **Sinks**).
 
+## Unconfirmed facts
+
+This page is beta, like the [facts](facts.md) it shows.
+
+**Unconfirmed facts** is in the sidebar while `spine.toml` has a wiki whose facts you decide
+(`facts` in its `accepts`, you its `maintainer`, see [Facts](facts.md)); its number is how many
+proposals are open over all of them. From the facts all users share with the wiki, Spine
+proposes exact edits to its human pages; nothing is written until you decide here.
+
+The page has a card per such wiki, its proposals grouped by page, the newest chat first. A
+proposal shows its fact or facts, each with its chat (the chat file on the forge when the wiki
+has one, else, for your own facts, the chat's page here, else its title), the day of the chat,
+and whether it was "seen" in the chat, "said by you" or "said by <user>"; the file it edits (a
+link to the page on the forge, with "More context" beside it), the edit as a diff (by default
+only the changed lines with 1 line around them; "More context" shows 5 lines, if there are
+more), and the reason the language model gave.
+
+- **Yes** runs `spine facts confirm <id> --sink <name>` as a run: Spine commits exactly that edit
+  and pushes it to the wiki's branch (a local wiki without a forge only gets the commit).
+- **No** runs `spine facts reject <id> --sink <name>`: the proposal is dropped and its facts are
+  not proposed again (unless a newer chat changes them); the wiki stays as it is.
+- **✗** beside a fact (only when an edit carries several) marks it; nothing is decided yet, a
+  second click unmarks it. While a fact is marked, **Yes** is greyed out (the edit was written
+  for all of its facts; Yes works again after the next run, which proposes a new edit for the
+  others) and **Reject marked** stands for **No**: it runs `spine facts reject <id> --fact <n>…
+  --sink <name>`, the marked facts are rejected, the others go back to the basket.
+
+After each decision the page comes back at the page you decided on, and stays there once the
+job has ended.
+
+A proposal whose place changed in the page (the text it replaces is no longer there exactly
+once, or the page is gone or cannot be read) shows "place changed" instead of a diff. It has no
+**Yes** but **Match again**, which runs `spine facts release <id> --sink <name>`: the proposal is
+dropped and its facts go back to the basket, so the next run compares them with the page as it
+is then (often: the page says so already). Nothing is pulled or written into the wiki, also
+when the page cannot be read (the app logs that). **No** drops them as above. The page only
+reads: the SSOT read-only and the affected pages in the sink's clone of the wiki.
+At most 200 proposals are decided at a time.
+
 ## Chats
 
 **Chats** lists every chat of the SSOT, whatever the sinks: also one not summarized
@@ -162,9 +201,7 @@ summary, and **Delete …**. Below:
 
 - **Approvals** (while a sink has **Approval: by me**): the chat's state for each such sink
   ("new", "changed", "approved", "rejected", or "not up for approval"), with **Approve** and
-  **Reject**, and **Preview**, which shows exactly what that sink would get, with **Copy**
-  (a manual home wiki's preview shows `- [ ]` where the write keeps a ticked hard fact of the
-  chat file's previous version; another wiki's preview is the home wiki's file, ticks included).
+  **Reject**, and **Preview**, which shows exactly what that sink would get, with **Copy**.
   **View** on the approvals page opens the chat with that preview.
 - **Summary**: the summary from the home wiki in a field. Correct it and **Save** (it runs
   `spine wiki edit`). The summary belongs to the chat, not to a sink: every sink of summaries

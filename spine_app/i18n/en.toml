@@ -17,6 +17,7 @@ unfold = "Expand sidebar"
 [base.nav]
 overview = "Overview"
 approvals = "Approvals"
+facts = "Unconfirmed facts"
 chats = "Chats"
 settings = "Settings"
 thalamus = "Thalamus ↗"
@@ -24,6 +25,10 @@ thalamus = "Thalamus ↗"
 [base.nav.approvals_open]
 one = "{count} approval open"
 other = "{count} approvals open"
+
+[base.nav.facts_open]
+one = "{count} fact open"
+other = "{count} facts open"
 
 # Dates and names of the filters (spine_app/web/filters.py), never the system's locale: the
 # weekdays from Monday, the months from January.
@@ -35,9 +40,6 @@ months = ["January", "February", "March", "April", "May", "June", "July", "Augus
 long_date = "{weekday}, {month} {day}"
 # A moment in local time, "14 November 2026, 09:41" ({hhmm} is the 24-hour time).
 time = "{day} {month} {year}, {hhmm}"
-# What a forge calls a pull request: GitLab a merge request, any other forge a pull request.
-pull_request = "pull request"
-merge_request = "merge request"
 
 # The name of a source format that is no proper name, by its [[sources]] format
 # (spine_app.queries.settings.FORMAT_NAMES).
@@ -114,6 +116,7 @@ tag_unlisted = "(not in the list)"
 untagged = "also chats without a tag"
 tags_locked_html = 'Locked until the <a href="{href}">Tags</a> section has a valid list; saving keeps the filter as it is.'
 init_wiki = "Create working copy"
+init_settings = "Set up settings"
 
 # Whether a key or token is set.
 [forms.secret]
@@ -327,8 +330,6 @@ error = "not sent (error): {error}"
 finish_error = "finishing failed: {error}"
 publish_failed = "Publishing failed: {error}. The next run tries again."
 pushed = "published to the branch {branch}"
-pull_request = "published as a {pr}"
-protected = "(branch protected)"
 nothing_new = "nothing to send"
 
 [overview.sink.delivered]
@@ -360,11 +361,14 @@ other = "{count} chats not sent (error)"
 one = "{count} topic page not updated (error)"
 other = "{count} topic pages not updated (error)"
 
+[overview.sink.facts_failed]
+one = "facts not reconciled ({count} error)"
+other = "facts not reconciled ({count} errors)"
+
 # What a sink does, as chips (_sink_chips.html): on the overview and in the settings.
 [chips]
 home = "Home wiki"
 direct = "publishes directly to {branch}"
-pull_request = "publishes as a {pr}"
 summaries = "gets summaries"
 whole_chats = "gets whole chats"
 manual = "approved only"
@@ -436,6 +440,46 @@ toomany = "At most {max} chats at a time."
 stale = "The approvals have changed in the meantime. Please reload the page and try again."
 unavailable = "This sink's approvals cannot be read right now (the reason is below); nothing was decided."
 
+# The unconfirmed facts page (facts.html, spine_app/web/facts.py). Its commands are also the
+# titles of the jobs they start, before the sink's name.
+[facts]
+title = "Unconfirmed facts"
+crumb = "Beta · Proposals for the wikis whose facts you decide"
+help = "Beta: how facts are matched may still change. From the facts all users share Spine proposes exact edits to pages of the wikis you maintain. Nothing is written until you say “Yes”: then Spine commits that one edit and pushes it to the wiki's branch (a local wiki without a forge only gets the commit). “No” drops the proposal; the wiki stays as it is. Below each fact is its chat: on the forge when the wiki has the chat file, else, for your own facts, the chat page here."
+confirm = "Confirm"
+reject = "Reject"
+yes = "Yes"
+no = "No"
+chat = "Chat"
+reason = "Reason"
+more_context = "More context"
+changed = "Place changed: the page no longer has this place exactly once (or cannot be read). “Match again” puts these facts back without writing anything, and the next run compares them with the page as it is then; “No” drops them."
+rematch = "Match again"
+rematch_hint = "Writes nothing into the wiki: puts these facts back, and the next run matches them against the page anew"
+reject_fact = "Mark this fact to reject it"
+reject_marked = "Reject marked"
+marked_hint = "Yes works again only after the next run: it matches the other facts against the page anew."
+no_open = "No open proposals."
+
+# In the head of a sink's card: how many proposals wait for a decision.
+[facts.open]
+one = "{count} proposal open"
+other = "{count} proposals open"
+
+# Where a fact comes from; "other" for a fact of another user.
+[facts.origin]
+observed = "seen"
+user = "said by you"
+other = "said by {user}"
+
+# Why nothing was decided (facts.ERRORS).
+[facts.errors]
+none = "No proposal is selected."
+toomany = "At most {max} proposals at a time."
+stale = "The proposals have changed in the meantime. Please reload the page and try again."
+unavailable = "The proposals cannot be read right now (the reason is below); nothing was decided."
+marked = "There is no Yes with marked facts: the edit was written for all of them. Reject the marked ones or unmark them; nothing was decided."
+
 # The chats list (chats.html, spine_app/web/chats.py). “Delete” is also the title of the job that
 # deletes.
 [chats]
@@ -480,7 +524,6 @@ save = "Save"
 saved = "Saved. Sinks that already have the chat get the text with the next run."
 not_saved = "Not saved"
 save_hint = "Applies to every sink that gets this chat; those that already have it get the correction with the next run."
-facts_hint = "Hard facts: an x in [ ] means “holds and is worth looking up”. There is room for a note behind a line. Ticked facts and their notes stay when the chat grows and the value stays the same."
 # Earlier versions of the summary (from the home wiki's git history), beside the field.
 versions_hint = "What the summary said before, newest version first; the current one is in the field. “Put into the field” replaces the text in the field; it is saved only with “Save”."
 versions_more = "Older versions are in the home wiki's git history; [app] summary_versions in spine.toml says how many are listed here."
@@ -615,6 +658,7 @@ not_running = "Saved. Thalamus is not running or does not answer."
 # Why a save could not do everything (settings.ERRORS): the home wiki could not be set up.
 [settings.errors]
 home = "The home wiki cannot be set up; logs/app.log says why. The app will try again the next time it starts."
+homeauthor = "The home wiki is not set up yet: a wiki needs an author. The app sets it up once one is set under “Sinks”, section Author."
 homelater = "The home wiki is not set up yet because a run or another action is in progress. The app sets it up the next time it starts, or you can save here again later."
 
 # A refused form never fills in a secret again: what its message adds when one was typed in.
@@ -755,8 +799,14 @@ more_key_html = "The key is kept in the instance's <code>secrets/{key_name}</cod
 more_new_key_html = "A new key replaces the old one, including an environment variable (<code>api_key_env</code>). Other settings in <code>[enrich]</code> (such as <code>timeout</code>) are set by hand; the form leaves them as they are."
 more_thinking_html = "<b>Thinking:</b> a model that thinks first uses up its output on it (<code>max_output_tokens</code>), and long chats fail. “Check” asks a short test question; if the model thinks first, “Check” turns thinking off (in <code>extra_body</code>) or raises the output limit, and writes that to spine.toml; once thinking is off, the card says “thinking off” at the top. “Check” runs by itself when you set up or switch a model here. A new model gets its own setting: when the model or address changes, the app removes the old model's setting from <code>extra_body</code>; other keys stay. If you want the model to think, don't click “Check”, and after switching models, set it up again by hand."
 advanced = "Advanced"
-server_default = "server default"
+# An empty field of the sampling table: the server decides the value.
+server_short = "server"
 default = "default {value}"
+mode_standard = "Standard"
+mode_strict = "Strict"
+# The name of a field of the table for a screen reader: parameter and row.
+sampling_field = "{key}, {mode}"
+modes_help_html = "<b>Standard</b> (<code>[enrich]</code>) is for the summaries of the chats and the topic pages, <b>Strict</b> (<code>[enrich.strict]</code>) for matching facts, which must copy text exactly: no penalty for repeating, little randomness. The rows inherit nothing from each other. An empty field in “Strict” means the app's default where it has one (<code>temperature</code> 0.2), else the server's."
 tokens_help_html = "How many tokens one call gets at most (<code>max_input_tokens</code>: longer chats are split into parts) and returns (<code>max_output_tokens</code>: a longer answer is cut off, and the chat or topic page fails). An empty field takes the default. So that both fit the model's context: <code>max_input_tokens</code> = context − 2 × <code>max_output_tokens</code> − about 4096 for the prompt; a context of 131072 with <code>max_output_tokens</code> 32768 gives about <code>max_input_tokens</code> 61440. Large topic pages need more output: a wiki of almost 1000 chats needed 32768 for its largest page."
 advanced_help_html = "How the model picks its words (sampling). Spine does not send an empty field; the server's default applies then (with vLLM, the model's <code>generation_config.json</code>). <code>temperature</code> 0 to 2, <code>top_p</code> above 0 to 1, <code>top_k</code> a whole number from 0 (0: every word), <code>min_p</code> 0 to 1, <code>presence_penalty</code> −2 to 2, <code>repetition_penalty</code> above 0 to 2 (1: none). <code>top_k</code>, <code>min_p</code> and <code>repetition_penalty</code> are not part of the OpenAI API; vLLM takes them, other servers may refuse them. What <code>extra_body</code> holds wins over these fields."
 advanced_example_html = "<b>Example Qwen</b> (the maker's values): without thinking <code>temperature</code> 0.7, <code>top_p</code> 0.8, <code>top_k</code> 20, <code>min_p</code> 0, <code>presence_penalty</code> 1.5, <code>repetition_penalty</code> 1; with thinking 1.0, 0.95, 20, 0, 0, 1. With <code>temperature</code> 0 the model always picks the most likely word; some models then repeat themselves endlessly until the answer is cut off at <code>max_output_tokens</code>."
@@ -773,6 +823,8 @@ batch = "Please enter a whole number from 1 to {max} for “Chats per update”.
 sampling_number = "Please enter a number for “{key}”, such as 0.7, or leave the field empty."
 sampling_integer = "Please enter a whole number for “{key}”, such as 20, or leave the field empty."
 tokens_integer = "Please enter a whole number for “{key}”, such as 16384, or leave the field empty."
+strict_number = "Please enter a number for “{key}” (Strict), such as 0.2, or leave the field empty."
+strict_integer = "Please enter a whole number for “{key}” (Strict), such as 20, or leave the field empty."
 
 # The core's message on a tag list in the Tags card (processing.tag_message; {message}: its
 # text, core.tags.*) as a sentence.
@@ -788,7 +840,7 @@ card = "Redo every summary"
 card_text = "Summarizes every chat anew and rewrites its chat file, for instance when a clearly better language model is available. You see what it costs first."
 open = "Continue to confirmation"
 title = "Redo every summary"
-files = "Then the chat files in the home wiki are rewritten from the new summaries. Ticked facts and their notes stay while topic, key and value stay the same."
+files = "Then the chat files in the home wiki are rewritten from the new summaries."
 pages = "Topic pages whose chats change are rewritten by the language model."
 sync = "Finally a sync: other wikis and sinks that take summaries take over the new texts."
 versions_html = "The wording changes. Every previous version stays retrievable on the chat's page under <b>Earlier versions</b>."
@@ -824,7 +876,7 @@ help = "Where your chats go: into wikis (the home wiki and others, such as a tea
 shared = "What both forms share"
 shared_approval_html = '<b>Approval: by me</b> (<code>approval = "manual"</code>): only chats you approve under “Approvals” go in; the page appears in the navigation as soon as there is such a sink.'
 shared_tags_html = "<b>Tags</b> (<code>tags</code>): only chats the language model gives a ticked tag go in, and with “also chats without a tag” those without one too; none ticked means all. What was already sent stays."
-shared_author_html = '<b>With author</b> (<code>with_author</code>) adds the name from <a href="{href}">Author</a> to every chat, so whoever shares the sink with you can see who a chat is from.'
+shared_author_html = '<b>With author</b> (<code>with_author</code>, banks only) adds the name from <a href="{href}">Author</a> to every chat, so whoever shares the bank with you can see who a chat is from. The chat files of a wiki always carry it.'
 shared_secrets_html = "<b>Tokens and keys</b> are kept in the instance's <code>secrets/</code> (a wiki's token in <code>secrets/wiki-&lt;name&gt;-token</code>, a bank's key in <code>secrets/hindsight-&lt;name&gt;-key</code>), never in spine.toml, and are never shown. Leaving a field empty keeps the current value; if you'd rather not type a value into the browser, create the file yourself and save with the field empty."
 author = "Author"
 no_author = "no author"
@@ -836,7 +888,7 @@ author_placeholder = "Jane Doe"
 author_email = "E-mail (optional)"
 author_email_placeholder = "jane@example.org"
 author_commits = "Shown as the author of every commit Spine makes in a wiki, self-declared and not checked (with a shared forge token the forge shows the token's owner as the pusher). Without an e-mail the commits take git's own."
-author_help_html = "The name every sink with “with author” adds, wiki or bank (<code>author</code> at the top of spine.toml): whoever shares a sink with you can see who a chat is from. “Remove” only works once no sink has “with author” any more."
+author_help_html = "The name in the chat files and commits of every wiki, the maintainer of a new wiki, and the name a bank with “with author” adds (<code>author</code> at the top of spine.toml): whoever shares a sink with you can see who a chat is from. Without an author there is no wiki; “Remove” only works once no wiki and no bank with “with author” needs it any more."
 edit = "Edit"
 # By hand in a sink's [sinks.<name>] ({a}, {b}: two of its keys).
 by_hand_html = "<b>By hand</b> in spine.toml: other keys of the sink's <code>[sinks.&lt;name&gt;]</code> (such as <code>{a}</code> or <code>{b}</code>) or of its connection; the form leaves them as they are."
@@ -862,6 +914,7 @@ summary_language_pages_html = "In the home wiki, <code>README.md</code>, <code>I
 home_language_by_hand = "The home wiki has a language of its own in spine.toml ({name}); it applies to its pages instead of this one."
 init_clone = "Clones the repository from {forge} into the working copy (spine wiki init)"
 init_local = "Creates the working copy as a git repository (spine wiki init)"
+init_settings = "Writes the _meta/wiki.toml into the existing working copy (spine wiki init)"
 remove_title = "Removes the entry from spine.toml; the token file and the working copy stay"
 remove_local_title = "Removes the entry from spine.toml; the working copy stays"
 next_clone = "Without a working copy, “Update now” does not write to this wiki, and the tags it brings are missing. The app clones the repository itself on saving; if that fails (the run says why), “Create working copy” tries again."
@@ -876,20 +929,43 @@ branch = "Branch"
 language = "Language of the wiki"
 language_same = "as the summaries ({name})"
 language_change_html = "After a change of language, <code>README.md</code>, <code>INDEX.md</code>, the year lists and the page headings are in the new language with the next run. The text of a page follows when the page is next rebuilt, all pages at once with <code>spine wiki regen --all</code>."
-publish = "Publish"
-direct = "directly to the branch"
-pr = "as a {pr}"
-maintain_pages = "Maintain pages"
+# The box of the topic pages for the _meta/wiki.toml that “Create working copy” writes, and in
+# the form of a wiki's settings.
+init_pages = "Build topic pages"
+init_pages_hint = "For the _meta/wiki.toml that “Create working copy” writes into the repository: whether this instance builds the topic pages; you become the maintainer. With topic pages Spine also writes README.md, INDEX.md and SCHEMA.md at the top of the repository, over files that are there; your README.md stays there only if its front matter names you as author. In a wiki without chats every folder gets a README.md too, where none of yours lies. If Spine should write no list at all, choose “no”. If the repository has a _meta/wiki.toml already, its values hold."
+init_accepts_hint = "For the same _meta/wiki.toml: what the wiki accepts. A wiki for facts only accepts facts, so that no chat summaries are pushed into it. If the repository has a _meta/wiki.toml already, its values hold."
+# A wiki's settings from its _meta/wiki.toml, a line in its row.
+settings_line = "Topic pages: {pages} · Maintainer: {maintainer} · accepts: {accepts} · Agents: {agents}"
+yes = "yes"
+no = "no"
+accepts_chats = "chat summaries"
+accepts_facts = "facts (beta)"
+accepts_none = "nothing"
+settings_missing = "no _meta/wiki.toml: “Set up settings” writes it"
+settings_error = "Settings cannot be read: {error}"
+# The form of the settings, for the maintainer only, and the title of its run.
+maintainer = "Maintainer"
+accepts = "Accepts"
+agents = "Agents may write"
+settings_hint = "The settings are in the wiki's _meta/wiki.toml, and only its maintainer changes them; only the maintainer's instance builds topic pages. “Change settings” writes, commits and publishes the file (spine wiki settings, shown in the run). Entering another maintainer hands the wiki over."
+settings_save = "Change settings"
+settings_title = "Change wiki settings"
+regen = "Rebuild all topic pages"
+regen_confirm = "Rebuilds every topic page through the LLM; costs at least one call per topic page the LLM builds, lists of links cost nothing. Continue?"
+regen_hint = "Rebuilds every topic page from all of its chats and pages (spine wiki regen --all)."
+# Without an author (card Author) there is no wiki; with a language model and no home wiki yet, the addition.
+needs_author_html = 'A wiki needs an author: the name is in its chat files and commits and is the maintainer of a new wiki. Set it in the <a href="{href}">Author</a> section first.'
+needs_author_home = "Once it is set, the app sets up the home wiki."
 pages_help_html = "The thresholds of the topic pages, in tokens estimated as for the language model; an empty field takes the default. <code>page_batch_tokens</code>: this many chats are folded onto a page per call. <code>split_tokens</code>: a larger page is split into subpages. <code>related_limit</code> and <code>related_min_shared</code>: at most this many related topics per page, each sharing this many chats. <code>split_excerpt_chars</code>: this many characters of each chat go to the call that splits a page. Rule of thumb: <code>split_tokens</code> about a third of <code>max_output_tokens</code> (card “Language model”, “Advanced”), as the model answers with the whole page as JSON; with {max_output}, about {third}."
 help_html = "The app creates the home wiki once the language model is set up: the instance's <code>wikis/home</code>, a git repository without a forge and without pages, the home of your summaries; it stays on this computer. Add other wikis here, such as a team wiki."
 name_help_html = "<b>Name:</b> the sink's name in Spine (your choice, such as wiki), not the repository's name."
 more_setup_html = "<b>Setup:</b> an additional wiki lives on a forge, Forgejo, GitLab (gitlab.com or self-hosted) or GitHub (github.com or GitHub Enterprise). Create an empty repository there (on GitLab, a project) without a README; here, choose the forge, enter its address in the browser (without <code>.git</code>, without user name or password), and save: on Forgejo <code>https://host/owner/repo</code>, on GitLab <code>https://host/group/project</code>, subgroups included, on GitHub <code>https://github.com/owner/repo</code>. Spine clones from that address (with <code>.git</code> appended). The address, the forge, the branch and the token go into the wiki's connection <code>[wikis.&lt;name&gt;]</code>, the rest into its sink <code>[sinks.&lt;name&gt;]</code>. On saving, the app clones it to the instance's <code>wikis/&lt;name&gt;</code> (<code>spine wiki init</code>, shown in the run); if that fails, say with a wrong address or without a token, “Create working copy” tries again once the error is fixed."
-more_token_html = "<b>Token:</b> on Forgejo, an access token with write access to the repository; on GitLab, a project token with the Developer role or the personal token of a user who is at least Developer in the project, each with the scopes <code>api</code> and <code>write_repository</code> (<code>read_api</code> is not enough); on GitHub, a fine-grained token for this repository only, with Contents and Pull requests: Read and write. It is kept in <code>secrets/wiki-&lt;name&gt;-token</code>."
-more_gitlab_html = "<b>GitLab:</b> the first push to an empty project needs a Maintainer: a token with the Maintainer role for the first run, or a Maintainer pushes the working copy's first commit themselves; after that, Developer is enough. “Check” cannot tell this beforehand. gitlab.com protects <code>main</code> against Developers, so changes then come as a merge request."
-more_github_html = "<b>GitHub:</b> a protected branch counts as one the token cannot push to: a refused push then comes as a pull request. Branch protection on a private repository needs GitHub Pro or Team. An admin pushes into a protected branch anyway unless the rule forbids bypassing it; on your own account you are always admin, so give Spine an account of its own if pushes should go as pull requests."
-more_publish_html = "<b>Publish:</b> “directly to the branch” writes every change straight into it; if the branch is protected, the change comes as a pull request. “as a pull request” proposes every change from the branch <code>spine/&lt;name&gt;</code>, which you or your team merge on the forge; this needs the token. GitLab calls it a merge request."
+more_token_html = "<b>Token:</b> on Forgejo, an access token with write access to the repository; on GitLab, a project token with the Developer role or the personal token of a user who is at least Developer in the project, each with the scopes <code>read_api</code> and <code>write_repository</code>; on GitHub, a fine-grained token for this repository only, with Contents: Read and write. It is kept in <code>secrets/wiki-&lt;name&gt;-token</code>."
+more_gitlab_html = "<b>GitLab:</b> the first push to an empty project needs a Maintainer: a token with the Maintainer role for the first run, or a Maintainer pushes the working copy's first commit themselves; after that, Developer is enough. “Check” cannot tell this beforehand. gitlab.com protects <code>main</code> against Developers: give the token push rights there (Maintainer, or allow Developers to push)."
+more_github_html = "<b>GitHub:</b> GitHub says of a branch only whether it is protected, not whether its rule takes the token's push (one without a required pull request does): on a protected branch “Check” warns, and a rejected push says so in the run. It fails only a token that may not push to the repository at all. For an admin it reads whether the rule includes administrators (ok when not, a failure when it does). Branch protection on a private repository needs GitHub Pro or Team; on your own account you are always admin."
+more_publish_html = "<b>Publish:</b> Spine writes every change straight into the branch, so the token needs push rights there, also on a protected branch. The review is the maintainer's: changes to human pages go as proposals that the maintainer confirms in the app."
 more_summary_language_html = "<b>Language of the summaries and the home wiki</b> (<code>[enrich] language</code>): the choice holds the shipped language packs and those in the folder <code>languages/</code> next to <code>spine.toml</code>. The other wikis take it while their language is “as the summaries”."
-more_pages_html = "<b>Maintain pages</b> (<code>maintain_pages</code>): the wiki uses the language model to write topic pages and overviews from its chats. Unticked, it only writes the chat files, for example when another instance maintains the pages of a team wiki."
+more_pages_html = "<b>Topic pages</b>: whether the wiki uses the language model to write topic pages and overviews from its chats, and which instance does it, is in its <code>_meta/wiki.toml</code> (<code>pages</code>, <code>maintainer</code>); its row shows them, and if your author is the maintainer, the form under “Edit” changes them (<code>spine wiki settings</code>). Otherwise it only writes the chat files, for example when another instance maintains the pages of a team wiki."
 more_language_html = "<b>Language of the wiki:</b> that of the topic pages, the <code>README.md</code>, the <code>INDEX.md</code> and the year lists. The chat files stay in the language of their summary."
 more_several_html = "<b>Several wikis:</b> every additional wiki copies its chat files from the home wiki (<code>home = true</code>) and needs a repository or branch of its own. If the home wiki takes only certain tags, an additional wiki can only take tags from among them."
 more_remove_html = "<b>Remove</b> only takes the entry out of spine.toml; the token file and the working copy stay. The home wiki stays as long as a language model is set up; without one, it can be removed."
@@ -937,8 +1013,11 @@ no_enrich = "The language model is no longer set up in spine.toml; without it th
 no_home_removal = "The home wiki stays: it is the home of your summaries, and the other wikis and the banks copy from it. If you remove it from spine.toml by hand, the app sets it up again at the next start."
 no_local_edit = "This wiki has no connection: the form sets up wikis with a forge (Forgejo, GitLab or GitHub); a wiki without a connection is changed by hand in spine.toml."
 unknown_forge = "Unknown forge: the app sets up wikis with {forges}."
-no_author = "Please enter a name or an e-mail. For no author, use “Remove” (possible as long as no sink has “with author”)."
+no_author = "Please enter a name or an e-mail. For no author, use “Remove” (possible as long as no wiki and no bank with “with author” needs it)."
 no_tag_list = "A tag filter needs a valid tag list: save the tags first (in the Tags section)."
+needs_author = "A wiki needs an author: the name is in its chat files and commits and is the maintainer of a new wiki. Set it in the Author section first."
+bad_maintainer = "The maintainer is a name: not empty, without a colon and without spaces at its start or end."
+no_pages_built = "This wiki does not build topic pages (topic pages: no in its _meta/wiki.toml)."
 unlisted_tags = "These tags are not in the tag list: {tags}. Add them in the Tags section first."
 
 # The Data & instance page (_settings_data.html, spine_app/web/settings/data.py): the Backup and
@@ -1026,6 +1105,11 @@ no_part = "No part chosen."
 [core.wiki]
 no_working_copy = "wiki repo {path} does not exist (run spine wiki init)"
 case = "'{found}' differs from '{expected}' only in case; rename it"
+settings_missing = "{path}: no _meta/wiki.toml; run `spine wiki init`"
+facts_kept = "{path} was changed elsewhere and could not be merged: this instance's facts stay, the other side's are gone"
+facts_author = "this wiki accepts facts: the author '{author}' cannot name the facts file _facts/NAME.json: {why}"
+chats_not_accepted = "this wiki does not accept chats (accepts in _meta/wiki.toml): {chats} chat file(s) not written; they are written later only by `spine sync --replay` once accepts has chats again"
+not_maintainer = "only the maintainer '{maintainer}' changes the settings of this wiki (you are '{author}')"
 
 [core.enrich]
 answer_cut = "output cut off at max_output_tokens{limit}: run spine check --enrich (it finds what turns the model's thinking off, or says what is left), or raise [enrich] max_output_tokens"
@@ -1122,9 +1206,7 @@ forge_missing = "{where} forge is missing; valid: {valid}"
 unknown_forge = "{where} unknown forge {forge}; valid: {valid}"
 web_url = "{where} {why}"
 not_a_branch = "{where} branch {branch} is not a branch name"
-pr_only = "{where} mode = \"pr_only\" needs a wiki connection with a token (token_env or token_file in its [wikis.NAME])"
 forge_keys_unused = "{where} {keys} not used without a wiki connection (wiki)"
-page_keys_unused = "{where} {keys} not used with maintain_pages = false (no topic pages)"
 bad_name = "{kind} name '{name}': a lowercase letter, then up to 39 lowercase letters, digits or '_'"
 sinks_not_tables = "{key} must hold one table per name ([{key}.NAME])"
 connection_keys = "{where} unknown key(s): {keys}; valid: {valid} (what a sink does with it belongs in its [sinks.NAME])"
@@ -1138,6 +1220,7 @@ format_not_source = "{where} async_sources unknown source '{source}' (a format; 
 untagged_without_tags = "{where} include_untagged needs a tags filter (tags)"
 enrich_not_table = "[enrich] must be a table"
 extra_body_not_table = "[enrich] extra_body must be a table"
+enrich_strict_not_table = "[enrich] strict must be a table"
 number_from_to = "{where} {key} must be a number from {low} to {high}"
 integer_from_to = "{where} {key} must be an integer from {low} to {high}"
 number_above_to = "{where} {key} must be a number above {low} and at most {high}"
@@ -1173,6 +1256,8 @@ source_name_taken = "[[sources]] #{number}: name '{name}' is taken by [[sources]
 summary_bank_shared = "[sinks.{name}]: same bank as '{other}'; a sink with content = \"summary\" needs a bank of its own"
 manual_bank_shared = "[sinks.{name}]: same bank as '{other}'; a sink with approval = \"manual\" needs a bank of its own"
 author_needed = "[sinks.{name}]: with_author = true needs a top-level author = \"...\" in spine.toml"
+author_missing = "[sinks.{name}]: provider '{provider}' needs a top-level author = \"...\" in spine.toml: chat files and commits carry the name"
+author_invalid = "`author` '{author}' cannot name the chat files (author: \"spine:{author}\"): {why}"
 app_not_table = "[app] must be a table"
 unknown_language = "{where} language '{language}' is no language pack; available: {valid}"
 invalid_language = "{where} language pack '{language}' cannot be used: {why}"
@@ -1190,6 +1275,7 @@ enrichment_stale = "the stored enrichment is not current"
 unreadable = "the home wiki's chat file cannot be read ({why})"
 missing = "no chat file in the home wiki yet"
 stale = "the home wiki's chat file is of an older state of the chat"
+not_spines = "the home wiki's chat file {path} is not Spine's (a person adopted it, or it has no author line): Spine passes it on to no other wiki or summary bank"
 
 # The lines of a chat's preview while its item cannot be shown yet ({reason}: why, in the
 # page's language when it is coded itself).

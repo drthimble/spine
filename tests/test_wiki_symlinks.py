@@ -11,7 +11,7 @@ from spine.wiki.repo import LINKED_FILE, LinkedFileError, write_file
 from spine.wiki.state import read_state
 from spine.wiki.topics import Rules, TopicsFileError, load_mapping, load_topics
 from tests.helpers import needs_git
-from tests.test_wiki_pages import PageBot, chats, run
+from tests.test_wiki_pages import PageBot, chat, chats, run
 from tests.wiki_helpers import BASE, Wiki
 
 SECRET = "glpat-s3cr3t-0000"
@@ -148,39 +148,44 @@ def test_a_linked_year_folder_never_loses_its_readme(tmp_path, wiki):
     assert readme.read_text(encoding="utf-8") == "the user's own readme\n"
 
 
-# --- pages/**.md and _meta/pages/**.json (the page step) ---
+# --- topic pages and _meta/pages/**.json (the page step) ---
 
 def test_orphan_page_in_a_linked_folder_is_never_deleted(tmp_path):
-    """The page of a topic that lost its page, in a pages/ folder that is a link to a folder
-    outside the working copy: the file there stays, the topic fails, its page data stays for
-    the next run."""
+    """The page of a topic that lost its page, in a folder that is a link to a folder outside
+    the working copy: it is not spine's (it is never read), so the file there stays; the scan
+    names the linked folder."""
     wiki = tmp_path / "wiki"
-    chats(wiki, "w", "web/old")
+    w = chats(wiki, "w", "web/old")
     run(wiki, PageBot())
     outside = tmp_path / "elsewhere"
-    (wiki / "pages" / "web").rename(outside)
-    (wiki / "pages" / "web").symlink_to(outside)
-    (wiki / "_meta" / "topics.toml").write_text('[topics."ai/new"]\naliases = ["web/old"]\n',
-                                                encoding="utf-8")
+    (wiki / "web").rename(outside)
+    (wiki / "web").symlink_to(outside)
+    for ref in w:
+        (wiki / "chats" / f"{ref}.md").unlink()
     report, _ = run(wiki, PageBot())
-    assert report.failures == [("web/old", LINKED_FILE)]
-    assert (outside / "old.md").is_file()
-    assert (wiki / data_path("web/old")).is_file()
+    assert (report.failures, report.deleted_paths) == ([], ())
+    assert report.unreadable_pages == (("web", LINKED_FILE),)
+    assert len(list(outside.glob("old-*.md"))) == 1
 
 
 def test_linked_page_is_never_written_through(tmp_path):
-    """A page that is a symbolic link is never read and never written through: its page fails,
-    its target stays as it was."""
+    """A topic page that is a symbolic link is never read and never written through: it is not
+    spine's (it cannot be read), its topic gets a new page next to it, the scan names it, its
+    target stays as it was."""
     wiki = tmp_path / "wiki"
     chats(wiki, "x", "ai/x")
+    run(wiki, PageBot())
     target = _outside(tmp_path, "page.md", SECRET_CHAT)
-    (wiki / "pages" / "ai").mkdir(parents=True)
-    (wiki / "pages" / "ai" / "x.md").symlink_to(target)
+    (wiki / "ai" / "x-aaaaaa.md").unlink()
+    (wiki / "ai" / "x-aaaaaa.md").symlink_to(target)
+    chat(wiki, "x4", "2026-02-01", "ai/x")
     bot = PageBot()
     report, _ = run(wiki, bot)
-    assert report.failures == [("ai/x", LINKED_FILE)]
+    assert report.failures == [] and [call.topic for call in bot.calls] == ["ai/x"]
+    assert report.unreadable_pages == (("ai/x-aaaaaa.md", LINKED_FILE),)
     assert SECRET not in repr(report) and SECRET not in repr(bot.calls)
     assert target.read_text(encoding="utf-8") == SECRET_CHAT
+    assert (wiki / "ai" / "x-bbbbbb.md").is_file()
 
 
 def test_linked_page_data_is_never_read_nor_removed(tmp_path):

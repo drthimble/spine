@@ -12,9 +12,15 @@ from spine_app.instance import open_instance
 from spine_app.queries.settings import read_settings
 from tests.app_helpers import BASE, OWN, SETTINGS_PARTS, settings_page, settings_raw
 from tests.app_html import Node, form, is_open, notes, parse
+from tests.helpers import AUTHOR, AUTHOR_LINE
+from tests.wiki_helpers import write_wiki_settings
 
 
-SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
+# A source, and the author a wiki needs (config.author_missing; the app's home wiki waits for it).
+SOURCE = ('db = "spine.db"\n' + AUTHOR_LINE
+          + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
+# The source alone, for what the author card does without one.
+SOURCE_WITHOUT_AUTHOR = SOURCE.replace(AUTHOR_LINE, "")
 
 
 @pytest.fixture
@@ -193,12 +199,13 @@ def _batch_only(client, value: str):
 
 def _home_toml(inst, enrich: str = "", home: str = "", *, pages: bool = False) -> None:
     """spine.toml with a source, [enrich] (`enrich` lines) and the home wiki (`home` lines), as
-    the app sets it up (without pages) or with `pages` (maintain_pages = true, by hand)."""
+    the app sets it up (without pages) or with `pages` (its _meta/wiki.toml with pages = true
+    and the author as its maintainer, by hand)."""
     _enrich_toml(inst, "m", enrich)
-    home_wiki = HOME_WIKI.replace("maintain_pages = false", "maintain_pages = true") if pages \
-        else HOME_WIKI
+    if pages:
+        write_wiki_settings(inst.home / "wikis" / "home")
     with inst.config_path.open("a", encoding="utf-8") as fh:
-        fh.write(home_wiki + home)
+        fh.write(HOME_WIKI + home)
 
 
 def _summary_form(node: Node) -> Node | None:
@@ -249,10 +256,11 @@ NEXT_LOCAL = ("Als Nächstes: „Arbeitskopie anlegen“ legt die Arbeitskopie a
 
 def _wiki(client, **fields):
     """Post the wiki form, named "wiki" unless given; a field given as None is not sent (an
-    unticked box). As the page sends it with the tag boxes unlocked (tags_editable);
-    tags_editable=None as it sends it with them locked."""
+    unticked box). As the page sends it with the tag boxes unlocked (tags_editable) and the box
+    of the topic pages of a wiki without working copy ticked (init_pages); tags_editable=None as
+    it sends it with them locked."""
     data = {"name": "wiki", "original_name": "", "web_url": WEB, "branch": "", "language": "",
-            "token": "", "maintain_pages": "on", "tags_editable": "1"}
+            "token": "", "tags_editable": "1", "init_pages": "on"}
     data = {key: value for key, value in (data | fields).items() if value is not None}
     return client.post(f"{BASE}/settings/wiki", data=data, headers=OWN)
 
@@ -272,6 +280,7 @@ CARDS = ["sources", "archive", "tags", "enrich", "author", "wiki", "hindsight", 
 
 HOME = "testpipelineinstall"
 COMPLETE = f"""db = "spine.db"
+author = "{AUTHOR}"
 [[sources]]
 path = "chats"
 format = "claude-chat"
@@ -356,7 +365,7 @@ def _lines(inst, key: str) -> list[str]:
 TEAM_WEB = "https://forgejo.example/team/wiki"
 # The home wiki as the app sets it up (spine_app.home_wiki.HOME_SINK).
 HOME_WIKI = ('[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
-             'home = true\nmaintain_pages = false\n')
+             'home = true\n')
 # With a language model the home wiki stays (the app would set it up again); without, it can go.
 LLM = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\ntags = "tags.txt"\n'
 
@@ -368,3 +377,6 @@ def _refusal(card: Node) -> str:
 
 
 NOT_INSTALLED = "Thalamus ist nicht installiert; installiere Spine mit Dr.Thimble neu."
+# The wiki card's note without an author (and its refusal of a wiki form).
+NEEDS_AUTHOR = ("Ein Wiki braucht einen Autor: Er steht in seinen Chat-Dateien und Commits und "
+                "ist der Maintainer eines neuen Wikis. Trag ihn zuerst im Abschnitt Autor ein.")

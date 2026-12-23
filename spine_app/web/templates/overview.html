@@ -41,8 +41,8 @@
     {% endif %}
     {% if open_approvals %}<div class="s"><a href="{{ url_for('approvals.page') }}">{{ t("overview.approvals_open", count=open_approvals) }}</a></div>{% endif %}
   </div>
-  {# The topic pages of the wiki that maintains them, by its name; "–" says why: no wiki
-     maintains pages, or it has none yet. #}
+  {# The topic pages of the wiki whose pages this instance builds, by its name; "–" says why: no
+     wiki builds its pages here, or it has none yet. #}
   <div class="stat" data-card="topics">
     <div class="k">{{ t("overview.topics", name=ov.topics_wiki) if ov.topics_wiki else t("overview.topics_plain") }}</div>
     {% if ov.topics is none %}
@@ -82,7 +82,7 @@
     {# Per sink, by its name (the home wiki, or with its provider while spine.toml has it): its
        errors each on a line of its own, then its counts above 0 (held back per reason,
        held_keys; those for reasons the app does not know summed into one part without a reason) and, for a wiki, where it published
-       (a pull request links only an http(s) address) and the pages that failed; below it the
+       and the pages that failed; below it the
        reasons of its failed chats and pages. Chats open for approval now are the targets'
        (below); `unapproved` are this run's. #}
     {% for sink in run.sinks %}
@@ -96,9 +96,8 @@
     {% if sink.publish_error %}
     <div class="s err" data-sink="{{ sink.name }}" data-mark="error">{{ label }}: {{ t("overview.sink.publish_failed", error=core_text(sink.publish_error)) }}</div>
     {% endif %}
-    {% if sink.delivered or sink.held or sink.held_by or sink.unapproved or sink.failed or sink.pushed or sink.pull_request or sink.pages_failed %}
+    {% if sink.delivered or sink.held or sink.held_by or sink.unapproved or sink.failed or sink.pushed or sink.pages_failed or sink.facts_failures %}
     {% set sep = joiner(" · ") %}
-    {% set pr_before, _, pr_after = t("overview.sink.pull_request", pr="{pr}").partition("{pr}") %}
     <div class="s" data-sink="{{ sink.name }}">{{ label }}: {% if sink.delivered %}{{ sep() }}{{ t("overview.sink.delivered", count=sink.delivered) }}{% endif %}
       {%- set unknown = namespace(n=0) %}
       {%- for reason, n in sink.held_by %}{% if reason in held_keys %}{{ sep() }}<span class="wait" data-mark="held">{{ t(held_keys[reason], count=n) }}</span>{% else %}{% set unknown.n = unknown.n + n %}{% endif %}{% endfor %}
@@ -107,14 +106,14 @@
       {%- if sink.unapproved %}{{ sep() }}{{ t("overview.sink.unapproved", count=sink.unapproved) }}{% endif %}
       {%- if sink.failed %}{{ sep() }}<span class="err" data-mark="error">{{ t("overview.sink.failed", count=sink.failed) }}</span>{% endif %}
       {%- if sink.pushed %}{{ sep() }}{{ t("overview.sink.pushed", branch=sink.pushed) }}{% endif %}
-      {%- if sink.pull_request %}{{ sep() }}{{ pr_before }}{% if sink.pull_request_link %}<a href="{{ sink.pull_request_link }}" target="_blank" rel="noreferrer">{{ sink.forge|pr_term }}</a>{% else %}{{ sink.forge|pr_term }}{% endif %}{{ pr_after }}{% if sink.fallback %} {{ t("overview.sink.protected") }}{% endif %}{% endif %}
-      {%- if sink.pages_failed %}{{ sep() }}<span class="err" data-mark="error">{{ t("overview.sink.pages_failed", count=sink.pages_failed) }}</span>{% endif %}</div>
+      {%- if sink.pages_failed %}{{ sep() }}<span class="err" data-mark="error">{{ t("overview.sink.pages_failed", count=sink.pages_failed) }}</span>{% endif %}
+      {%- if sink.facts_failures %}{{ sep() }}<span class="err" data-mark="error">{{ t("overview.sink.facts_failed", count=sink.facts_failures|length) }}</span>{% endif %}</div>
     {% elif not sink.error and not sink.finish_error and not sink.publish_error %}
     <div class="s" data-sink="{{ sink.name }}">{{ label }}: {{ t("overview.sink.nothing_new") }}</div>
     {% endif %}
-    {% if sink.failures or sink.page_failures %}
+    {% if sink.failures or sink.page_failures or sink.facts_failures %}
     <details class="reasons" data-reasons="sink:{{ sink.name }}"><summary>{{ t("overview.reasons") }}</summary>
-      <ul>{% for failure in sink.failures %}<li>{{ failure.title }}: {{ core_text(failure.reason) }}</li>{% endfor %}{% for page in sink.page_failures %}<li>{{ page }}</li>{% endfor %}</ul>
+      <ul>{% for failure in sink.failures %}<li>{{ failure.title }}: {{ core_text(failure.reason) }}</li>{% endfor %}{% for page in sink.page_failures %}<li>{{ page }}</li>{% endfor %}{% for entry in sink.facts_failures %}<li>{{ entry }}</li>{% endfor %}</ul>
     </details>
     {% endif %}
     {% endfor %}

@@ -5,12 +5,13 @@ file. Reading the front matter back is tolerant of YAML-style hand edits; for a 
 what the topic model relies on, so a broken file is reported, never half read. Splitting a page
 changes the labels of its chats: only the `topics` line is rewritten (rewrite_topics, split_labels),
 and a chat file written anew or relabeled from its enrichment (relabel_chats) keeps the labels a
-split gave it (keep_split_labels). Another wiki copies the chat file of the home wiki
-(home_chat_file), with its own author line (set_author) and the labels of the enrichment
+split gave it (keep_split_labels). A chat file's first front matter line is its author,
+`spine:<name>` (authors.chat_author), the user whose chat it is. Another wiki copies the chat file
+of the home wiki (home_chat_file), author line included, with the labels of the enrichment
 (chat_labels); a summary sink sends its body (chat_file_body), and a page keeps the fingerprint of
-the body of each source (body_fingerprint). `spine wiki edit` replaces the body of a home wiki's
-chat file (replace_body). A home wiki's chat file written anew for a grown chat keeps the ticks
-of its hard facts and the notes behind them (keep_ticks)."""
+the body of each source (fingerprint of body_of). `spine wiki edit` replaces the body of a home
+wiki's chat file (replace_body). A chat file holds no hard facts: they go to the instance's
+`_facts/<author>.json` of every wiki whose _meta/wiki.toml has facts in its accepts."""
 from __future__ import annotations
 
 import hashlib
@@ -22,31 +23,30 @@ from pathlib import Path
 from string import Template
 from typing import Any
 
-from spine.enrich.schema import FACT_ORIGIN, FACT_STATUS, TOPIC_PATH
+from spine.enrich.schema import TOPIC_PATH
 from spine.enrich.store import Enrichment, is_current
 from spine.errtext import os_reason
 from spine.log import content_fingerprint
 from spine.messages import CodedError, CodedText, Message, coded_text
 from spine.schema import Event, iso_day
 from spine.template import load_template
+from spine.wiki.authors import chat_author, kind_of, owned_by_spine
+from spine.wiki.frontmatter import (FrontMatterError, front_matter_end, front_matter_lines,
+                                    parse_front_matter, parse_page_front_matter)
 from spine.wiki.repo import LinkedFileError, first_link, read_wiki_file, write_file
 from spine.wiki.topics import ChatRecord, normalize_label
 
 # The placeholders of a chat template, in the order of the shipped ones; $summary is required.
 _PLACEHOLDERS = ("title", "source", "chat_date", "summary", "decisions", "state_changes",
-                 "rejected", "open_questions", "hard_facts")
+                 "rejected", "open_questions")
 # The keys a chat file must have; those besides `topics` (and `title` and `author`, if present)
-# are strings.
+# are strings. Whose a file is decides spine.wiki.authors: scan_chats leaves one without a chat
+# author (a human page).
 _REQUIRED = ("chat_id", "chat_date", "content_fingerprint", "topics")
 _STRINGS = ("chat_id", "chat_date", "content_fingerprint", "title", "author")
 # What a chat file or page shows for nothing: an empty list or struck-through field, an empty
 # related line, an unknown date.
 NONE = "—"
-
-
-class FrontMatterError(ValueError):
-    """Raised on a file without a front matter or a chat file with one the wiki cannot use; the
-    message names the line, key or label."""
 
 
 # What reading a chat, page or data file can raise.
@@ -67,8 +67,8 @@ class ChatFile:
 
 def load_chat_template(path) -> str:
     """Read a chat template (UTF-8) and check its string.Template placeholders: `$title`,
-    `$source`, `$chat_date`, `$summary`, `$decisions`, `$state_changes`, `$rejected`,
-    `$open_questions` and `$hard_facts` (or `${title}` ...) are allowed, `$summary` must be used;
+    `$source`, `$chat_date`, `$summary`, `$decisions`, `$state_changes`, `$rejected`
+    and `$open_questions` (or `${title}` ...) are allowed, `$summary` must be used;
     `$$` is a literal `$`; braces need no escaping. Returns the text as written, placeholders not
     yet filled in. Raises TemplateFileError (spine.template) on a `$` that starts no placeholder,
     an unknown placeholder or a missing `$summary`; OSError and UnicodeDecodeError from reading
@@ -102,21 +102,23 @@ def front_matter_line(key: str, value) -> str:
     return f"{key}: {_YAML_UNSAFE.sub(lambda m: f'\\u{ord(m[0]):04x}', text)}"
 
 
-def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatFile:
+def render_chat_file(e: Enrichment, events: list[Event], template: str, *,
+                     author: str) -> ChatFile:
     """The chat file of `e` and the chat's (non-empty) `events`: the front matter, a blank line,
-    then `template` (a checked chat template text) filled in. The topics are the enrichment's
-    raw labels, the primary ones first; `updated` is the date of the chat's last message (the
-    date of `chat_date`), as Thalamus reads a page's age. `$title` is on one line (whitespace runs
-    made one space; the front matter keeps the title as it is); `$chat_date` is the date only;
+    then `template` (a checked chat template text) filled in. The front matter starts with
+    `author: "spine:<author>"` (chat_author; `author` is spine.toml's, the user whose chat it
+    is). The topics are the enrichment's raw labels, the primary ones first; `updated` is the
+    date of the chat's last message (the date of `chat_date`), as Thalamus reads a page's age.
+    `$title` is on one line (whitespace runs made one space; the front matter keeps the title as
+    it is); `$chat_date` is the date only;
     every list becomes one line per entry (whitespace runs in its fields made one space; no topic
     prefix for a record whose topic is ""; an empty struck-through field is `—`), or `—` when it
-    is empty. A hard fact is a task-list line with its topic and key in bold (_hard_fact)."""
+    is empty. The enrichment's hard facts are not in the file."""
     result = e.result
     source = events[0].source
-    front = {"type": "chat", "chat_id": e.document_id, "source": source, "title": e.title,
-             "chat_date": e.chat_date, "updated": e.chat_date[:10],
-             "content_fingerprint": e.content_fp,
-             "tags": list(e.tags), "topics": chat_labels(e)}
+    front = {"author": chat_author(author), "chat_id": e.document_id, "source": source,
+             "title": e.title, "chat_date": e.chat_date, "updated": e.chat_date[:10],
+             "content_fingerprint": e.content_fp, "tags": list(e.tags), "topics": chat_labels(e)}
     head = "".join(front_matter_line(key, value) + "\n" for key, value in front.items())
     body = Template(template).substitute(
         title=one_line(e.title), source=source, chat_date=e.chat_date[:10],
@@ -124,29 +126,10 @@ def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatF
         decisions=_lines(result["decisions"], _decision),
         state_changes=_lines(result["state_changes"], _state_change),
         rejected=_lines(result["rejected"], _rejected),
-        open_questions=_lines(result["open_questions"], lambda question: f"- {question}"),
-        hard_facts=_lines(result["hard_facts"], _hard_fact))
+        open_questions=_lines(result["open_questions"], lambda question: f"- {question}"))
     path, *fallbacks = chat_paths(e.document_id, min(event.ts for event in events))
     return ChatFile(path, e.document_id, e.content_fp, f"---\n{head}---\n\n{body}",
                     tuple(fallbacks))
-
-
-def parse_front_matter(text: str) -> dict:
-    """The front matter of a file: the `key: value` lines between a first line `---` and the next
-    line `---` (blank lines and `#` comments skipped). A value is read as JSON; failing that,
-    `[a, b]` is a list of the unquoted items and anything else the text as a string, so
-    YAML-style hand edits stay readable. No key is required. Raises FrontMatterError on no front
-    matter or a line that is no `key: value` (naming the line)."""
-    lines, end = _front_matter(text)
-    front: dict = {}
-    for number, line in enumerate(lines[1:end], start=2):
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        key, sep, value = line.partition(":")
-        if not sep or not key.strip():
-            raise FrontMatterError(f"line {number}: {line.strip()!r} is not key: value")
-        front[key.strip()] = _value(value.strip())
-    return front
 
 
 def rewrite_topics(text: str, labels: Sequence[str]) -> str:
@@ -161,30 +144,25 @@ def rewrite_topics(text: str, labels: Sequence[str]) -> str:
     return _set_key(text, "topics", list(labels))
 
 
-def set_author(text: str, author: str) -> str:
-    """`text` (a file with front matter) with the front matter line `author: <author as JSON>`:
-    every `author` line there is rewritten (as rewrite_topics rewrites `topics`), and without
-    one, the line is added as the last before the closing `---`, ending as the front matter's
-    lines do (CRLF after a first line `---` with CRLF). Every other byte stays, CRLF included;
-    read the file with `read_bytes().decode()`. Raises FrontMatterError on what
-    parse_front_matter refuses, a missing front matter too."""
-    parse_front_matter(text)
-    return _set_key(text, "author", author)
-
-
 def find_chat_file(repo: Path, document_id: str, first_ts: str) -> tuple[str, str] | None:
     """The chat file of `document_id` in the wiki at `repo`: of the chat's names (chat_paths of
     `first_ts`, the chat's oldest event), in their order, the first file whose front matter has
     `chat_id` `document_id`, as (its path relative to the repo with `/`, its text); None without
-    one. A file is read as bytes and decoded as UTF-8, so CRLF stays. A file under one of the
-    names that cannot be read (a symbolic link too, refused unread: read_wiki_file) raises one of
-    READ_ERRORS before a later name is tried: it may be the chat's own (as in WikiSink.upsert)."""
+    one. A file is read as bytes and decoded as UTF-8, so CRLF stays. A file that is not spine's
+    (authors.owned_by_spine: a person adopted it) is told before its head is read as a chat
+    file's (chat_head): it is the chat's when is_theirs says so. A file under one of the names that
+    cannot be read (a symbolic link too, refused unread: read_wiki_file) raises one of READ_ERRORS
+    before a later name is tried: it may be the chat's own (as in WikiSink.upsert)."""
     for name in chat_paths(document_id, first_ts):
         file = Path(repo) / name
         if not file.exists():
             continue
         text = read_wiki_file(Path(repo), file)
-        if read_front_matter(text)["chat_id"] == document_id:
+        head, front = chat_head(text)
+        if front is None:
+            if is_theirs(head, {document_id}, mine=True):
+                return name, text
+        elif front["chat_id"] == document_id:
             return name, text
     return None
 
@@ -193,21 +171,35 @@ def home_chat_file(home: Path, document_id: str,
                    events: list[Event]) -> tuple[str | None, str | None]:
     """The home wiki's (`home`) chat file of the chat as it is now (its `events`, not empty), as
     (its text, None), read by find_chat_file (bytes decoded as UTF-8, so CRLF stays); else
-    (None, the reason): it cannot be read under one of the chat's names, there is none yet, or
-    it is of an older state of the chat (another content fingerprint than `events`). Read by
-    every sink that takes the home wiki's chat files: another wiki (WikiSink._copy) and a summary
-    sink (HindsightSummarySink.render_chat), which raise ChatNotRendered with it. The reason is a
-    CodedText of chat_file.unreadable, .missing or .stale."""
+    (None, the reason): it cannot be read under one of the chat's names, there is none yet, it
+    is not spine's (a person adopted it, or it has no `author`: authors.owned_by_spine), or it
+    is of an older state of the chat (another content fingerprint than `events`). Read by every
+    sink that takes the home wiki's chat files: another wiki (WikiSink._copy) and a summary sink
+    (HindsightSummarySink.render_chat), which raise ChatNotRendered with it, ChatNotDeliverable
+    for a file not spine's (not_deliverable). The reason is a CodedText of chat_file.unreadable,
+    .missing, .not_spines or .stale."""
     try:
         found = find_chat_file(home, document_id, min(event.ts for event in events))
-        front = None if found is None else read_front_matter(found[1])
+        if found is None:
+            return None, coded_text(Message("chat_file.missing", {}))
+        if not owned_by_spine(found[1]):
+            return None, coded_text(Message(NOT_SPINES, {"path": found[0]}))
+        front = read_front_matter(found[1])
     except READ_ERRORS as exc:
         return None, coded_text(Message("chat_file.unreadable", {"why": exc}))
-    if found is None:
-        return None, coded_text(Message("chat_file.missing", {}))
     if front["content_fingerprint"] != content_fingerprint([event.id for event in events]):
         return None, coded_text(Message("chat_file.stale", {}))
     return found[1], None
+
+
+# home_chat_file's reason for a home wiki's chat file that is not spine's: never passed on.
+NOT_SPINES = "chat_file.not_spines"
+
+
+def not_deliverable(reason: CodedText | None) -> bool:
+    """Whether home_chat_file's `reason` says the chat is never passed on from the home wiki
+    (NOT_SPINES: its file there is a person's), as opposed to not yet."""
+    return reason is not None and any(m.code == NOT_SPINES for m in reason.messages)
 
 
 class ChatNotRendered(CodedError, RuntimeError):
@@ -221,21 +213,40 @@ class ChatNotRendered(CodedError, RuntimeError):
         RuntimeError.__init__(self, f"{document_id}: {self.message.text}")
 
 
+class ChatNotDeliverable(ChatNotRendered):
+    """The home wiki's chat file of a chat is not spine's (NOT_SPINES: a person adopted it, or
+    it has no `author`): another wiki and a summary sink never take it, as Spine passes on no
+    person's text under its own name. The runner names the chat once (SyncSummary.skipped)
+    instead of retrying it; it comes back only when the chat changes."""
+
+
 def chat_file_body(text: str) -> str:
     """The body of a chat file `text`: everything after the line `---` that closes its front
     matter, CRLF made LF, trimmed at both ends, ending in exactly one `\\n`. What a summary sink
     sends (HindsightSummarySink): the front matter (chat id, fingerprint, labels) would be noise
     to the bank's extraction. Raises FrontMatterError without a front matter."""
-    lines, end = _front_matter(text)
-    return "\n".join(lines[end + 1:]).replace("\r\n", "\n").strip() + "\n"
+    front_matter_lines(text)
+    return _normal(body_of(text))
 
 
-def body_fingerprint(text: str) -> str:
-    """The SHA-256 (hex) of the body of a chat file `text` (chat_file_body: LF line ends,
-    trimmed; the front matter does not count). A page keeps it per source (PageData.sources), so
-    a changed summary (corrected by hand, or written anew for a grown chat) rebuilds the page,
-    and other labels or an author line do not. Raises FrontMatterError without a front matter."""
-    return hashlib.sha256(chat_file_body(text).encode("utf-8")).hexdigest()
+def body_of(text: str) -> str:
+    """`text` without its front matter (closed as front_matter_end reads it), as written; the
+    whole text without one."""
+    lines = text.split("\n")
+    end = front_matter_end(lines)
+    return text if end is None else "\n".join(lines[end + 1:])
+
+
+def fingerprint(body: str) -> str:
+    """The SHA-256 (hex) of a file's `body` (body_of) with LF line ends, trimmed, ending in one
+    `\\n`, so the front matter and CRLF do not count. A page keeps it per source
+    (PageData.sources), so a changed summary or page (corrected by hand, or written anew for a
+    grown chat) rebuilds the page, and other labels or an author line do not."""
+    return hashlib.sha256(_normal(body).encode("utf-8")).hexdigest()
+
+
+def _normal(body: str) -> str:
+    return body.replace("\r\n", "\n").strip() + "\n"
 
 
 class EmptyBody(CodedError, ValueError):
@@ -252,84 +263,12 @@ def replace_body(text: str, body: str) -> str:
     in exactly one line end. The front matter stays byte for byte. What `spine wiki edit` writes
     into the home wiki: a summary corrected by hand. Raises FrontMatterError without a front
     matter, EmptyBody (a ValueError, "empty body") on a body of whitespace only."""
-    lines, end = _front_matter(text)
+    lines, end = front_matter_lines(text)
     body = body.replace("\r\n", "\n").strip()
     if not body:
         raise EmptyBody()
     eol = "\r\n" if lines[0].endswith("\r") else "\n"
     return "\n".join(lines[:end + 1]) + "\n" + eol + body.replace("\n", eol) + eol
-
-
-def keep_ticks(new_text: str, old_text: str) -> str:
-    """`new_text` (a chat file written anew for a grown chat or by WikiSink.rewrite) with the
-    ticks of `old_text` (the file it replaces) put back, in the body only; the front matter stays
-    byte for byte. A line `- [ ] <rest>` of the new body whose `rest` ends in a closed group of
-    parentheses (a hard fact: `(kind; scope; status; origin)`) has a head: everything before the
-    ` (` that opens that group, counted from the back, i.e. ``**topic key**: `value` ``
-    (``**key**: `value` `` without a topic). The first line of the old body (`\\r` dropped) that is
-    `- [x] ` or `- [X] `, the head, ` (` and its group (ending in `; <status>; <origin>)`, else
-    where its parentheses balance) gives the line its tick and its note, the rest of that line
-    behind the group, as written: the line becomes `- [x] <rest><note>`. So a fact keeps tick
-    and note while its topic, key and value stay, whatever its group says; another value loses
-    them. Only a line starting with `- [ ] ` is ticked (an indented one is not), and a note on a
-    line of its own is not carried over. Raises FrontMatterError when either text has no front
-    matter."""
-    old_lines, old_end = _front_matter(old_text)
-    ticked = [line.removesuffix("\r") for line in old_lines[old_end + 1:]
-              if line.startswith(("- [x] ", "- [X] "))]
-    lines, end = _front_matter(new_text)
-    for i in range(end + 1, len(lines)):
-        if not lines[i].startswith("- [ ] "):
-            continue
-        rest = lines[i][len("- [ ] "):]
-        head = _fact_head(rest)
-        if head is None:
-            continue
-        note = next((n for n in (_note_after(old, head) for old in ticked) if n is not None),
-                    None)
-        if note is not None:
-            lines[i] = f"- [x] {rest}{note}"
-    return "\n".join(lines)
-
-
-def _fact_head(rest: str) -> str | None:
-    """Everything of `rest` before the ` (` that opens the group of parentheses it ends in,
-    counted from the back; None when it ends in none or no space comes before its `(`."""
-    if not rest.endswith(")"):
-        return None
-    depth = 0
-    for i in range(len(rest) - 1, -1, -1):
-        depth += {")": 1, "(": -1}.get(rest[i], 0)
-        if depth == 0:
-            return rest[:i - 1] if i and rest[i - 1] == " " else None
-    return None
-
-
-# The end of a hard fact's group: _hard_fact writes its status and origin last,
-# `…; <status>; <origin>)`.
-_GROUP_END = re.compile("; (?:" + "|".join(map(re.escape, FACT_STATUS)) + "); (?:"
-                        + "|".join(map(re.escape, FACT_ORIGIN)) + r")\)")
-
-
-def _note_after(line: str, head: str) -> str | None:
-    """The rest of `line` behind the group that the ` (` after `- [x] <head>` (or `- [X] `)
-    opens: the group ends at its last two fields, `; <status>; <origin>)`, so a scope with a
-    `)` or `(` of its own does not move its end; a group changed by hand so that it has no
-    such end closes where its parentheses balance, counted forward. None when the line does
-    not start so or the group never closes."""
-    start = next((p + head + " (" for p in ("- [x] ", "- [X] ")
-                  if line.startswith(p + head + " (")), None)
-    if start is None:
-        return None
-    end = _GROUP_END.search(line, len(start))
-    if end is not None:
-        return line[end.end():]
-    depth = 1
-    for j in range(len(start), len(line)):
-        depth += {"(": 1, ")": -1}.get(line[j], 0)
-        if depth == 0:
-            return line[j + 1:]
-    return None
 
 
 def split_labels(labels: Sequence[str], replaced: Collection[str], new: str) -> list[str]:
@@ -392,9 +331,9 @@ def relabel_chats(root: Path, enrichment_of: Callable[[str], Enrichment | None],
     enrichment `enrichment_of(chat_id)`, the primary ones first, with the splits of the file kept
     (keep_split_labels; `topic_of` maps a label to its topic). A file whose enrichment is not
     current for it (is_current: missing, made from other content than the file's `content_fp`,
-    or by another ENRICH_VERSION) is skipped. Only the `topics` line is rewritten
-    (rewrite_topics), only when the labels differ, and every other byte stays, CRLF included.
-    Returns the counts `relabeled`, `unchanged` and `skipped`."""
+    or by another ENRICH_VERSION) is skipped; scan_chats reads no file a human adopted. Only the
+    `topics` line is rewritten (rewrite_topics), only when the labels differ, and every other
+    byte stays, CRLF included. Returns the counts `relabeled`, `unchanged` and `skipped`."""
     root = Path(root)
     counts = {"relabeled": 0, "unchanged": 0, "skipped": 0}
     chats, _ = scan_chats(root)
@@ -420,7 +359,31 @@ def read_front_matter(text: str) -> dict:
     or `author`) that is no string, a `chat_date` whose first 10 characters are no ISO date (the
     topic model counts days between chat dates), `topics` that is no list of strings, or a label
     that does not normalise to a topic path."""
-    front = parse_front_matter(text)
+    return _checked(parse_front_matter(text))
+
+
+def chat_head(text: str) -> tuple[dict, dict | None]:
+    """The front matter of a file under a chat file's name, read once: (`head`,
+    parse_front_matter's, and `front`, read_front_matter's when the file is spine's
+    (authors.owned_by_spine), else None). Ownership comes first: the head of a file a person adopted
+    need not be a chat file's (is_theirs). Raises FrontMatterError as read_front_matter does."""
+    head = parse_front_matter(text)
+    if kind_of(head.get("author")) not in ("chat", "topic"):
+        return head, None
+    return head, _checked(head)
+
+
+def is_theirs(head: dict, ids: Collection[str], *, mine: bool) -> bool:
+    """Whether a file that is not spine's, its front matter `head` (parse_front_matter: a
+    person's, so it need not be a chat file's), is the file of a chat of `ids`: its `chat_id`
+    is one of them, or it has no string `chat_id` (a person trimmed the head) and lies under
+    one of the chat's names (`mine`)."""
+    chat_id = head.get("chat_id")
+    return chat_id in ids if isinstance(chat_id, str) else mine
+
+
+def _checked(front: dict) -> dict:
+    """`front`, checked as read_front_matter's."""
     for key in _REQUIRED:
         if key not in front:
             raise FrontMatterError(f"{key}: missing")
@@ -448,12 +411,15 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
     the first readable file in path order; every later file with it is unreadable as a
     duplicate. Paths are relative to `repo`, with `/`; a reason never names a machine path.
     Every label of a record normalises to a topic path (read_front_matter checks it); labels are
-    kept as written, a missing title is "". `body_fp` is the file's body_fingerprint. A file
+    kept as written, a missing title is "". `body_fp` is the fingerprint of its body. A file
     that is a symbolic link, lies in a linked folder or outside `repo` is never opened
     (read_wiki_file); it is unreadable under the path of the first link (first_link), once per
     link, so a linked `chats` never shows the names in its target. A linked folder below
     `chats` is not entered at all (`**` follows no link). A file is read as every chat file is
-    (read_wiki_file: bytes decoded as UTF-8, so CRLF stays)."""
+    (read_wiki_file: bytes decoded as UTF-8, so CRLF stays). A file whose front matter can be
+    read as a person's page's (parse_page_front_matter) and whose `author` is no chat file's
+    (authors.kind_of: a person adopted it, or it has none) is a human page, whatever is left of
+    its head: neither a record nor unreadable. A record's `author` is the file's, trimmed."""
     repo = Path(repo)
     records: list[ChatRecord] = []
     unreadable: list[tuple[str, str]] = []
@@ -465,6 +431,8 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
         path = file.relative_to(repo).as_posix()
         try:
             text = read_wiki_file(repo, file)
+            if kind_of(parse_page_front_matter(text).get("author")) != "chat":
+                continue
             front = read_front_matter(text)
         except LinkedFileError as exc:
             # Named by the link, once: a linked folder must not list its target's file names.
@@ -490,7 +458,8 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
                                   title=front.get("title", ""), chat_date=front["chat_date"],
                                   labels=tuple(front["topics"]),
                                   content_fp=front["content_fingerprint"],
-                                  body_fp=body_fingerprint(text)))
+                                  body_fp=fingerprint(body_of(text)),
+                                  author=front["author"].strip()))
     return records, unreadable
 
 
@@ -514,53 +483,17 @@ def struck(text: str) -> str:
     return f"~~{text}~~" if text else NONE
 
 
-def front_matter_end(lines: list[str]) -> int | None:
-    """The index of the line `---` that closes the front matter of a file split into `lines` (at
-    `\\n`, so `\\r` stays on them): the first line `---` after the first one, if the first one is
-    `---` (blanks at their end ignored); else None."""
-    if lines[0].rstrip() != "---":
-        return None
-    return next((i for i, line in enumerate(lines) if i and line.rstrip() == "---"), None)
-
-
 def _set_key(text: str, key: str, value) -> str:
     """`text` with each front matter line of `key` made `key: <value as JSON>` (its line end
-    kept), or, without one, that line added as the last before the closing `---`, with the line
-    end of the opening `---`. Every other byte stays. Raises FrontMatterError without a front
-    matter."""
+    kept). Every other byte stays. Raises FrontMatterError without a front matter."""
     line = front_matter_line(key, value)
-    lines, end = _front_matter(text)
-    found = False
+    lines, end = front_matter_lines(text)
     for i in range(1, end):
         # A comment's key starts with `#`, so it is never `key`.
         name, sep, _ = lines[i].partition(":")
         if sep and name.strip() == key:
             lines[i] = line + ("\r" if lines[i].endswith("\r") else "")
-            found = True
-    if not found:
-        lines.insert(end, line + ("\r" if lines[0].endswith("\r") else ""))
     return "\n".join(lines)
-
-
-def _front_matter(text: str) -> tuple[list[str], int]:
-    """The lines of `text` (split at `\\n`, so `\\r` stays on them) and the index of the line `---`
-    that closes its front matter. Raises FrontMatterError without a front matter."""
-    lines = text.split("\n")
-    end = front_matter_end(lines)
-    if end is None:
-        raise FrontMatterError("no front matter (a line --- at the top, closed by another ---)")
-    return lines, end
-
-
-def _value(written: str):
-    try:
-        return json.loads(written)
-    except ValueError:
-        pass
-    if written.startswith("[") and written.endswith("]"):
-        inner = written[1:-1].strip()
-        return [item.strip() for item in inner.split(",")] if inner else []
-    return written
 
 
 def _lines(items: list, line: Callable[[Any], str]) -> str:
@@ -593,16 +526,3 @@ def _state_change(s: dict) -> str:
 
 def _rejected(r: dict) -> str:
     return _bullet(r["topic"], f"{struck(r['option'])}: {r['reason']}")
-
-
-def _hard_fact(f: dict) -> str:
-    """A task-list line, whose box the reader ticks when correcting the summary:
-    ``- [ ] **<topic> <key>**: `<value>` (<kind>; <scope>; <status>; <origin>)``, the topic left
-    out for a chat without topics, the scope when it is empty. The bold text is the fact's key
-    for Thalamus (`- **Key**: Value`, a box allowed before it), so a `*` in it is written as the
-    entity `&#42;` (Markdown shows `*`): a star would end the bold text early, and `\\*` does too
-    when the key ends in one (`\\***`)."""
-    context = "; ".join([f["kind"], *([f["scope"]] if f["scope"] else []), f["status"],
-                         f["origin"]])
-    key = f"{f['topic']} {f['key']}" if f["topic"] else f["key"]
-    return f"- [ ] **{key.replace('*', '&#42;')}**: `{f['value']}` ({context})"

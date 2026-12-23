@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from spine.wiki import git
-from spine.wiki.chatfile import FrontMatterError, chat_file_body
+from spine.wiki.chatfile import chat_file_body
+from spine.wiki.frontmatter import FrontMatterError
 
 # What `git log` writes per commit: a record separator, then hash, committer date (strict ISO
 # 8601) and subject, split by a unit separator.

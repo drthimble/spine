@@ -2,42 +2,61 @@
 
 spine writes this wiki from AI chats: one file per chat with its summary, and one generated page
 per topic that summarises the summaries. spine rewrites this file and `wiki-schema.toml` on every
-run; edits to them are lost.
+run; edits to them are lost, all but the `ignore` line of `wiki-schema.toml` (below).
+
+The first front matter line of a page, `author`, says whose it is: `spine:<name>` a chat file of
+the person `<name>`, `spine` a topic page, `agent:<client>` a page an agent wrote, a name alone (or
+no `author`) a page of a person. spine writes only its chat files (`author: spine:<name>`), its
+topic pages (`author: spine`) and the files of the layout below. A page of a person or an agent
+lies anywhere except `chats/` and the folders starting with `_`, in folders as you need them, and
+spine never writes it.
 
 ## Layout
 
 ```text
-README.md                       entry: newest topics, the top topics per tag
-INDEX.md                        index: the topic pages per tag as a tree, the topic candidates
-                                with several chats
+README.md                       entry: newest topics, the top topics per tag, the index pages
+                                people wrote (a folder's README.md)
+INDEX.md                        index: the topic pages per tag as a tree, each with its pages of
+                                people and agents by their folders, the topic candidates with
+                                several chats
 SCHEMA.md                       this file
-wiki-schema.toml                page types for Thalamus' wiki check
+wiki-schema.toml                the kinds of pages, for Thalamus' wiki check
 chats/<year>/README.md          the chats of a year, newest first
+<folder>/README.md              in a wiki that takes no chats: the pages and the folders of a
+                                folder, written by spine where no README.md lies
 chats/<year>/<source>-<id>.md   one file per chat (the first 8 characters of its id; 12 or the
                                 whole id when another chat holds the name)
-pages/<tag>/<topic>[/<subtopic>…].md   one generated page per topic, any depth
-notes/…                         your own pages; spine never touches them
+<folder>/<topic>-<suffix>.md    a topic page, in a folder as spine made it; spine never moves it,
+                                you may
+_meta/wiki.toml                 the settings: maintainer, accepts, pages, agents
 _meta/topics.toml               topics by hand; always wins
 _meta/tags.txt                  by hand, optional: the tags this wiki brings along
 _meta/mapping.toml              where spine put every other topic label
+_meta/paths.toml                where each topic page lies, written by spine
 _meta/review.md                 what wants a look: new topics, merges, pages written, problems
 _meta/candidates.md             the topic candidates with few chats, linked from INDEX.md
 _meta/pages/<topic>.json        the content and the sources of each generated page
+_facts/<author>.json            the facts a person shares with this wiki (accepts facts), spine's
+                                internals: one file per author
 ```
 
 All names are kebab-case, all links relative. Front matter is one `key: <JSON>` line per key,
-which is valid YAML. Every `README.md` and `INDEX.md` is an index page without front matter.
+which is valid YAML. Every `README.md` and `INDEX.md` is an index page; the ones at the top and
+the year lists have no front matter, a folder's list by spine has `author: "spine"`.
+
+A wiki that takes no chats (`accepts` in `_meta/wiki.toml` has no `chats`) is listed by its
+folders: `README.md` at the top and in every folder lists the pages there and the folders, each
+linked to its own `README.md`, and `INDEX.md` lists every page with its `description` and the
+date of its last review. Spine leaves a `README.md` a person wrote in a folder as it is;
+the one at the top it leaves only if its front matter names a person as `author`. Such a wiki has no list of links as a topic's page.
 
 ## Chat files
 
-A chat file holds the chat's summary, decisions, state changes, rejected options, open questions
-and hard facts. Each hard fact is one line with a box, its topic and key in bold:
-``- [ ] **<topic> <key>**: `<value>` (<kind>; <scope>; <status>; <origin>)`` (no topic for a chat
-without topics, no scope when it is unclear). Whoever corrects the summary ticks the facts that
-hold and are worth looking up, and may add a note behind the parenthesis. Its front matter has
-`type: "chat"`, `chat_id`, `source`, `title`, `chat_date`, `updated` (the date of the chat's last
-message), `content_fingerprint`, `tags`, `topics`, the chat's topic labels, and `author`, the
-name of the person whose chat it is, when their spine sets it.
+A chat file holds the chat's summary, decisions, state changes, rejected options and open
+questions; it carries no hard facts. Its front matter has `author: "spine:<name>"`, `<name>`
+being the person whose chat it is (the `author` of their spine), `chat_id`, `source`, `title`,
+`chat_date`, `updated` (the date of the chat's last message), `content_fingerprint`, `tags` and
+`topics`, the chat's topic labels.
 
 spine writes a chat file once and rewrites it only when the chat itself changes (a new
 `content_fingerprint`). Until then the file is yours to edit, unless it is a copy (below):
@@ -47,25 +66,70 @@ splits a page into subpages or relabels a chat.
 
 In a wiki that copies its chat files from another wiki (its owner's home wiki), each such file
 is a copy: correct it in that wiki. The owner's next run makes the copy equal to the file there
-again and overwrites changes made to it here, all but the `topics` line. A chat file with an
-`author` is that author's own file, or, when the author also keeps a wiki of their own, the copy
-of their file there.
+again and overwrites changes made to it here, all but the `topics` line. A copy keeps the
+`author` line of the file it copies: it stays the chat file of that person.
 
 ## Topic pages
 
-Every page under `pages/` is generated: `pages/` is spine's alone. Its content lies in
-`_meta/pages/<topic>.json`; spine renders the Markdown page from it and from the topics on every
-run, so links, subpages, the contents line and the sources are always current. Hand changes to a
-generated page are lost on the next run: correct the summaries in the chat files, or the topics
-in `_meta/topics.toml`, instead.
+Every topic with chats, or with a page of a person or an agent tagged with it, has a topic page.
+spine finds its topic pages by their head, `author: spine` and `topic_id`, not by their place,
+and remembers each one's path in `_meta/paths.toml`. A new page lies beside the page of the topic
+above it, a topic without one in a folder named after the first segment of its path. Its name is
+the last segment of the topic plus a suffix of six characters (`backup-7f3a9c.md`). Afterwards
+spine never moves it, also not when the topic is renamed or retagged. You may move it, in the
+file browser of the forge or by hand: spine finds it at the new place and goes on writing it
+there. Below `chats/` no topic page is used: spine names it under "Unreadable front matter" and
+writes the page anew at the remembered path. A second file with the same `topic_id` is a copy:
+spine writes only the file at the remembered path, leaves the copy alone and names it in
+`_meta/review.md` under "Copies". When two or more lie elsewhere and none at the remembered
+path, the topic rests: spine writes none of them until you remove or adopt all but one.
 
-The front matter of a page has `type: "topic"`, `topic_id`, `title`, `description`, `tags`
-(a list with the page's tag), `parent` (the topic above, or `null`), `status` (`active` or
-`dormant`), `updated` (the date of the newest source), `synthesized: true`, `sources` (the number
-of chats), `sources_since_regen`, `regenerated` and `regen_reason` (when and why the page was last
-built from scratch).
+A generated page's content lies in `_meta/pages/<topic>.json`; spine renders the Markdown page
+from it and from the topics on every run, so links, subpages, the contents line and the sources
+are always current. Hand changes to a generated page are lost on the next run: correct the
+summaries in the chat files, the topics in `_meta/topics.toml`, or write a page of your own.
 
-Your own pages belong in `notes/`; a file you put under `pages/` is overwritten or removed.
+The front matter of a page has `author: "spine"`, `topic_id`, `title`, `description`, `tags`
+(a list with the page's topic), `parent` (the topic above, or `null`), `status` (`active` or
+`dormant`), `updated` (the date of the newest source), `synthesized` (`true`; `false` for a list
+of links), `sources` (the number of sources), `sources_since_regen`, `regenerated` and
+`regen_reason` (when and why the page was last built from scratch). A list of links has
+neither `status` nor the last three, but `stale_after: "never"`: it states nothing itself.
+
+**Pages of people and agents are sources.** The `tags` of such a page name its topics: a tag is
+a topic, `/` makes a finer one (`homelab/backup`), and a tag of one segment (`homelab`) is a
+topic too. A tag is written like a label, lowercase and kebab-case; a tag that is no topic path
+is named in `_meta/review.md`, and the page shows in `INDEX.md` under "pages without a topic".
+`tags` may be an inline list or a block list. Every tag with at least one such page has a topic
+page. spine never splits it into subtopics: a split moves chat files only.
+
+- **Only pages of people** (no chat, no page of an agent): the topic page is a list of links,
+  with the title of each page and its `description`, written without a language model.
+- **Lists follow your folders.** Wherever spine lists the pages of a topic (a list of links,
+  `INDEX.md`), they stand by the folders they lie in. A folder's `README.md` is its index page:
+  it leads its folder, the folder's other pages and folders indented below it, and `README.md`
+  at the top links it per tag. A folder without one is named (`bread/`).
+- **Otherwise** it is a summary written by the language model. At its top, "Geprüft" links the
+  pages of people it rests on (plain links, no ✓). A statement carries a ✓ and a link only when
+  it is a verbatim quote of a page of a person; a reworded, cut-off or struck-through text never
+  gets the ✓.
+- **"Widersprüche"** shows where sources disagree, each side with its source and date. The rank
+  decides the current state: a page of a person over a chat over a page of an agent. The
+  contradiction stays shown all the same. The same person changing a value over time is history,
+  not a contradiction.
+- A changed page of a person or an agent reaches its topic page on the next run, with one call
+  per topic page and run, however many of its pages changed.
+
+To **adopt** a topic page, put your name in its `author` line: from then on it is yours and spine
+never changes it. spine then writes a new topic page for that topic beside it, and the adopted
+page is one more source of it. The same holds for a chat file you adopt, which is then a page of
+yours: it counts through its `tags`, not as a chat. A file whose front matter cannot be read is
+not spine's either: spine writes a new page beside it and names the file under "Unreadable front
+matter" in `_meta/review.md`. A page without an `author` is read as yours and listed under
+"Without author". The links of your pages and agents' pages are checked, and broken ones are
+listed under "Broken links"; spine never repairs them. The `ignore` line in `wiki-schema.toml`
+is the one line you maintain there: globs you add to it are kept, and the files they match are
+not read as pages.
 
 ## Topics: `_meta/topics.toml`
 
@@ -75,7 +139,7 @@ by its path (`tag/topic[/subtopic…]`, lowercase, kebab-case):
 ```toml
 [topics."ai/hermes-agent"]
 aliases = ["homelab/hermes"]                                # labels that mean this topic
-see_also = ["notes/hermes-setup.md", "homelab/litellm"]     # a file, or a topic with a page
+see_also = ["homelab/hermes-setup.md", "homelab/litellm"]   # a file, or a topic with a page
 ```
 
 An alias moves every chat with that label to the topic; renaming a topic is an alias from the old
@@ -84,13 +148,15 @@ entry is a path relative to the repo, any other entry a topic.
 
 ## Citing sources
 
-Every statement on a topic page cites the chats it comes from. In the page data a source is a
-marker such as `[2026/hermes-c80d2500]`: the path of the chat file without `chats/` and `.md`.
-The rendered page turns each run of markers into one parenthesis of links named by the chat's
-date, relative to the page:
+Every statement on a topic page cites the sources it comes from. In the page data a chat is a
+marker such as `[2026/hermes-c80d2500]`: the path of the chat file without `chats/` and `.md`; a
+page of a person or an agent is `@` and its path (`[@homelab/ports.md]`). The rendered page turns
+each run of markers into one parenthesis of links, named by the chat's date or the page's title,
+relative to the page:
 
 ```markdown
 Hermes runs on the Mini ([2026-08-31](../../chats/2026/hermes-c80d2500.md), [2026-09-06](../../chats/2026/hermes-2c592a4e.md)).
 ```
 
-The sources section at the end of a page lists every chat of the page, newest first.
+The sources section at the end of a page lists every chat of the page, newest first, then its
+pages. Chat files link no topic pages.

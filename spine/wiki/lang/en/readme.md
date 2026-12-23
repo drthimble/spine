@@ -2,7 +2,7 @@
 
 As of $latest · $chats · $pages
 
-→ [All pages](INDEX.md) · [Chats by year](chats/)
+→ [All pages](INDEX.md)$years
 
 ## Recently added
 

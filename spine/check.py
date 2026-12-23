@@ -1,13 +1,13 @@
 """`spine check`: the configuration and what it reaches, checked without changing anything. The
-database is opened read-only (a missing one is not created), the sources are only listed (a
-single file opened for reading), the [enrich] files read and its model asked a few test
-questions (spine.enrich.thinking.probe_thinking), the sinks built as `spine delete` builds
-them (no enrichment store: nothing opens the database for writing) and asked once through their
-optional `probe()` (spine/probe.py: one bounded GET); a wiki with a forge has its
-origin read from git's configuration and its branch's rights read from the forge's API (no
-fetch, no commit, no push), and before spine wiki init has cloned its repo, the forge asked
-about the repository, the token's right to push and the branch. No detail holds a key or a
-token: every message it passes on names a secret's source, never its value."""
+database is opened read-only (a missing one is not created), the sources are only listed (a single
+file opened for reading), the [enrich] files read and its model asked a few test questions
+(spine.enrich.thinking.probe_thinking), the sinks built as `spine delete` builds them (no enrichment
+store: nothing opens the database for writing) and asked once through their optional `probe()`
+(spine/probe.py: one bounded GET); a wiki with a forge has its origin read from git's configuration
+and its branch's rights read from the forge's API (no fetch, no commit, no push), and before spine
+wiki init has cloned its repo, the forge asked about the repository, the token's right to push and
+the branch. A wiki's working copy has its settings read (_meta/wiki.toml). No detail holds a key or
+a token: every message it passes on names a secret's source, never its value."""
 from __future__ import annotations
 
 import os
@@ -24,6 +24,7 @@ from spine.enrich.tags import stale_tags, stale_tags_warning, tag_list
 from spine.enrich.thinking import (ThinkingFinding, ThinkingWay, load_ways, probe_thinking,
                                    toml_inline)
 from spine.errtext import os_reason
+from spine.facts.shared import file_problem
 from spine.ingest import iter_files
 from spine.log import EventLog
 from spine.messages import Message, coded, coded_text
@@ -33,7 +34,10 @@ from spine.template import TemplateFileError
 from spine.wiki.forge import Forge, ForgeError, RepositoryNotFound, token_hint
 from spine.wiki.git import WikiRepoError
 from spine.wiki.init import missing_branch_message
+from spine.wiki.publish import push_rights_hint
 from spine.wiki.remote import auth_refused, check_origin, require_origin
+from spine.wiki.repo import check_repo
+from spine.wiki.settings import builds_pages
 
 # What a sink check turns into a fail line: a failure of the sink's repo, forge, files or service.
 # Any other exception is a bug and goes on.
@@ -59,7 +63,8 @@ def iter_checks(cfg: Config, *, db: str,
                 parts: frozenset[str] | None = None) -> Iterator[CheckResult]:
     """Check `cfg` and what it reaches, in this order: the database file `db`, every
     [[sources]] entry, the tag list and [enrich] (the part "enrich"; no tag list without
-    [enrich]), every sink (in spine.toml's order); each result is yielded as its check
+    [enrich]), every sink (in spine.toml's order; a wiki may have a second line
+    for its settings, _check_settings); each result is yielded as its check
     ends, before the next one runs (a probe may take PROBE_TIMEOUT).
     `parts` narrows it to some of "db", "sources", "enrich" and to the sinks named
     `sink:<name>` (a name spine.toml does not define is a fail line); None checks everything."""
@@ -86,6 +91,11 @@ def iter_checks(cfg: Config, *, db: str,
         names = [name for name in cfg.sinks if name in named] + sorted(named - set(cfg.sinks))
     for name in names:
         yield _check_sink(cfg, name)
+        sink = cfg.sinks.get(name)
+        if sink is not None and sink.provider == "wiki":
+            settings = _check_settings(cfg, sink)
+            if settings is not None:
+                yield settings
 
 
 def _count(n: int, noun: str) -> str:
@@ -248,7 +258,8 @@ def _check_sink(cfg: Config, name: str) -> CheckResult:
         return CheckResult("fail", subject, (f"no such sink in spine.toml; defined: "
                                              f"{', '.join(cfg.sinks) or 'none'}"))
     try:
-        if sink.provider == "wiki" and sink.forge is not None and not os.path.lexists(sink.repo):
+        if (sink.provider == "wiki" and sink.forge is not None
+                and not os.path.lexists(sink.repo)):
             # sink_for refuses the missing repo (spine wiki init clones it; check_repo), but
             # the forge can be asked already. A dangling link is not missing, as there.
             return _check_forge_ahead(subject, sink)
@@ -269,23 +280,57 @@ def _check_sink(cfg: Config, name: str) -> CheckResult:
         return CheckResult("fail", subject, coded(str(exc), exc))
 
 
+def _check_settings(cfg: Config, sink: SinkConfig) -> CheckResult | None:
+    """The settings of the wiki `sink` in its working copy (wiring.wiki_settings): a fail when
+    its _meta/wiki.toml is missing (`wiki.settings_missing`: the sink does not run), cannot be
+    read or is invalid; a fail when it accepts facts and spine.toml's `author` cannot name
+    its facts file (`wiki.facts_author`: the facts step fails); an ok line `pages built by <maintainer>`
+    when another instance builds
+    its pages, `no topic pages (pages = false)` when nobody does; None when this instance builds
+    them (builds_pages with spine.toml's
+    author), and before the wiki has a working copy (check_repo refuses it: the
+    sink's own line says why)."""
+    subject = f"sink {sink.name!r}"
+    try:
+        check_repo(sink.repo)
+    except WikiRepoError:
+        return None
+    try:
+        settings = wiring.wiki_settings(sink)
+    except wiring.SinkSetupError as exc:
+        return CheckResult("fail", subject, coded(exc.text.removeprefix(f"{subject}: "), exc.text))
+    why = file_problem(cfg.author) if "facts" in settings.accepts and cfg.author else None
+    if why is not None:
+        refused = Message("wiki.facts_author", {"author": cfg.author, "why": why})
+        return CheckResult("fail", subject, coded_text(refused))
+    if builds_pages(settings, cfg.author):
+        return None
+    if not settings.pages:
+        return CheckResult("ok", subject, "no topic pages (pages = false)")
+    return CheckResult("ok", subject, f"pages built by {settings.maintainer}")
+
+
+# A wiki with a forge but no token: git pushes with the user's own credentials.
+_NO_TOKEN = ("no token: pushes go with your own git credentials, whose push rights cannot be "
+             "checked without a token")
+
+
 def _check_forge_ahead(subject: str, sink: SinkConfig) -> CheckResult:
-    """A wiki sink with a forge whose repo is not there yet: its token read and its forge
-    built as for a run (wiring.wiki_forge), then the forge asked what the clone and the first
-    push need: that it shows the repository (Forge.repository), that the token may push to it
-    (spine pushes its branch, or in mode pr_only spine/<name>, there), and that the repository
-    is empty or has the branch (Forge.has_branch; else missing_branch_message with
-    Forge.branches). Always a fail, since a run fails without the repo. A problem that would
-    make spine wiki init fail as well is the detail alone: a token that cannot be read, the
-    forge's error (_forge_failure), `the token cannot push to <full_name>: …` (full_name the
-    project path: owner/repo, or group/…/project on GitLab), the missing branch. Else cloning is
-    the next step: `wiki repo <repo> does not exist (run spine wiki init); the forge is ready:
-    <full_name> <empty|has branch '<branch>'>, <the token can push[, changes go as pull
-    requests (mode pr_only)]|no token: …>`. Without a token git clones and pushes with your own
-    credentials, which the API does not see: the right to push is not asked, and a repository
-    the forge does not show to an anonymous user is `…; the forge was not checked: …`. GETs
-    only while all is well (at most two on Forgejo, three on GitHub, four on GitLab with a token), nothing
-    written."""
+    """A wiki sink with a forge whose repo is not there yet: its token read and its forge built
+    as for a run (wiring.wiki_forge), then the forge asked what the clone and the first push
+    need: that it shows the repository (Forge.repository), that the token may push to it (spine
+    pushes its branch there), and that the repository is empty or has the branch
+    (Forge.has_branch; else missing_branch_message with Forge.branches). Always a fail, since a
+    run fails without the repo. A problem that would make spine wiki init fail as well is the
+    detail alone: a token that cannot be read, the forge's error (_forge_failure), `the token
+    cannot push to <full_name>: …` (full_name the project path: owner/repo, or group/…/project
+    on GitLab), the missing branch. Else cloning is the next step: `wiki repo <repo> does not
+    exist (run spine wiki init); the forge is ready: <full_name> <empty|has branch '<branch>'>,
+    <the token can push|no token: …>`. Without a token git clones and pushes with your own
+    credentials, which the API does not see: the right to push cannot be checked, and a
+    repository the forge does not show to an anonymous user is `…; the forge was not checked:
+    …`. GETs only while all is well (at most two on Forgejo, three on GitHub, four on GitLab
+    with a token), nothing written."""
     try:
         forge, token = wiring.wiki_forge(sink)
     except ValueError as exc:
@@ -309,9 +354,7 @@ def _check_forge_ahead(subject: str, sink: SinkConfig) -> CheckResult:
     except ForgeError as exc:
         return CheckResult("fail", subject, _forge_failure(exc, token is not None, source))
     if token is None:
-        pushes = "no token: pushes go with your own git credentials (not checked)"
-    elif sink.mode == "pr_only":
-        pushes = "the token can push, changes go as pull requests (mode pr_only)"
+        pushes = _NO_TOKEN
     else:
         pushes = "the token can push"
     state = "empty" if empty else f"has branch {branch!r}"
@@ -337,15 +380,16 @@ def _forge_failure(exc: ForgeError, has_token: bool, source: str) -> str:
 
 def _check_wiki(subject: str, wiki, source: str) -> CheckResult:
     """A built wiki: without a forge its repo is all (sink_for checked it); with one, origin must
-    be exactly its clone URL (read from git's configuration, no fetch). Then, in mode pr_only,
-    changes go as pull requests: the branch's rights do not matter, but spine pushes
-    spine/<name> into the repository, so the token (pr_only needs one) must be allowed to push
-    there (Forge.repository). Else the forge tells the token's rights on the branch: can push,
-    or protected (a pull request then), or neither, which fails. Without a token the forge's
+    be exactly its clone URL (read from git's configuration, no fetch). Then the forge tells
+    the token's rights on the branch: spine pushes straight to it, so a token that cannot push
+    there fails, protected or not (with publish's push_rights_hint). When the forge cannot tell
+    (GitHub: a protected branch, unless the user is an admin whose rule for admins can be read)
+    it is a warning, never a failure: a rejected push says so. Without a token the forge's
     answer is an anonymous user's (a 404, or no right to push) and git pushes with the user's
-    own credentials, which the forge's API does not see: protected, or not checked. A forge
-    error is the detail as _forge_failure gives it, with the hint at the token's source
-    (`source`). Raises WikiRepoError."""
+    own credentials, whose rights cannot be checked: a protected branch is a warning, any other
+    branch ok (_NO_TOKEN). A forge error is
+    the detail as _forge_failure gives it, with the hint at the token's source (`source`).
+    Raises WikiRepoError."""
     publisher = wiki.publisher
     if publisher is None:
         return CheckResult("ok", subject, "local repo")
@@ -354,18 +398,21 @@ def _check_wiki(subject: str, wiki, source: str) -> CheckResult:
     check_origin(repo, publisher.clone_url)
     token = publisher.has_token
     try:
-        if publisher.mode == "pr_only":
-            if token and not forge.repository()[1]:
-                return CheckResult("fail", subject, _cannot_push(forge, source))
-            return CheckResult("ok", subject, "changes go as pull requests (mode pr_only)")
         protected, can_push = forge.branch_rights(branch)
     except ForgeError as exc:
         return CheckResult("fail", subject, _forge_failure(exc, token, source))
     if can_push and token:
         return CheckResult("ok", subject, f"can push to {branch}")
-    if protected:
-        return CheckResult("ok", subject, f"{branch} is protected: changes go as pull requests")
+    if can_push is None and token:
+        return CheckResult("warn", subject, (
+            f"{branch} is protected: spine cannot tell if this token may push; a rejected push "
+            f"will say so (spine pushes straight to {branch})"))
     if token:
-        return CheckResult("fail", subject, f"the token cannot push to {branch}")
-    return CheckResult("ok", subject,
-                       "no token: pushes go with your own git credentials (not checked)")
+        refused = (f"{branch} is protected and the token cannot push to it" if protected
+                   else f"the token cannot push to {branch}")
+        return CheckResult("fail", subject, f"{refused} {push_rights_hint(branch)}")
+    if protected:
+        return CheckResult("warn", subject, (
+            f"{branch} is protected: no token, so spine cannot check whether your own git "
+            f"credentials may push there"))
+    return CheckResult("ok", subject, _NO_TOKEN)

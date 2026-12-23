@@ -51,6 +51,27 @@ def test_delete_removes_every_branch_everywhere(tmp_path):
     log.close()
 
 
+def test_a_sink_that_kept_files_not_spines_names_them(tmp_path):
+    """A wiki leaves the chat files a human adopted (WikiSink.last_kept): its deletion went
+    through, and its status names the files kept."""
+    log, sink = _synced(tmp_path, BASE)
+    (doc,) = log.document_ids()
+
+    class Keeping(FakeSink):
+        last_kept = ()
+
+        def delete(self, document_ids):
+            super().delete(document_ids)
+            self.last_kept = ("chats/2026/a.md", "chats/2026/b.md")
+
+    keeping = Keeping()
+    r = delete_document(doc, log=log, sinks=[("hs", sink), ("wiki", keeping)], deleted_at=ING)
+    assert r.sinks == {"hs": "deleted",
+                       "wiki": "deleted (kept, not spine's: chats/2026/a.md, chats/2026/b.md)"}
+    assert r.ok and r.purged
+    log.close()
+
+
 def test_sink_without_delete_is_reported_unsupported(tmp_path):
     log, _ = _synced(tmp_path, BASE)
     (doc,) = log.document_ids()
@@ -239,7 +260,37 @@ def test_delete_forgets_the_chats_enrichment(tmp_path):
     log.close()
 
 
+def test_delete_forgets_the_chats_facts(tmp_path):
+    """The facts of a deleted chat leave the basket, settled or not, with the proposals
+    they are part of; another chat's fact on such a proposal goes back to be routed again. Not
+    while the chat stays on the delete list."""
+    from spine.facts.store import Fact, FactStore
+
+    def fact(doc, key):
+        return Fact(doc, "2026-11-30", "homelab", "port", key, "1", "mini", "confirmed",
+                    "observed")
+    log, sink = _synced(tmp_path, BASE, LORA)
+    doc, other = log.document_ids()
+    facts = FactStore(tmp_path / "t.db")
+    facts.take("facts", [fact(doc, "a"), fact(other, "b"), fact(doc, "c")])
+    by_key = {e.fact.key: e.id for e in facts.unassigned("facts")}
+    pid = facts.add_proposal("facts", "p.md", "o", "n", "r",
+                             [by_key["a"], by_key["b"]], when=ING)
+    facts.settle("facts", [by_key["c"]], "same")
+    delete_document(doc, log=log, sinks=[("bad", FailingDeleteSink())], deleted_at=ING,
+                    facts=facts)
+    assert facts.get("facts", pid) is not None                      # not purged: kept
+    delete_document(doc, log=log, sinks=[("hs", sink)], deleted_at=ING, facts=facts)
+    assert facts.get("facts", pid) is None and facts.count("facts") == 0
+    assert [e.fact.key for e in facts.unassigned("facts")] == ["b"]
+    assert facts.inbox_count("facts") == 1
+    # Its tombstone went with it: the same fact again is new.
+    assert facts.take("facts", [fact(other, "b"), fact(doc, "c")]) == (1, 0)
+    facts.close()
+    log.close()
+
 # --- document overview (spine docs) ---------------------------------------------------------
+
 
 def _ev(doc, content, ts, prev=None, meta=None, source="perplexity"):
     return make_event(doc, content, prev, ts=ts, meta=meta, source=source, ingested_at=ING)

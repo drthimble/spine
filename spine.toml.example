@@ -11,9 +11,10 @@
 # The SSOT, one SQLite file (default knowledge/spine.db).
 db = "knowledge/spine.db"
 
-# Your name as the author of this instance's chats. Only a sink with `with_author = true` sends
-# it, and such a sink needs it. Every commit spine makes in a wiki names it as its git author
-# (self-declared, not checked; the committer stays this machine's git identity), and
+# Your name as the author of this instance's chats: a wiki's chat files carry it as
+# `author: "spine:<name>"` (so no colon in it), and a wiki sink needs it; a Hindsight
+# sink with `with_author = true` sends it. Every commit spine makes in a wiki names it as its git
+# author (self-declared, not checked; the committer stays this machine's git identity), and
 # `author_email` as the author's email (else git's own). No line breaks, `<` or `>` in either.
 # author = "Your Name"
 # author_email = "you@example.org"
@@ -99,13 +100,20 @@ token_file = "secrets/hindsight.key"           # omit for an open endpoint
 # description = "My notes, written from my chats"   # read by Thalamus only
 
 # A wiki shared with others. Each member gives the same forge repo a connection and a sink
-# of their own: their own token and `author`, and maintain_pages = false (one instance writes the
-# pages).
+# of their own: their own token and `author`. The wiki's _meta/wiki.toml names its maintainer, the
+# one instance that writes the pages (`spine wiki settings --sink team_wiki`).
 # [wikis.team_wiki]
 # web_url    = "https://git.example/team/wiki"
 # forge      = "forgejo"
 # token_file = ".team-wiki-token"
 # branch     = "main"
+
+# A curated wiki that Thalamus reads and that takes facts (beta): the wiki sink `facts` below
+# proposes edits to its pages. Spine pushes straight to `branch`: the token needs that right.
+# [wikis.facts]
+# web_url    = "https://git.example/you/facts"
+# forge      = "forgejo"
+# token_file = ".facts-token"
 
 # --- Sinks: [sinks.<name>] ---------------------------------------------------------------------
 # Where the SSOT goes. Each has a `provider` (hindsight, wiki) and takes only that
@@ -170,12 +178,14 @@ timeout = 120                            # seconds per request (default 120)
 # is the home wiki without it. When the home wiki has `tags`, every other wiki and every summary
 # bank needs `tags` within them. A wiki takes none of base_url, bank, api_key_*, async_sources,
 # timeout, content; it needs [enrich]. Without `wiki` it is a local repo, which
-# `spine wiki init --sink home` creates.
+# `spine wiki init --sink home --pages no` creates (chat files only: no topic pages, no LLM).
+# What a wiki takes in (chats, facts), whether it gets topic pages and who writes them is its
+# own _meta/wiki.toml, which `spine wiki init` writes (--accepts, --pages) and `spine wiki
+# settings` changes, not spine.toml.
 # [sinks.home]
 # provider       = "wiki"
 # repo           = "wikis/home"           # a git repo of its own (required)
 # home           = true
-# maintain_pages = false                  # chat files only: no topic pages, no LLM (default true)
 
 # Another wiki, here your own on the forge of [wikis.wiki], with topic pages written by the LLM
 # of [enrich]. It copies its chat files from the home wiki.
@@ -184,10 +194,8 @@ timeout = 120                            # seconds per request (default 120)
 # wiki          = "wiki"                  # its connection; `repo` is then a clone of it
 # repo          = "~/wiki"
 # approval      = "manual"
-# maintain_pages = true                   # false: chat files only; another instance writes the pages
 # language      = "en"                    # its pages, README.md, INDEX.md (default: [enrich])
 # With a connection:
-# mode          = "direct_write"          # default; "pr_only": always a pull request from spine/<name>
 # push_attempts = 3                       # pushes in all while the branch moves on (default 3)
 # Your own copies of the shipped prompts (the templates come from the language pack: an own
 # pack in languages/<id>/ changes them):
@@ -202,13 +210,15 @@ timeout = 120                            # seconds per request (default 120)
 # merge_min_shared = 5                    # ... and from this many shared chats
 # review_limit     = 30                   # lines per section of _meta/review.md
 # recent_limit     = 10                   # topics under "recently added" in README.md
-# The topic pages (the defaults; tokens estimated with [enrich] chars_per_token). With
-# maintain_pages = false these, the page files above, review_limit and recent_limit are refused:
+# The topic pages (the defaults; tokens estimated with [enrich] chars_per_token). Used only where
+# this instance writes the pages (pages = true and you the maintainer in _meta/wiki.toml):
 # page_batch_tokens   = 20_000            # chats folded onto a page per LLM call
 # split_tokens        = 4000              # a larger page is split into subpages
 # related_limit       = 5                 # at most this many related topics on a page ...
 # related_min_shared  = 2                 # ... each sharing this many chats
 # split_excerpt_chars = 600               # characters of each chat the split call sees
+# The facts (beta, docs/facts.md), where the wiki's _meta/wiki.toml has facts in `accepts`:
+# max_chat_age_days   = 30                # facts of older chats leave your _facts/<author>.json
 
 # The wiki shared with others, on [wikis.team_wiki].
 # [sinks.team_wiki]
@@ -217,8 +227,18 @@ timeout = 120                            # seconds per request (default 120)
 # repo           = "~/team-wiki"          # every wiki has a repo of its own
 # tags           = ["homelab", "ai"]
 # approval       = "manual"
-# with_author    = true                   # author: "<author>" in every chat file's front matter
-# maintain_pages = true                   # this instance writes the pages
+
+# A wiki that takes facts only (beta, docs/facts.md): a wiki like any other, whose _meta/wiki.toml has
+# accepts = ["facts"]. A sync writes the confirmed hard facts of your shared chats
+# into _facts/<author>.json; the maintainer's instance compares them with the human pages, and
+# each difference becomes a proposal they confirm or reject. Needs [enrich].
+# `spine wiki init --sink facts --accepts facts` clones it and, where it has no _meta/wiki.toml
+# yet, writes one that takes facts only (add `--pages no` for no topic pages).
+# [sinks.facts]
+# provider          = "wiki"
+# wiki              = "facts"             # a connection with a token
+# repo              = "wikis/facts"       # Spine's own clone of the wiki
+# max_chat_age_days = 30                  # facts of older chats leave the file (default 30)
 
 # --- The enrichment: [enrich] ------------------------------------------------------------------
 # The LLM enrichment (docs/enrichment.md). One call per chat against an OpenAI-compatible
@@ -263,6 +283,11 @@ timeout = 120                            # seconds per request (default 120)
 # or of your own list (thinking_off).
 # extra_body = { chat_template_kwargs = { enable_thinking = false } }
 # thinking_off = "ways.json"
+# The strict mode, for matching facts (a wiki's facts step): sampling of its own, nothing inherited
+# from the keys of [enrich], the same six keys and ranges. Unset, only temperature = 0.2 is sent.
+# A table of its own, so it comes after every key of [enrich]:
+# [enrich.strict]
+# temperature = 0.2
 
 # --- The raw-file archive: [archive] -----------------------------------------------------------
 # Keep a packed copy (xz) of every raw file Spine reads, before an upload is deleted.

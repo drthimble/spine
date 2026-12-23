@@ -1,5 +1,5 @@
-"""The forge that hosts a wiki (v2-wiki-team-app-design §5.5.4): edit and history links, the rights
-on a branch and pull requests (GitLab: merge requests). What the forges share lives here: their
+"""The forge that hosts a wiki (v2-wiki-team-app-design §5.5.4): edit and history links and the
+rights on a branch. What the forges share lives here: their
 protocol, errors, the token and the HTTP below the API (RestForge). Each forge has a file of its
 own in spine/wiki/forges/, whose FORGES lists the known types, as in Thalamus; `forge` in a wiki
 connection [wikis.<name>] names the entry. The API goes over urllib, the token only in a header,
@@ -21,16 +21,12 @@ TIMEOUT = 15.0
 EXCERPT_CHARS = 300
 # The forge branch a wiki pulls and publishes when its connection names none.
 DEFAULT_BRANCH = "main"
-# The ways a wiki with a forge publishes (its sink's `mode`): push to its branch, or a pull request
-# from spine/<name>.
-MODES = ("direct_write", "pr_only")
-# How it publishes, and how often it pushes while the forge's branch moves on, when its
-# sink says nothing.
-DEFAULT_MODE = "direct_write"
+# How often a wiki with a forge pushes while the forge's branch moves on, when its sink says
+# nothing.
 DEFAULT_PUSH_ATTEMPTS = 3
 
-# (method, url, JSON body or None) -> (HTTP status, the parsed JSON answer)
-Transport = Callable[[str, str, dict | None], tuple[int, object]]
+# url -> (HTTP status, the parsed JSON answer) of a GET: every API call of spine is one.
+Transport = Callable[[str], tuple[int, object]]
 
 # The parts of a forge's web_url (spine/wiki/forges/): the host is a name or an IPv6 address in [],
 # with an optional port of digits; a name has the characters the forges allow ([0-9], not \d,
@@ -69,6 +65,10 @@ class Forge(Protocol):
         """The web page with the commits that changed `path` on `branch`."""
         ...
 
+    def view_url(self, branch: str, path: str) -> str:
+        """The web page that shows `path` as it is on `branch`."""
+        ...
+
     def repository(self) -> tuple[bool, bool]:
         """(empty, user_can_push) of the repository for the token's user: whether it has no
         commit yet, and whether the user may push to it. Best effort: the user's permission on
@@ -85,20 +85,13 @@ class Forge(Protocol):
         """The names of the repository's branches (one page of the forge's listing)."""
         ...
 
-    def branch_rights(self, branch: str) -> tuple[bool, bool]:
-        """(protected, user_can_push) of `branch` for the token's user. A missing branch is not
-        protected; with a token it is asked of the repository (repository: its RepositoryNotFound
-        when the forge does not show it, else the user's right to push to it), without one it is
-        (False, True): the answer is an anonymous user's, which git's own credentials may
-        outdo."""
-        ...
-
-    def find_pull(self, head: str, base: str) -> str | None:
-        """The web URL of an open pull request from `head` into `base`, or None."""
-        ...
-
-    def open_pull(self, head: str, base: str, title: str, body: str) -> str:
-        """Opens a pull request from `head` into `base` and returns its web URL."""
+    def branch_rights(self, branch: str) -> tuple[bool, bool | None]:
+        """(protected, user_can_push) of `branch` for the token's user; user_can_push None when
+        the forge cannot tell (GitHub: a protected branch, GitHubForge._protected_push).
+        A missing branch is not protected; with a token it is asked of the repository
+        (repository: its RepositoryNotFound when the forge does not show it, else the user's
+        right to push to it), without one it is (False, True): the answer is an anonymous
+        user's, which git's own credentials may outdo."""
         ...
 
 
@@ -138,11 +131,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
-def _where_in(name: str, method: str, url: str) -> str:
+def _where_in(name: str, url: str) -> str:
     """'Forgejo API GET /api/v1/repos/o/r/...' for messages, with the forge's `name`: the URL's
     path and query, no host."""
     parts = urllib.parse.urlsplit(url)
-    return f"{name} API {method} {parts.path}{'?' + parts.query if parts.query else ''}"
+    return f"{name} API GET {parts.path}{'?' + parts.query if parts.query else ''}"
 
 
 def _parse(raw: bytes) -> object:
@@ -165,16 +158,15 @@ class RestForge:
     boolean of a branch's answer that says whether the user may push to it: Forgejo, GitLab) or a
     branch_rights of its own (GitHub, whose branch answer has no such field); _EXTRA_HEADERS adds
     request headers of the forge's own (GitHub). has_branch and branches are the same on every
-    forge, and so is branch_rights where the forge sets _PUSH_FIELD. `transport(method, url, body)` returns (status,
-    parsed JSON) for every HTTP status and is injectable for tests; the default goes over urllib
-    with a 15 s timeout, without following redirects, and sends the token in _auth_header when
-    there is one. Every failure is a ForgeError that names the method, the path (no host) and
+    forge, and so is branch_rights where the forge sets _PUSH_FIELD. `transport(url)` returns
+    (status, parsed JSON) of a GET for every HTTP status and is injectable for tests; the default
+    goes over urllib with a 15 s timeout, without following redirects, and sends the token in
+    _auth_header when there is one. Every failure is a ForgeError that names the path (no host) and
     the HTTP status (or the network failure), plus the start of the answer with the token blanked
     out."""
 
     NAME: str           # the forge's name on the pages and in messages
     ANCHORS: str        # the name of its anchor rule in wiki-schema.toml (Thalamus reads it)
-    PULL_TERM: str      # what it calls a pull request: "pull_request" or "merge_request"
     _PUSH_FIELD: str    # Forgejo, GitLab; GitHub has its own branch_rights instead
     # Request headers of every API call besides the token's, (name, value) pairs.
     _EXTRA_HEADERS: tuple[tuple[str, str], ...] = ()
@@ -217,10 +209,10 @@ class RestForge:
         """GET the branch by name: True for 2xx, False for 404 (which the forge answers for any
         branch of a repository the token cannot see, too); any other status is a ForgeError."""
         url = self._branch_url(branch)
-        status, data = self._transport("GET", url, None)
+        status, data = self._transport(url)
         if status == 404:
             return False
-        self._check("GET", url, status, data)
+        self._check(url, status, data)
         return True
 
     def branches(self) -> list[str]:
@@ -228,19 +220,19 @@ class RestForge:
         page; 100 on GitLab and on GitHub, their maximum), in the forge's order. With more, the others go unseen:
         has_branch asks for one by name."""
         url = self._branches_url()
-        status, data = self._transport("GET", url, None)
-        self._check("GET", url, status, data)
+        status, data = self._transport(url)
+        self._check(url, status, data)
         names = ([branch.get("name") if isinstance(branch, dict) else None for branch in data]
                  if isinstance(data, list) else None)
         if names is None or not all(isinstance(name, str) for name in names):
-            raise ForgeError(f"{self._where('GET', url)}: the answer is not a list of branches")
+            raise ForgeError(f"{self._where(url)}: the answer is not a list of branches")
         return names
 
     def branch_rights(self, branch: str) -> tuple[bool, bool]:
         """`protected` and _PUSH_FIELD of the branch's answer; an answer without these booleans
         is a ForgeError."""
         url = self._branch_url(branch)
-        status, data = self._transport("GET", url, None)
+        status, data = self._transport(url)
         if status == 404:
             # No such branch (yet): nothing protects it. The forge answers 404 as well when the
             # token may not see the repository: with a token the branch is missing only in a
@@ -250,26 +242,26 @@ class RestForge:
             if self._token:
                 return False, self.repository()[1]
             return False, True
-        self._check("GET", url, status, data)
+        self._check(url, status, data)
         fields = data if isinstance(data, dict) else {}
         rights = (fields.get("protected"), fields.get(self._PUSH_FIELD))
         if not all(isinstance(value, bool) for value in rights):
-            raise ForgeError(f"{self._where('GET', url)}: the answer has no booleans 'protected' "
+            raise ForgeError(f"{self._where(url)}: the answer has no booleans 'protected' "
                              f"and '{self._PUSH_FIELD}'")
         return rights
 
     # -- HTTP ----------------------------------------------------------------------------------
 
-    def _where(self, method: str, url: str) -> str:
+    def _where(self, url: str) -> str:
         """'Forgejo API GET /api/v1/repos/o/r/...' (the forge's NAME) for messages."""
-        return _where_in(self.NAME, method, url)
+        return _where_in(self.NAME, url)
 
-    def _check(self, method: str, url: str, status: int, data: object) -> None:
+    def _check(self, url: str, status: int, data: object) -> None:
         """ForgeError for a status outside 2xx, with the start of the answer on one line."""
         if 200 <= status < 300:
             return
         excerpt = self._excerpt(data)
-        raise ForgeError(f"{self._where(method, url)}: HTTP {status}"
+        raise ForgeError(f"{self._where(url)}: HTTP {status}"
                          + (f": {excerpt}" if excerpt else ""))
 
     def _excerpt(self, data: object) -> str:
@@ -295,25 +287,14 @@ class RestForge:
             f"the forge shows no repository {self.full_name} without a token (HTTP 404: it does "
             f"not exist, or it is not public; {token_hint('')})")
 
-    def _link(self, method: str, url: str, data: object, field: str) -> str:
-        """The non-empty string `field` of the answer `data` (the web URL of a pull request, say);
-        its absence is a ForgeError."""
-        link = data.get(field) if isinstance(data, dict) else None
-        if not isinstance(link, str) or not link:
-            raise ForgeError(f"{self._where(method, url)}: the answer has no {field}")
-        return link
-
-    def _http(self, method: str, url: str, body: dict | None) -> tuple[int, object]:
-        """The default transport: one request, (status, parsed answer) for every HTTP status. A
+    def _http(self, url: str) -> tuple[int, object]:
+        """The default transport: one GET, (status, parsed answer) for every HTTP status. A
         refused redirect and a failure below HTTP (DNS, refused, timeout, also while reading an
         answer or an error body) are a ForgeError."""
-        data = json.dumps(body).encode("utf-8") if body is not None else None
-        req = urllib.request.Request(url, data=data, method=method)
+        req = urllib.request.Request(url, method="GET")
         req.add_header("Accept", "application/json")
         for name, value in self._EXTRA_HEADERS:    # a forge's own, which may replace Accept
             req.add_header(name, value)
-        if data is not None:
-            req.add_header("Content-Type", "application/json")
         if self._token:
             # Unredirected: never copied onto a follow-up request (none is made anyway).
             req.add_unredirected_header(*self._auth_header(self._token))
@@ -324,7 +305,7 @@ class RestForge:
             # (a timeout, a dropped connection) comes as is.
             reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
             detail = str(reason) or type(reason).__name__    # e.g. a bare TimeoutError()
-            raise ForgeError(f"{self._where(method, url)}: request failed ({detail})") from None
+            raise ForgeError(f"{self._where(url)}: request failed ({detail})") from None
 
 
 def _send(req: urllib.request.Request, name: str) -> tuple[int, object]:
@@ -339,7 +320,7 @@ def _send(req: urllib.request.Request, name: str) -> tuple[int, object]:
         try:
             if 300 <= exc.code < 400:
                 target = exc.headers.get("Location") if exc.headers else None
-                where = _where_in(name, req.get_method(), req.full_url)
+                where = _where_in(name, req.full_url)
                 raise ForgeError(f"{where}: HTTP {exc.code}: a redirect to {target!r}, "
                                  f"not followed (check web_url)") from None
             return exc.code, _parse(exc.read())
@@ -347,28 +328,8 @@ def _send(req: urllib.request.Request, name: str) -> tuple[int, object]:
             exc.close()    # the error carries the open response body
 
 
-def ref(pull: object, side: str) -> object:
-    """pull[side]["ref"] (the branch of a pull request's head or base), None when absent."""
-    return field(pull, side, "ref")
-
-
-def same_repo(pull: object) -> bool:
-    """Whether the head of the pull request lies in the repository of its base: the same `id`
-    or the same `full_name`. False when either is unknown (a fork that was deleted)."""
-    head, base = field(pull, "head", "repo"), field(pull, "base", "repo")
-    if not (isinstance(head, dict) and isinstance(base, dict)):
-        return False
-    return any(head.get(key) is not None and head.get(key) == base.get(key)
-               for key in ("id", "full_name"))
-
-
 def integer(data: object, key: str) -> int | None:
     """data[key] when it is an integer (not a bool), else None."""
     value = data.get(key) if isinstance(data, dict) else None
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
-
-def field(pull: object, side: str, key: str) -> object:
-    """pull[side][key], None when absent."""
-    branch = pull.get(side) if isinstance(pull, dict) else None
-    return branch.get(key) if isinstance(branch, dict) else None

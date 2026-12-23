@@ -893,6 +893,13 @@ def test_request_quit_leaves_a_failure_to_the_rounds_of_try_lock():
 
 # --- the server -------------------------------------------------------------------------------
 
+def _warnings(caplog) -> list[str]:
+    """The warnings and errors logged, but for waitress's "Task queue depth is 1": it says so
+    whenever a request finds every thread still starting, as on a busy machine."""
+    return [r.getMessage() for r in caplog.records
+            if r.levelno >= logging.WARNING and r.name != "waitress.queue"]
+
+
 def test_serve_answers_and_quits(tmp_path, caplog):
     _needs_the_extra()
     inst = open_instance(None, home=tmp_path / "inst")
@@ -908,15 +915,19 @@ def test_serve_answers_and_quits(tmp_path, caplog):
         assert not thread.is_alive() and outcome == [None]
     assert not inst.app_json.exists()
     assert _no_waitress_threads()
-    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == []
+    assert _warnings(caplog) == []
 
 
-@pytest.mark.parametrize("message", [None, "cannot set up the home wiki: x"])
+@pytest.mark.parametrize("message", [None, "cannot set up the home wiki: x", "author"])
 def test_serve_sets_up_the_home_wiki_before_it_is_ready(tmp_path, monkeypatch, caplog, message):
     # The home wiki is set up before the app answers; a message goes into the log, and the app
-    # starts all the same.
+    # starts all the same. Waiting for an author ("author": AUTHOR_MISSING) is no warning.
     _needs_the_extra()
     from spine_app import home_wiki
+    waits = message == "author"
+    if waits:
+        message = home_wiki.AUTHOR_MISSING
+        caplog.set_level(logging.INFO, logger=launcher.__name__)
 
     inst = open_instance(None, home=tmp_path / "inst")
     secret = load_or_create_secret(inst)
@@ -935,8 +946,11 @@ def test_serve_sets_up_the_home_wiki_before_it_is_ready(tmp_path, monkeypatch, c
     with _quitting(port, secret):
         thread.join(timeout=5)
         assert not thread.is_alive() and outcome == [None]
-    warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
-    assert warnings == ([] if message is None else [message])
+    warnings = _warnings(caplog)
+    assert warnings == ([] if message is None or waits else [message])
+    if waits:
+        assert str(message) in [r.getMessage() for r in caplog.records
+                                if r.levelno == logging.INFO]
 
 
 def test_serve_removes_the_copies_of_the_ssot_an_earlier_app_left(tmp_path):
@@ -1028,11 +1042,11 @@ def test_serve_starts_when_thalamus_fails(tmp_path, monkeypatch, caplog, exe, er
                                  on_ready=ready.put)
     port = ready.get(timeout=5)
     _check_running(inst, port, secret)
-    wait_until(lambda: any(r.levelno == logging.WARNING for r in caplog.records), timeout=5)
+    wait_until(lambda: _warnings(caplog), timeout=5)
     with _quitting(port, secret):
         thread.join(timeout=5)
         assert not thread.is_alive() and outcome == [None]
-    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == [logged]
+    assert _warnings(caplog) == [logged]
 
 
 def test_quitting_spine_leaves_thalamus_running(tmp_path, monkeypatch, fake_thalamus):

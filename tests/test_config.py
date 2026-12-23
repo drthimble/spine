@@ -9,13 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from spine.config import (ArchiveConfig, Config, ConfigError, EnrichConfig, SourceEntry,
+from spine.config import (STRICT_SAMPLING, ArchiveConfig, Config, ConfigError, EnrichConfig,
+                          SourceEntry,
                           SinkConfig, chosen_languages, config_from_text, home_wiki, load_config,
                           summary_language)
 from spine.enrich import Enricher, OpenAIChatClient
 from spine.wiki.forge import clone_url
 from spine.wiki.language import DEFAULT_LLM_LANGUAGE, find_pack
 from spine.wiki.synth import PageWriter, Splitter
+from tests.helpers import AUTHOR_LINE
 from tests.wiki_helpers import copy_pack
 
 
@@ -490,6 +492,37 @@ def test_approval_defaults_to_auto_and_author_to_none(tmp_path):
     assert (cfg.sinks["main"].approval, cfg.sinks["main"].with_author) == ("auto", False)
 
 
+def test_a_wiki_sink_needs_an_author_that_names_its_chat_files(tmp_path):
+    """The chat files of a wiki carry `author: "spine:<author>"` and its commits name the author:
+    it needs spine.toml's `author`, a name without a colon. Other sinks do not."""
+    wiki = '[sinks.wiki]\nprovider = "wiki"\nrepo = "w"\n'
+    for sinks in (wiki, _HINDSIGHT + wiki):
+        with pytest.raises(ConfigError) as exc:
+            load_config(_write(tmp_path, sinks))
+        assert exc.value.message.code == "config.author_missing"
+        assert load_config(_write(tmp_path, 'author = "Ada"\n' + sinks)).author == "Ada"
+    assert load_config(_write(tmp_path, _HINDSIGHT)).author is None
+    for name in ("a:b", "spine:ada", ":"):
+        with pytest.raises(ConfigError) as exc:
+            load_config(_write(tmp_path, f'author = "{name}"\n' + wiki))
+        assert exc.value.message.code == "config.author_invalid"
+    # Without a wiki sink the colon is no problem: no chat file carries the name.
+    assert load_config(_write(tmp_path, 'author = "a:b"\n' + _HINDSIGHT)).author == "a:b"
+
+
+def test_with_author_is_refused_on_a_wiki_and_kept_on_hindsight(tmp_path):
+    """A wiki's chat files always name the author: a wiki does not take `with_author` (any
+    value), a Hindsight sink keeps it."""
+    for value in ("true", "false"):
+        with pytest.raises(ConfigError) as exc:
+            load_config(_write(tmp_path, 'author = "Ada"\n[sinks.wiki]\nprovider = "wiki"\n'
+                                         f'repo = "w"\nwith_author = {value}\n'))
+        assert exc.value.message.code == "config.keys_not_taken"
+        assert "with_author" in str(exc.value)
+    cfg = load_config(_write(tmp_path, 'author = "Ada"\n' + _HINDSIGHT + "with_author = true\n"))
+    assert cfg.sinks["main"].with_author is True
+
+
 def test_author_must_be_a_non_empty_string(tmp_path):
     p = _write(tmp_path, 'author = "  "\n')                 # whitespace only
     with pytest.raises(ConfigError, match="`author` must be a non-empty string"):
@@ -523,12 +556,19 @@ def test_author_must_be_a_name_git_takes_as_it_is(tmp_path, value):
         load_config(_write(tmp_path, f"author = {value}\n"))
 
 
+def test_instance_is_no_key_any_more(tmp_path):
+    """An author has one facts file, `_facts/<author>.json`, whatever the number of their
+    instances: spine.toml names no instance."""
+    with pytest.raises(ConfigError, match="unknown top-level key"):
+        load_config(_write(tmp_path, AUTHOR_LINE + 'instance = "laptop"\n'))
+
+
 # --- unknown keys are an error: a misspelled key must not silently change what a sink does ---
 
 _SINK_VALID = ("api_key_env, api_key_file, approval, async_sources, bank, base_url, "
                "content, create_bank, dormant_days, hindsight, home, include_untagged, "
-               "language, maintain_pages, merge_min_shared, merge_overlap, mode, "
-               "page_batch_tokens, page_prompt, promote_chats, promote_days, "
+               "language, max_chat_age_days, merge_min_shared, "
+               "merge_overlap, page_batch_tokens, page_prompt, promote_chats, promote_days, "
                "provider, push_attempts, recent_limit, related_limit, related_min_shared, repo, "
                "review_limit, split_excerpt_chars, split_prompt, split_tokens, tags, timeout, "
                "vocabulary_chats, wiki, with_author")
@@ -568,8 +608,7 @@ def test_every_sink_names_a_known_provider(tmp_path, line, message):
 @pytest.mark.parametrize("provider, keys, refused", [
     ("hindsight", 'repo = "w"\n', "repo"),
     ("hindsight", 'wiki = "w"\nbase_url = "http://x"\n', "base_url, wiki"),
-    ("hindsight", "home = true\nmaintain_pages = true\npush_attempts = 2\n",
-     "home, maintain_pages, push_attempts"),
+    ("hindsight", "home = true\npush_attempts = 2\n", "home, push_attempts"),
     ("hindsight", 'page_prompt = "p.md"\npromote_chats = 2\n', "page_prompt, promote_chats"),
     ("hindsight", 'api_key_env = "T"\n', "api_key_env"),
     ("radar", "with_author = false\n", "with_author"),
@@ -718,12 +757,12 @@ def test_a_hindsight_or_radar_sink_needs_its_server_and_bank(tmp_path):
 def test_provider_keys_match_the_registered_sinks():
     # spine.config cannot import spine.sink (spine.sink loads the wiki, which imports
     # spine.config): its own table must name the registered providers, and give with_author to
-    # those whose builder hands the author on.
+    # those whose builder hands the author on when asked (a wiki always does).
     from spine.config import SINK_PROVIDER_KEYS
     from spine.sink import SINK_BUILDERS
     assert set(SINK_PROVIDER_KEYS) == set(SINK_BUILDERS)
     assert {p for p, keys in SINK_PROVIDER_KEYS.items() if "with_author" in keys} == {
-        "hindsight", "wiki"}
+        "hindsight"}
 
 
 def test_unknown_top_level_key_is_an_error(tmp_path):
@@ -767,8 +806,16 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     text = re.sub(rf'(?m)^# (?=\w+\s*=\s*{value}\s*(#.*)?$|\[|\s+"|\]$)', "",
                   _example().read_text(encoding="utf-8"))
     cfg = load_config(_write(tmp_path, text))
-    assert list(cfg.sinks) == ["main", "med", "team", "home", "wiki", "team_wiki"]
-    assert (list(cfg.hindsight), list(cfg.wikis)) == (["server"], ["wiki", "team_wiki"])
+    assert list(cfg.sinks) == ["main", "med", "team", "home", "wiki", "team_wiki",
+                               "facts"]
+    assert (list(cfg.hindsight), list(cfg.wikis)) == (["server"], ["wiki", "team_wiki", "facts"])
+    # The facts wiki is a wiki sink on its connection, with its clone and the age limit.
+    facts = cfg.sinks["facts"]
+    assert (facts.provider, facts.connection, facts.repo, facts.web_url, facts.token_file,
+            facts.max_chat_age_days) == (
+        "wiki", "facts", str(tmp_path / "wikis" / "facts"), "https://git.example/you/facts",
+        str(tmp_path / ".facts-token"), 30)
+    assert cfg.sinks["wiki"].max_chat_age_days == 30
     # Three sinks on one server, each with its own bank.
     assert {cfg.sinks[name].base_url for name in ("main", "med", "team")} == {
         "http://hindsight.example:8989"}
@@ -777,9 +824,9 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     # First the local home wiki: no forge, no pages, no approval, no tags (spec §5.1).
     from spine.config import home_wiki
     home = cfg.sinks["home"]
-    assert (home.provider, home.repo, home.home, home.maintain_pages, home.forge, home.web_url,
+    assert (home.provider, home.repo, home.home, home.forge, home.web_url,
             home.approval, home.tags) == (
-        "wiki", str(tmp_path / "wikis" / "home"), True, False, None, None, "auto", ())
+        "wiki", str(tmp_path / "wikis" / "home"), True, None, None, "auto", ())
     assert home_wiki(cfg) is home
     # Then your wiki on a forge, with pages, a further wiki that copies from the home wiki.
     wiki = cfg.sinks["wiki"]
@@ -787,17 +834,17 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     # Its connection's keys and the switches (token_file is the alternative to token_env, so
     # the example leaves it commented).
     assert (wiki.forge, wiki.web_url, wiki.clone_url, wiki.token_env, wiki.token_file,
-            wiki.branch, wiki.mode, wiki.approval, wiki.maintain_pages, wiki.push_attempts) == (
+            wiki.branch, wiki.approval, wiki.push_attempts) == (
         "forgejo", "https://git.example/you/wiki", "https://git.example/you/wiki.git",
-        "SPINE_WIKI_TOKEN", None, "main", "direct_write", "manual", True, 3)
+        "SPINE_WIKI_TOKEN", None, "main", "manual", 3)
     assert cfg.wikis["wiki"]["description"] == "My notes, written from my chats"
     assert wiki.language == "en"
     # The shared wiki beside it copies from the home wiki, too.
     shared = cfg.sinks["team_wiki"]
     assert (shared.provider, shared.repo, shared.home, shared.tags,
-            shared.approval, shared.with_author, shared.maintain_pages, shared.token_file) == (
-        "wiki", str(Path.home() / "team-wiki"), None, ("homelab", "ai"), "manual", True,
-        True, str(tmp_path / ".team-wiki-token"))
+            shared.approval, shared.with_author, shared.token_file) == (
+        "wiki", str(Path.home() / "team-wiki"), None, ("homelab", "ai"), "manual", False,
+        str(tmp_path / ".team-wiki-token"))
     assert wiki.wiki_rules == {"promote_chats": 3, "promote_days": 14, "dormant_days": 182,
                                "vocabulary_chats": 2, "merge_overlap": 0.6,
                                "merge_min_shared": 5, "review_limit": 30,
@@ -877,7 +924,7 @@ def test_manual_sink_with_its_own_provider_or_bank_loads(tmp_path):
 # --- the wiki sink: repo and thresholds ---
 
 def test_wiki_sink_parses_repo_and_rules(tmp_path):
-    p = _write(tmp_path, '[sinks.wiki]\nprovider = "wiki"\nrepo = "wiki-repo"\n'
+    p = _write(tmp_path, AUTHOR_LINE + '[sinks.wiki]\nprovider = "wiki"\nrepo = "wiki-repo"\n'
                          'promote_chats = 4\npromote_days = 0\n'
                          'dormant_days = 90\nvocabulary_chats = 1\nmerge_overlap = 1\n'
                          'merge_min_shared = 2\nreview_limit = 10\n')
@@ -889,13 +936,13 @@ def test_wiki_sink_parses_repo_and_rules(tmp_path):
     assert type(sink.wiki_rules["merge_overlap"]) is float      # TOML int 1 -> 1.0
 
     # Only the thresholds given; an absolute path is kept.
-    p = _write(tmp_path, '[sinks.wiki]\nprovider = "wiki"\nrepo = "/abs/wiki"\n'
+    p = _write(tmp_path, AUTHOR_LINE + '[sinks.wiki]\nprovider = "wiki"\nrepo = "/abs/wiki"\n'
                          'merge_overlap = 0.5\n')
     sink = load_config(p).sinks["wiki"]
     assert (sink.repo, sink.wiki_rules) == ("/abs/wiki", {"merge_overlap": 0.5})
 
     # A sink without the keys: None and no thresholds.
-    sink = load_config(_write(tmp_path, _HINDSIGHT)).sinks["main"]
+    sink = load_config(_write(tmp_path, AUTHOR_LINE + _HINDSIGHT)).sinks["main"]
     assert (sink.repo, sink.wiki_rules) == (None, {})
 
 
@@ -910,7 +957,7 @@ def test_wiki_rule_keys_are_the_rules_fields():
 
 def test_wiki_rule_errors(tmp_path):
     def error(keys: str) -> str:
-        return _config_error(tmp_path, _wiki(keys))
+        return _config_error(tmp_path, AUTHOR_LINE + _wiki(keys))
 
     assert (error("promote_chats = 0\n")
             == "[sinks.wiki]: promote_chats must be a positive integer")
@@ -931,19 +978,19 @@ def test_wiki_rule_errors(tmp_path):
         assert (error(f"merge_overlap = {bad}\n")
                 == "[sinks.wiki]: merge_overlap must be a number above 0 and at most 1")
     for bad in ('""', '"  "', "3", "[]"):
-        assert (_config_error(tmp_path, f'[sinks.wiki]\nprovider = "wiki"\n'
+        assert (_config_error(tmp_path, AUTHOR_LINE + f'[sinks.wiki]\nprovider = "wiki"\n'
                                         f'repo = {bad}\n')
                 == "[sinks.wiki]: repo must be a non-empty string")
     # The smallest and largest legal values load.
     text = _wiki("promote_chats = 1\npromote_days = 0\ndormant_days = 0\nmerge_overlap = 1e-9\n"
                  "merge_min_shared = 1\n")
-    sink = load_config(_write(tmp_path, text)).sinks["wiki"]
+    sink = load_config(_write(tmp_path, AUTHOR_LINE + text)).sinks["wiki"]
     assert sink.wiki_rules == {"promote_chats": 1, "promote_days": 0, "dormant_days": 0,
                                "merge_overlap": 1e-9, "merge_min_shared": 1}
 
 
 def test_wiki_page_keys_parse_and_anchor(tmp_path):
-    p = _write(tmp_path, '[sinks.wiki]\nprovider = "wiki"\nrepo = "wiki-repo"\n'
+    p = _write(tmp_path, AUTHOR_LINE + '[sinks.wiki]\nprovider = "wiki"\nrepo = "wiki-repo"\n'
                          'page_prompt = "~/page-prompt.md"\n'
                          'split_prompt = "split.md"\npage_batch_tokens = 30000\n'
                          'split_tokens = 5000\nrelated_limit = 3\nrelated_min_shared = 1\n'
@@ -959,11 +1006,11 @@ def test_wiki_page_keys_parse_and_anchor(tmp_path):
     assert PageRules(**sink.page_rules) == PageRules(30000, 5000, 3, 1, 400)
 
     # Only the values given; without the keys: None and no page rules.
-    p = _write(tmp_path, _wiki("split_tokens = 1\n"))
+    p = _write(tmp_path, AUTHOR_LINE + _wiki("split_tokens = 1\n"))
     sink = load_config(p).sinks["wiki"]
     assert (sink.page_prompt, sink.split_prompt, sink.page_rules) == (
         None, None, {"split_tokens": 1})
-    sink = load_config(_write(tmp_path, _HINDSIGHT)).sinks["main"]
+    sink = load_config(_write(tmp_path, AUTHOR_LINE + _HINDSIGHT)).sinks["main"]
     assert (sink.page_prompt, sink.split_prompt, sink.page_rules) == (None, None, {})
 
 
@@ -993,10 +1040,10 @@ def test_wiki_page_rule_errors(tmp_path):
 
 
 def test_wiki_takes_a_language(tmp_path):
-    cfg = load_config(_write(tmp_path, _wiki('language = "en"\n')))
+    cfg = load_config(_write(tmp_path, AUTHOR_LINE + _wiki('language = "en"\n')))
     assert cfg.sinks["wiki"].language == "en"
     # Absent: None; the fallback to [enrich] language is chosen when the wiki is prepared.
-    assert load_config(_write(tmp_path, _wiki(""))).sinks["wiki"].language is None
+    assert load_config(_write(tmp_path, AUTHOR_LINE + _wiki(""))).sinks["wiki"].language is None
 
 
 @pytest.mark.parametrize("value", ['""', '"  "', "3"])
@@ -1016,18 +1063,19 @@ def test_manual_wiki_is_allowed(tmp_path):
     front of any sink. A wiki has no bank, so it shares none with a manual sink."""
     text = ('[sinks.own]\nprovider = "wiki"\nrepo = "a"\napproval = "manual"\n'
             + _TEAM + 'approval = "manual"\n')
-    sinks = load_config(_write(tmp_path, text)).sinks
+    sinks = load_config(_write(tmp_path, AUTHOR_LINE + text)).sinks
     assert (sinks["own"].approval, sinks["own"].repo) == ("manual", str(tmp_path.resolve() / "a"))
     assert sinks["team"].approval == "manual"
-    assert load_config(_write(tmp_path, text.replace("manual", "auto"))).sinks["own"].approval \
+    assert load_config(_write(tmp_path, AUTHOR_LINE
+                              + text.replace("manual", "auto"))).sinks["own"].approval \
         == "auto"
 
 
 # --- the wiki's forge: its connection [wikis.<name>] says where it pulls from and publishes to ---
 
 # The wiki's remote fields of SinkConfig, and its switches.
-_FORGE_KEYS = ("forge", "web_url", "clone_url", "branch", "mode", "token_env", "token_file",
-               "maintain_pages", "home", "push_attempts")
+_FORGE_KEYS = ("forge", "web_url", "clone_url", "branch", "token_env", "token_file", "home",
+               "push_attempts")
 # The keys of a wiki connection on Forgejo.
 _FORGE = 'web_url = "https://git.example/Karl/wiki"\nforge = "forgejo"\n'
 
@@ -1041,56 +1089,57 @@ def _wiki(keys: str, name: str = "wiki", conn: str | None = None) -> str:
             f'wiki = "{name}"\n' + keys)
 
 
-def test_a_wiki_without_pages_keeps_its_language_and_topic_thresholds(tmp_path):
-    # They count without pages too: the language must name a pack, the topic thresholds feed
-    # the enrichment's vocabulary. The page keys are refused (config.page_keys_unused).
-    sink = load_config(_write(tmp_path, _wiki(
-        'maintain_pages = false\nlanguage = "en"\nvocabulary_chats = 7\npromote_chats = 2\n'
-    ))).sinks["wiki"]
-    assert (sink.maintain_pages, sink.language, sink.wiki_rules) == (
-        False, "en", {"vocabulary_chats": 7, "promote_chats": 2})
+def test_a_wiki_takes_its_page_keys_whoever_builds_its_pages(tmp_path):
+    # Whether this instance builds the pages is known only from the wiki's repo: spine.toml
+    # takes the page keys of any wiki.
     for key, value in (("page_prompt", '"p.md"'), ("split_prompt", '"s.md"'),
                        ("page_batch_tokens", "9"), ("related_limit", "1"),
                        ("related_min_shared", "1"), ("split_excerpt_chars", "9"),
                        ("recent_limit", "1")):
-        with pytest.raises(ConfigError) as exc:
-            load_config(_write(tmp_path, _wiki(f"maintain_pages = false\n{key} = {value}\n")))
-        assert exc.value.message.code == "config.page_keys_unused", key
-        # With pages they are taken.
-        load_config(_write(tmp_path, _wiki(f"{key} = {value}\n")))
+        load_config(_write(tmp_path, AUTHOR_LINE + _wiki(f"{key} = {value}\n")))
+
+
+def test_a_wiki_takes_max_chat_age_days(tmp_path):
+    # How old a chat may be for its facts to stay in the user's facts file of the wiki
+    # (_facts/<name>.json); 30 where the table names none, local wiki or on a forge.
+    def load(text: str):
+        return load_config(_write(tmp_path, AUTHOR_LINE + text)).sinks["wiki"]
+
+    assert load(_wiki("")).max_chat_age_days == 30
+    assert load(_wiki("", conn=_FORGE)).max_chat_age_days == 30
+    assert load(_wiki("max_chat_age_days = 7\n")).max_chat_age_days == 7
+    assert load(_wiki("max_chat_age_days = 7\n", conn=_FORGE)).max_chat_age_days == 7
+    for value in ("0", "-1", "1.5", "true", '"30"'):
+        assert _config_error(tmp_path, AUTHOR_LINE + _wiki(f"max_chat_age_days = {value}\n")) == (
+            "[sinks.wiki]: max_chat_age_days must be a positive integer")
 
 
 def test_wiki_forge_keys_parse(tmp_path):
-    sink = load_config(_write(tmp_path, _wiki(
-        'mode = "pr_only"\nmaintain_pages = false\n',
-        conn=_FORGE + 'branch = "trunk"\ntoken_env = "SPINE_WIKI_TOKEN"\n'))).sinks["wiki"]
-    assert (sink.forge, sink.web_url, sink.clone_url, sink.branch, sink.mode, sink.token_env,
-            sink.token_file, sink.maintain_pages) == (
+    sink = load_config(_write(tmp_path, AUTHOR_LINE + _wiki(
+        "", conn=_FORGE + 'branch = "trunk"\ntoken_env = "SPINE_WIKI_TOKEN"\n'))).sinks["wiki"]
+    assert (sink.forge, sink.web_url, sink.clone_url, sink.branch, sink.token_env,
+            sink.token_file) == (
         "forgejo", "https://git.example/Karl/wiki", "https://git.example/Karl/wiki.git",
-        "trunk", "pr_only", "SPINE_WIKI_TOKEN", None, False)
+        "trunk", "SPINE_WIKI_TOKEN", None)
     # token_file is a path, anchored like repo: relative below the config's folder, ~ expanded.
     for given, anchored in ((".forgejo-token", str(tmp_path / ".forgejo-token")),
                             ("~/tok", str(Path.home() / "tok")), ("/run/tok", "/run/tok")):
-        sink = load_config(_write(tmp_path, _wiki(
-            'mode = "direct_write"\nmaintain_pages = true\n',
-            conn=_FORGE + f'token_file = "{given}"\n'))).sinks["wiki"]
-        assert (sink.token_file, sink.token_env, sink.mode, sink.maintain_pages) == (
-            anchored, None, "direct_write", True)
-    # With a connection, an absent branch, mode, push_attempts and maintain_pages are their
-    # effective defaults (DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS,
-    # DEFAULT_MAINTAIN_PAGES).
-    sink = load_config(_write(tmp_path, _wiki("", conn=_FORGE))).sinks["wiki"]
-    assert (sink.branch, sink.push_attempts, sink.mode, sink.maintain_pages) == (
-        "main", 3, "direct_write", True)
-    # Without a connection: None, but a wiki's maintain_pages is its default.
-    sink = load_config(_write(tmp_path, _wiki(""))).sinks["wiki"]
-    assert {key: getattr(sink, key) for key in _FORGE_KEYS} == {
-        **dict.fromkeys(_FORGE_KEYS), "maintain_pages": True}
-    sink = load_config(_write(tmp_path, _HINDSIGHT)).sinks["main"]
+        sink = load_config(_write(tmp_path, AUTHOR_LINE + _wiki(
+            "", conn=_FORGE + f'token_file = "{given}"\n'))).sinks["wiki"]
+        assert (sink.token_file, sink.token_env) == (anchored, None)
+    # With a connection, an absent branch and push_attempts are their effective defaults
+    # (DEFAULT_BRANCH, DEFAULT_PUSH_ATTEMPTS).
+    sink = load_config(_write(tmp_path, AUTHOR_LINE + _wiki("", conn=_FORGE))).sinks["wiki"]
+    assert (sink.branch, sink.push_attempts) == ("main", 3)
+    # Without a connection: None.
+    sink = load_config(_write(tmp_path, AUTHOR_LINE + _wiki(""))).sinks["wiki"]
+    assert {key: getattr(sink, key) for key in _FORGE_KEYS} == dict.fromkeys(_FORGE_KEYS)
+    sink = load_config(_write(tmp_path, AUTHOR_LINE + _HINDSIGHT)).sinks["main"]
     assert [getattr(sink, key) for key in _FORGE_KEYS] == [None] * len(_FORGE_KEYS)
-    # A forge without a token is legal (a public repo, direct_write).
+    # A forge without a token is legal (git pushes with your own credentials).
     for name in ("team_wiki", "a_b", "w1"):
-        assert load_config(_write(tmp_path, _wiki("", name, _FORGE))).sinks[name].forge == (
+        assert load_config(_write(tmp_path, AUTHOR_LINE
+                                  + _wiki("", name, _FORGE))).sinks[name].forge == (
             "forgejo")
 
 
@@ -1098,15 +1147,15 @@ def test_a_wiki_connection_is_shared_by_name_not_copied(tmp_path):
     """A sink's connection is the one its `wiki` names, whatever the sink's own name."""
     text = ('[wikis.team]\n' + _FORGE + '[sinks.mine]\nprovider = "wiki"\nrepo = "w"\n'
             'wiki = "team"\n')
-    sink = load_config(_write(tmp_path, text)).sinks["mine"]
+    sink = load_config(_write(tmp_path, AUTHOR_LINE + text)).sinks["mine"]
     assert (sink.name, sink.web_url) == ("mine", "https://git.example/Karl/wiki")
 
 
 def test_config_github_web_url(tmp_path):
-    sink = load_config(_write(tmp_path, _wiki("", conn=(
+    sink = load_config(_write(tmp_path, AUTHOR_LINE + _wiki("", conn=(
         'forge = "github"\nweb_url = "https://github.com/o/wiki"\n')))).sinks["wiki"]
     assert (sink.forge, sink.clone_url) == ("github", "https://github.com/o/wiki.git")
-    error = _config_error(tmp_path, _wiki("", conn=(
+    error = _config_error(tmp_path, AUTHOR_LINE + _wiki("", conn=(
         'forge = "github"\nweb_url = "https://github.com/g/s/p"\n')))
     assert ("[wikis.wiki]: web_url must be the repository's address http(s)://host/owner/repo "
             "(no credentials, no '.git', no '/' at the end)") in error
@@ -1115,7 +1164,7 @@ def test_config_github_web_url(tmp_path):
 def test_config_gitlab_web_url(tmp_path):
     """forge = "gitlab" takes a project in subgroups; each forge's web_url error names its own
     address form and never repeats the URL (it might hold credentials)."""
-    sink = load_config(_write(tmp_path, _wiki("", conn=(
+    sink = load_config(_write(tmp_path, AUTHOR_LINE + _wiki("", conn=(
         'forge = "gitlab"\nweb_url = "https://gitlab.com/g/s/p"\n')))).sinks["wiki"]
     assert (sink.forge, sink.web_url, sink.clone_url) == (
         "gitlab", "https://gitlab.com/g/s/p", "https://gitlab.com/g/s/p.git")
@@ -1131,14 +1180,14 @@ def test_config_gitlab_web_url(tmp_path):
             ('forge = "forgejo"\nweb_url = "https://h/g/s/p"\n', forgejo),
             ('forge = "bitbucket"\nweb_url = "https://h/g/p"\n',
              "[wikis.wiki]: unknown forge 'bitbucket'; valid: forgejo, github, gitlab")):
-        error = _config_error(tmp_path, _wiki("", conn=keys))
+        error = _config_error(tmp_path, AUTHOR_LINE + _wiki("", conn=keys))
         assert error == message, keys
         assert "gitlab.com" not in error and "/g/" not in error and "pw" not in error, keys
 
 
 def test_wiki_forge_key_errors(tmp_path):
     def error(keys: str = "", conn: str | None = _FORGE) -> str:
-        return _config_error(tmp_path, _wiki(keys, conn=conn))
+        return _config_error(tmp_path, AUTHOR_LINE + _wiki(keys, conn=conn))
 
     web = ("web_url must be the repository's address http(s)://host/owner/repo "
            "(no credentials, no '.git', no '/' at the end)")
@@ -1162,19 +1211,12 @@ def test_wiki_forge_key_errors(tmp_path):
             (_FORGE + 'description = ""\n', "description must be a non-empty string")]:
         assert error(conn=conn) == f"[wikis.wiki]: {message}", conn
     # The sink's switches: checked in [sinks.wiki].
-    pr_only = ('mode = "pr_only" needs a wiki connection with a token (token_env or token_file '
-               'in its [wikis.<name>])')
     for keys, conn, message in [
-            ('mode = "push"\n', _FORGE, 'mode must be "direct_write" or "pr_only"'),
-            ('mode = true\n', _FORGE, 'mode must be "direct_write" or "pr_only"'),
-            ('mode = "pr_only"\n', _FORGE, pr_only),
-            ('mode = "pr_only"\n', None, pr_only),
-            ('maintain_pages = "no"\n', _FORGE, "maintain_pages must be a boolean"),
+            ('home = "no"\n', _FORGE, "home must be a boolean"),
             # A key that only a wiki on a forge uses is an error without one (it would be
             # ignored).
-            ('mode = "direct_write"\n', None, "mode not used without a wiki connection (wiki)"),
-            ('mode = "direct_write"\npush_attempts = 2\n', None,
-             "mode, push_attempts not used without a wiki connection (wiki)"),
+            ("push_attempts = 2\n", None,
+             "push_attempts not used without a wiki connection (wiki)"),
             ('wiki = ""\n', None, "wiki must be a non-empty string")]:
         assert error(keys, conn) == f"[sinks.wiki]: {message}", keys
     # What git refuses as a branch name (git check-ref-format --branch).
@@ -1185,7 +1227,8 @@ def test_wiki_forge_key_errors(tmp_path):
         assert error(conn=_FORGE + f"branch = {literal}\n") == (
             f"[wikis.wiki]: branch {bad!r} is not a branch name"), bad
     for good in ("main", "spine/team", "release-1.0", "feature/a_b", "Wiki"):
-        assert load_config(_write(tmp_path, _wiki("", conn=_FORGE + f'branch = "{good}"\n'))
+        assert load_config(_write(tmp_path, AUTHOR_LINE
+                                  + _wiki("", conn=_FORGE + f'branch = "{good}"\n'))
                            ).sinks["wiki"].branch == good
 
 
@@ -1206,8 +1249,7 @@ def test_the_clone_url_is_web_url_with_git():
 def test_forge_keys_belong_to_a_wiki(tmp_path):
     """A wiki's connection and switches are a wiki's: on another provider they are keys it does
     not take, named before their values or how they combine are checked."""
-    for keys, refused in (('wiki = "x"\n', "wiki"), ('mode = "pr_only"\n', "mode"),
-                          ('mode = "push"\n', "mode"),
+    for keys, refused in (('wiki = "x"\n', "wiki"),
                           ("push_attempts = 0\nhome = 1\n", "home, push_attempts")):
         assert _config_error(tmp_path, _HINDSIGHT + keys).startswith(
             f"[sinks.main]: not taken by provider 'hindsight': {refused}; valid: "), keys
@@ -1228,7 +1270,7 @@ def test_several_wiki_sinks_with_one_home(tmp_path):
             + _wiki_on("own", "home = true\n")
             + _LATER
             + _wiki_on("club", "home = false\n"))
-    cfg = load_config(_write(tmp_path, text))
+    cfg = load_config(_write(tmp_path, AUTHOR_LINE + text))
     assert [(s.name, s.home) for s in cfg.sinks.values()] == [
         ("team", None), ("main", None), ("own", True), ("later", None), ("club", False)]
     assert home_wiki(cfg) is cfg.sinks["own"]
@@ -1251,10 +1293,11 @@ def test_several_wiki_sinks_need_exactly_one_home(tmp_path):
 def test_the_only_wiki_sink_is_the_home(tmp_path):
     """A single wiki is the home wiki without being told; home = false contradicts that."""
     for keys, home in (("", None), ("home = true\n", True)):
-        cfg = load_config(_write(tmp_path, _HINDSIGHT + _wiki_on("own", keys)))
+        cfg = load_config(_write(tmp_path, AUTHOR_LINE + _HINDSIGHT + _wiki_on("own", keys)))
         assert cfg.sinks["own"].home is home
         assert home_wiki(cfg) is cfg.sinks["own"]
-    assert _config_error(tmp_path, _HINDSIGHT + _wiki_on("own", "home = false\n")) == (
+    assert _config_error(tmp_path, AUTHOR_LINE
+                         + _HINDSIGHT + _wiki_on("own", "home = false\n")) == (
         "[sinks.own]: the only wiki sink is the home wiki; drop home = false")
 
 
@@ -1267,13 +1310,15 @@ def test_two_wiki_sinks_on_one_repo_are_refused(tmp_path):
     (tmp_path / "link").symlink_to(tmp_path / "repo")
     for other in ("repo", "./repo", "sub/../repo", str(tmp_path / "repo"), "link"):
         text = _wiki_on("own", repo="repo") + _wiki_on("team", repo=other)
-        assert _config_error(tmp_path, text) == message, other
+        assert _config_error(tmp_path, AUTHOR_LINE + text) == message, other
     # Another provider has no repo to share.
     text = _HINDSIGHT + _LATER + _wiki_on("club", repo="repo")
-    assert list(load_config(_write(tmp_path, text)).sinks) == ["main", "later", "club"]
+    assert list(load_config(_write(tmp_path, AUTHOR_LINE
+                                   + text)).sinks) == ["main", "later", "club"]
     # A repo no path resolves (a NUL) is the CLI's to name ("does not exist"), not a traceback.
     text = _wiki_on("own", "home = true\n", repo="repo") + _wiki_on("team", repo="x\\u0000y")
-    assert load_config(_write(tmp_path, text)).sinks["team"].repo == str(tmp_path / "x\x00y")
+    assert load_config(_write(tmp_path, AUTHOR_LINE
+                              + text)).sinks["team"].repo == str(tmp_path / "x\x00y")
 
 
 def test_two_wiki_sinks_on_one_forge_branch_are_refused(tmp_path):
@@ -1297,21 +1342,22 @@ def test_two_wiki_sinks_on_one_forge_branch_are_refused(tmp_path):
                               (web, web + 'branch = "main"\n', "main"),
                               (web + 'branch = "team"\n', web + 'branch = "team"\n', "team")):
         text = on("own", own, "home = true\n") + on("team", team)
-        assert _config_error(tmp_path, text) == message.format(branch), (own, team)
+        assert _config_error(tmp_path, AUTHOR_LINE + text) == message.format(branch), (own, team)
     text = (on("own", web, "home = true\n")
             + _wiki_on("team", 'wiki = "own"\n'))                # one connection, two sinks
-    assert _config_error(tmp_path, text) == message.format("main")
+    assert _config_error(tmp_path, AUTHOR_LINE + text) == message.format("main")
     # Named at the first wiki that repeats one, whatever stands between them; before the home
     # wiki (no home = true here), after the repos.
     text = on("own", web) + _wiki_on("club") + on("team", web)
-    assert _config_error(tmp_path, text) == message.format("main")
+    assert _config_error(tmp_path, AUTHOR_LINE + text) == message.format("main")
     text = on("own", web) + on("team", web, repo="own")
-    assert _config_error(tmp_path, text) == (
+    assert _config_error(tmp_path, AUTHOR_LINE + text) == (
         "[sinks.team]: same repo as 'own'; every wiki needs a repo of its own")
     for own, team in ((web, web + 'branch = "team"\n'), (web + 'branch = "team"\n', web),
                       (web, web.replace("team/wiki", "team/other")), (None, web)):
         text = on("own", own, "home = true\n") + on("team", team) + _HINDSIGHT
-        assert list(load_config(_write(tmp_path, text)).sinks) == ["own", "team", "main"]
+        assert list(load_config(_write(tmp_path, AUTHOR_LINE
+                                       + text)).sinks) == ["own", "team", "main"]
 
 
 @pytest.mark.parametrize("key", ["chat_template", "page_template"])
@@ -1353,16 +1399,16 @@ def test_another_wikis_tags_lie_within_the_home(tmp_path, home, team, ok):
     text = (_wiki_on("club", 'tags = ["ai"]\n') + _wiki_on("own", "home = true\n" + home)
             + _wiki_on("team", team))
     if ok is True:
-        assert home_wiki(load_config(_write(tmp_path, text))).name == "own"
+        assert home_wiki(load_config(_write(tmp_path, AUTHOR_LINE + text))).name == "own"
     else:
-        assert _config_error(tmp_path, text) == f"[sinks.team]: {ok}"
+        assert _config_error(tmp_path, AUTHOR_LINE + text) == f"[sinks.team]: {ok}"
 
 
 def test_home_and_push_attempts_are_checked(tmp_path):
     """home is a boolean; push_attempts (how often in all a wiki pushes while the forge's branch
     moves on) an integer of at least 1 that only a wiki on a forge uses. Both are a wiki's keys
     (test_a_key_the_provider_does_not_take_is_an_error)."""
-    sink = load_config(_write(tmp_path, _wiki("home = true\npush_attempts = 5\n",
+    sink = load_config(_write(tmp_path, AUTHOR_LINE + _wiki("home = true\npush_attempts = 5\n",
                                               conn=_FORGE))).sinks["wiki"]
     assert (sink.home, sink.push_attempts) == (True, 5)
     positive = "push_attempts must be a positive integer"
@@ -1373,7 +1419,8 @@ def test_home_and_push_attempts_are_checked(tmp_path):
               for bad in ("0", "-1", "true", '"3"', "1.5")],
             ("push_attempts = 3\n", None,
              "push_attempts not used without a wiki connection (wiki)")]:
-        assert _config_error(tmp_path, _wiki(keys, conn=conn)) == f"[sinks.wiki]: {message}", keys
+        assert _config_error(tmp_path, AUTHOR_LINE
+                             + _wiki(keys, conn=conn)) == f"[sinks.wiki]: {message}", keys
 
 
 def test_home_wiki_without_wikis_is_none(tmp_path):
@@ -1395,10 +1442,10 @@ _AI_HOMELAB = 'tags = ["ai", "homelab"]\n'
 
 
 def test_hindsight_takes_content(tmp_path):
-    cfg = load_config(_write(tmp_path, WIKI_SINK + _TEAM + 'content = "summary"\n'))
+    cfg = load_config(_write(tmp_path, AUTHOR_LINE + WIKI_SINK + _TEAM + 'content = "summary"\n'))
     assert cfg.sinks["team"].content == "summary"
-    assert load_config(_write(tmp_path, HINDSIGHT_SINK)).sinks["main"].content is None
-    cfg = load_config(_write(tmp_path, HINDSIGHT_SINK + 'content = "chat"\n'))
+    assert load_config(_write(tmp_path, AUTHOR_LINE + HINDSIGHT_SINK)).sinks["main"].content is None
+    cfg = load_config(_write(tmp_path, AUTHOR_LINE + HINDSIGHT_SINK + 'content = "chat"\n'))
     assert cfg.sinks["main"].content == "chat"     # kept as given; absent stays None
 
 
@@ -1435,23 +1482,23 @@ def test_summary_sink_lies_within_the_home_wikis_tags(tmp_path):
     # home wiki tags ["ai", "homelab"]; summary sink tags ["garden"]
     text = _wiki(_AI_HOMELAB) + _TEAM + _SUMMARY + 'tags = ["garden"]\n'
     with pytest.raises(ConfigError, match=r"^\[sinks\.team\]: tags garden not in the home wiki 'wiki' \(tags ai, homelab\)$"):
-        load_config(_write(tmp_path, text))
+        load_config(_write(tmp_path, AUTHOR_LINE + text))
     # Among several wikis it is the one with home = true, wherever the summary sink stands.
     team = _TEAM + _SUMMARY + 'tags = ["ai", "garden"]\n'
     wikis = _wiki_on("club", 'tags = ["ai"]\n') + _wiki_on("own", "home = true\n" + _AI_HOMELAB)
     for text in (team + wikis, wikis + team):
-        assert _config_error(tmp_path, text) == (
+        assert _config_error(tmp_path, AUTHOR_LINE + text) == (
             "[sinks.team]: tags garden not in the home wiki 'own' (tags ai, homelab)")
     # The other wikis and the summary sinks are checked in declaration order.
     late = _wiki_on("late", 'tags = ["garden"]\n')
-    assert _config_error(tmp_path, wikis + late + team) == (
+    assert _config_error(tmp_path, AUTHOR_LINE + wikis + late + team) == (
         "[sinks.late]: tags garden not in the home wiki 'own' (tags ai, homelab)")
-    assert _config_error(tmp_path, wikis + team + late).startswith("[sinks.team]: ")
+    assert _config_error(tmp_path, AUTHOR_LINE + wikis + team + late).startswith("[sinks.team]: ")
     # Within the home wiki's tags, or a home wiki without a filter (it takes every tag).
     for home, tags in ((_AI_HOMELAB, 'tags = ["homelab"]\n'), (_AI_HOMELAB, _AI_HOMELAB),
                        ("", 'tags = ["garden"]\n'), ("", ""),
                        ("", 'tags = ["garden"]\ninclude_untagged = true\n')):
-        cfg = load_config(_write(tmp_path, _wiki(home) + _TEAM + _SUMMARY + tags))
+        cfg = load_config(_write(tmp_path, AUTHOR_LINE + _wiki(home) + _TEAM + _SUMMARY + tags))
         assert cfg.sinks["team"].content == "summary", (home, tags)
 
 
@@ -1464,9 +1511,10 @@ def test_summary_sink_needs_a_filter_when_the_home_wiki_has_one(tmp_path):
 
 def test_summary_sink_include_untagged_needs_it_at_home(tmp_path):
     team = _TEAM + _SUMMARY + 'tags = ["ai"]\ninclude_untagged = true\n'
-    assert _config_error(tmp_path, _wiki(_AI_HOMELAB) + team) == (
+    assert _config_error(tmp_path, AUTHOR_LINE + _wiki(_AI_HOMELAB) + team) == (
         "[sinks.team]: include_untagged needs include_untagged on the home wiki 'wiki' too")
-    cfg = load_config(_write(tmp_path, _wiki(_AI_HOMELAB + "include_untagged = true\n") + team))
+    cfg = load_config(_write(tmp_path, AUTHOR_LINE
+                             + _wiki(_AI_HOMELAB + "include_untagged = true\n") + team))
     assert cfg.sinks["team"].include_untagged is True
 
 
@@ -1475,7 +1523,7 @@ def test_chat_sink_is_free_of_the_home_wikis_tags(tmp_path):
     for content in ("", 'content = "chat"\n'):
         for tags in ('tags = ["garden"]\n', "", 'tags = ["garden"]\ninclude_untagged = true\n'):
             text = _wiki(_AI_HOMELAB) + _TEAM + content + tags
-            sinks = load_config(_write(tmp_path, text)).sinks
+            sinks = load_config(_write(tmp_path, AUTHOR_LINE + text)).sinks
             assert list(sinks) == ["wiki", "team"], (content, tags)
 
 
@@ -1489,11 +1537,12 @@ def test_summary_sink_needs_a_bank_of_its_own(tmp_path):
                           (manual + _SUMMARY, manual)):
         text = WIKI_SINK + main + first + _TEAM + second
         with pytest.raises(ConfigError, match=r"""^\[sinks\.team\]: same bank as 'main'; a sink with content = "summary" needs a bank of its own$"""):
-            load_config(_write(tmp_path, text))
+            load_config(_write(tmp_path, AUTHOR_LINE + text))
     # Its own bank, or another provider on the same bank, loads.
     radar = '[sinks.radar]\nprovider = "radar"\nbase_url = "http://x"\nbank = "team"\n'
     text = WIKI_SINK + HINDSIGHT_SINK + _TEAM + _SUMMARY + radar
-    assert list(load_config(_write(tmp_path, text)).sinks) == ["wiki", "main", "team", "radar"]
+    assert list(load_config(_write(tmp_path, AUTHOR_LINE
+                                   + text)).sinks) == ["wiki", "main", "team", "radar"]
 
 
 def test_summary_sink_takes_async_sources(tmp_path):
@@ -1501,7 +1550,8 @@ def test_summary_sink_takes_async_sources(tmp_path):
     # summary sink may send async like a chat sink.
     for content in ("summary", "chat"):
         text = WIKI_SINK + _TEAM + f'content = "{content}"\nasync_sources = ["claude-code"]\n'
-        assert load_config(_write(tmp_path, text)).sinks["team"].async_sources == ("claude-code",)
+        assert load_config(_write(tmp_path, AUTHOR_LINE
+                                  + text)).sinks["team"].async_sources == ("claude-code",)
 
 
 # --- [enrich]: the LLM enrichment block ---
@@ -1541,7 +1591,7 @@ def test_the_summaries_are_in_enrich_language_else_de():
 
 @pytest.mark.parametrize("where, toml", [
     ("[enrich]:", ENRICH + 'language = "German"\n'),
-    ("[sinks.wiki]:", ENRICH + WIKI + 'language = "English"\n')])
+    ("[sinks.wiki]:", AUTHOR_LINE + ENRICH + WIKI + 'language = "English"\n')])
 def test_a_free_text_language_names_the_packs(tmp_path, where, toml):
     with pytest.raises(ConfigError) as exc:
         load(tmp_path, toml)
@@ -1567,17 +1617,18 @@ def test_an_implicit_choice_is_checked_too(tmp_path):
     # that id fails, it never falls back to the shipped one.
     copy_pack(tmp_path / "languages" / "de", **{"year.md": None})
     with pytest.raises(ConfigError) as exc:
-        load(tmp_path, WIKI)
+        load(tmp_path, AUTHOR_LINE + WIKI)
     assert str(exc.value) == ("[sinks.wiki]: language pack 'de' cannot be used: "
                               "year.md is missing")
 
 
 def test_chosen_languages_names_each_pack_once_where_it_is_first_chosen(tmp_path):
-    cfg = config_from_text(_wiki_on("a", 'home = true\n') + _wiki_on("b", 'language = "fr"\n')
-                           + _wiki_on("c"), tmp_path / "spine.toml")
-    assert chosen_languages(cfg) == {"de": "[sinks.a]:", "fr": "[sinks.b]:"}
-    cfg = config_from_text(_wiki('language = "de"\n') + ENRICH + 'language = "en"\n',
+    cfg = config_from_text(AUTHOR_LINE + _wiki_on("a", 'home = true\n')
+                           + _wiki_on("b", 'language = "fr"\n') + _wiki_on("c"),
                            tmp_path / "spine.toml")
+    assert chosen_languages(cfg) == {"de": "[sinks.a]:", "fr": "[sinks.b]:"}
+    cfg = config_from_text(AUTHOR_LINE + _wiki('language = "de"\n') + ENRICH
+                           + 'language = "en"\n', tmp_path / "spine.toml")
     assert list(chosen_languages(cfg).items()) == [("en", "[enrich]:"), ("de", "[sinks.wiki]:")]
     assert chosen_languages(config_from_text(ENRICH, tmp_path / "spine.toml")) == {
         "de": "[enrich]:"}
@@ -1591,7 +1642,8 @@ def test_config_from_text_reads_no_pack(tmp_path):
 
 
 def test_wiki_takes_recent_limit(tmp_path):
-    assert load(tmp_path, ENRICH + WIKI + "recent_limit = 3\n").sinks["wiki"].wiki_rules == {
+    assert load(tmp_path, AUTHOR_LINE + ENRICH + WIKI + "recent_limit = 3\n").sinks[
+        "wiki"].wiki_rules == {
         "recent_limit": 3}
 
 
@@ -1727,6 +1779,31 @@ def test_enrich_sampling_parameters_take_their_ranges(tmp_path):
                 == "[enrich] top_k must be a non-negative integer")
 
 
+def test_enrich_strict_sampling_is_a_row_of_its_own(tmp_path):
+    """[enrich.strict]: the sampling of the strict mode (the facts calls), a row of its own that
+    inherits nothing of [enrich]'s; an empty one or none: STRICT_SAMPLING."""
+    standard = _enrich_block(temperature="0.7", presence_penalty="1.5")
+    e = load_config(_write(tmp_path, standard)).enrich
+    assert e.strict == {}
+    strict = e.strict_config()
+    assert strict.sampling == STRICT_SAMPLING == {"temperature": 0.2}
+    assert (strict.model, strict.base_url, strict.extra_body) == (e.model, e.base_url,
+                                                                  e.extra_body)
+    e = load_config(_write(tmp_path, standard + "[enrich.strict]\ntemperature = 0\n"
+                           "top_p = 0.9\n")).enrich
+    assert e.strict == {"temperature": 0.0, "top_p": 0.9}
+    assert e.strict_config().sampling == {"temperature": 0.0, "top_p": 0.9}
+    assert e.sampling == {"temperature": 0.7, "presence_penalty": 1.5}
+    assert load_config(_write(tmp_path, standard + "[enrich.strict]\ntop_k = 20\n")).enrich \
+        .strict_config().sampling == {"temperature": 0.2, "top_k": 20}
+    assert (_config_error(tmp_path, standard + "[enrich.strict]\ntemperature = 3\n")
+            == "[enrich.strict] temperature must be a number from 0 to 2")
+    assert _config_error(tmp_path, standard + "[enrich.strict]\nmodel = \"x\"\n").startswith(
+        "[enrich.strict]: unknown key(s): model")
+    assert (_config_error(tmp_path, _enrich_block(strict="3"))
+            == "[enrich] strict must be a table")
+
+
 _BUDGET = "[enrich] max_input_tokens * chars_per_token must be at least 1 character and finite"
 
 
@@ -1755,7 +1832,7 @@ def test_enrich_rejects_bad_types(tmp_path):
 
 _ENRICH_VALID = ("api_key_env, api_key_file, base_url, chars_per_token, extra_body, "
                  "language, max_input_tokens, max_output_tokens, merge_prompt, min_p, model, "
-                 "presence_penalty, prompt, repetition_penalty, tags, temperature, "
+                 "presence_penalty, prompt, repetition_penalty, strict, tags, temperature, "
                  "thinking_off, timeout, top_k, top_p")
 
 
@@ -1863,7 +1940,7 @@ def test_archive_errors(tmp_path, body, message):
 # --- [sinks.<name>] reference the connections [wikis.<name>] and [hindsight.<name>] ---
 
 def test_wiki_sink_takes_its_connection(tmp_path):
-    cfg = load_config(_write(tmp_path, '''
+    cfg = load_config(_write(tmp_path, AUTHOR_LINE + '''
 [wikis.team]
 web_url = "https://git.example/t/wiki"
 forge = "forgejo"
@@ -1877,7 +1954,7 @@ repo = "wikis/team"
     assert (s.web_url, s.forge, s.branch) == ("https://git.example/t/wiki", "forgejo", "main")
     assert s.clone_url == "https://git.example/t/wiki.git"
     assert s.token_file == str(tmp_path / "secrets/t")
-    assert (s.mode, s.push_attempts, s.repo) == ("direct_write", 3, str(tmp_path / "wikis/team"))
+    assert (s.push_attempts, s.repo) == (3, str(tmp_path / "wikis/team"))
 
 
 @pytest.mark.parametrize("missing, message", [
@@ -1931,7 +2008,7 @@ _TWO_SERVERS = ('[hindsight.home]\nurl = "http://a:1"\n[hindsight.work]\nurl = "
 def test_the_same_bank_name_on_another_server_is_a_bank_of_its_own(tmp_path):
     for second in ('approval = "manual"\n', 'content = "summary"\n'):
         text = WIKI_SINK + _TWO_SERVERS.format(work="http://b:2") + second
-        sinks = load_config(_write(tmp_path, text)).sinks
+        sinks = load_config(_write(tmp_path, AUTHOR_LINE + text)).sinks
         assert list(sinks) == ["wiki", "mine", "team"], second
         assert (sinks["mine"].connection, sinks["team"].connection) == ("home", "work")
 
@@ -1969,7 +2046,7 @@ def test_the_cursor_namespace_names_a_hindsight_sinks_connection(tmp_path):
     from spine.config import cursor_namespace
     text = (WIKI_SINK + _TWO_SERVERS.format(work="http://b:2")
             + '[sinks.radar]\nprovider = "radar"\nbase_url = "http://r"\nbank = "news"\n')
-    sinks = load_config(_write(tmp_path, text)).sinks
+    sinks = load_config(_write(tmp_path, AUTHOR_LINE + text)).sinks
     assert {name: cursor_namespace(sink) for name, sink in sinks.items()} == {
         "wiki": str((tmp_path / "w").resolve()), "mine": "home/memory",
         "team": "work/memory", "radar": "news"}
@@ -2029,7 +2106,7 @@ def test_a_wiki_sink_takes_its_remote_only_from_its_connection(tmp_path, keys):
 
 @pytest.mark.parametrize("table, keys, valid", [
     ('[wikis.w]\nweb_url = "https://h/o/r"\nforge = "forgejo"\n',
-     'mode = "pr_only"\n', "branch, description, forge, token_env, token_file, web_url"),
+     'push_attempts = 2\n', "branch, description, forge, token_env, token_file, web_url"),
     ('[hindsight.h]\nurl = "http://h"\n', 'bank = "b"\n', "token_env, token_file, url"),
 ])
 def test_an_unknown_key_in_a_connection_names_the_table(tmp_path, table, keys, valid):

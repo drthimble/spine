@@ -8,7 +8,9 @@ import pytest
 
 from spine.wiki.language import LanguagePack, find_pack
 from spine.wiki.pages import PageStatus
-from spine.wiki.report import (render_candidates, render_index, render_readme, render_review,
+from spine.wiki.records import PageRecord
+from spine.wiki.report import (Listed, listed, render_candidates, render_folder_index,
+                               render_folder_readmes, render_index, render_readme, render_review,
                                render_year_index)
 from spine.wiki.topics import (
     ChatRecord,
@@ -141,6 +143,10 @@ def test_index_is_a_tree_of_pages_with_descriptions(tree):
         "- [My notes](pages/homelab/x.md) · 3 chats · 2026-04-01 – 2026-04-20"
         " · rebuilt 2026-04-20\n"
         "\n"
+        "## Pages without a topic\n"
+        "\n"
+        "- none\n"
+        "\n"
         "## Candidates\n"
         "\n"
         "With 2 or more chats: `web/c` (2)\n"
@@ -234,6 +240,10 @@ def test_index_counts_candidates_and_single_labels():
         "# All pages\n"
         "\n"
         "As of none · 0 chats · 0 topics · 0 topic pages\n"
+        "\n"
+        "## Pages without a topic\n"
+        "\n"
+        "- none\n"
         "\n"
         "## Candidates\n"
         "\n"
@@ -331,6 +341,162 @@ def test_readme_is_a_short_entry(tree):
             "- [Old garden](pages/garden/old.md) · 2025-01-20\n\n## ai\n") in recent
 
 
+def human_page(path: str, title: str, *tags: str, author: str | None = "tcgoellnitz",
+               updated: str | None = None) -> PageRecord:
+    """A human page (an agent's with `author` agent:…) as scan_pages reads it."""
+    kind = "agent" if author and author.startswith("agent:") else "human"
+    return PageRecord(path=path, kind=kind, author=author, title=title, description="",
+                      updated=updated, tags=tags, body="", body_fp="")
+
+
+def tag_status(topic: str, path: str, *pages: PageRecord, title: str = "",
+               regenerated: str | None = None) -> PageStatus:
+    """The status of a topic page only tags make (a list of links, or by the LLM with an
+    agent page and a `regenerated` date), its pages `pages`."""
+    return PageStatus(topic=topic, title=title or topic, description="", path=path,
+                      regenerated=regenerated, reason=regenerated and "new", split_on=None,
+                      split_into=(), tokens=None, split_checked=None, behind=0, linkable=True,
+                      pages=pages)
+
+
+@pytest.fixture
+def facts():
+    """A wiki without chats (a facts wiki): tag topics homelab (a human and an agent page),
+    homelab/backup-mac below it and kitchen; a page without a valid tag. (model, pages, loose)."""
+    seitan = human_page("kitchen/seitan.md", "Seitan", "kitchen", updated="2026-05-02")
+    hosts = human_page("homelab/hosts.md", "Hosts", "Homelab", updated="2026-04-01")
+    hermes = human_page("notes/hermes.md", "Ports [8080]", "homelab", author="agent:hermes")
+    backup = human_page("homelab/backup.md", "Backup", "homelab/Backup Mac")
+    pages = {
+        "kitchen": tag_status("kitchen", "kitchen/kitchen-aaaaaa.md", seitan, title="Kitchen"),
+        "homelab": tag_status("homelab", "homelab/homelab-bbbbbb.md", hosts, hermes,
+                              title="Homelab", regenerated="2026-05-03"),
+        "homelab/backup-mac": tag_status("homelab/backup-mac", "homelab/backup-mac-cccccc.md",
+                                         backup, title="Backup Mac"),
+    }
+    loose = (human_page("loose.md", "loose", "a/b?", updated="2026-05-20"),)
+    return build_model([], TopicsFile({}), {}, Rules(), TODAY), pages, loose
+
+
+def test_index_lists_tag_topics_their_pages_and_the_pages_without_a_topic(facts):
+    """Review Focus: every topic with a page is in the tree, also one only tags make (its line
+    counts its pages instead of chats and dates); below each topic its human and agent pages;
+    a page without a valid tag under "pages without a topic"."""
+    model, pages, loose = facts
+    assert render_index(model, [], pages, Rules(), DE, loose=loose) == (
+        "# Alle Seiten\n"
+        "\n"
+        "Stand 20.05.2026 · 0 Chats · 3 Themen · 3 Themenseiten\n"
+        "\n"
+        "## homelab\n"
+        "\n"
+        "- [Homelab](homelab/homelab-bbbbbb.md) · 1 geprüfte Seite · 1 Agenten-Seite"
+        " · neu aufgebaut 03.05.2026\n"
+        "  - homelab/\n"
+        "    - [Hosts](homelab/hosts.md)\n"
+        "  - notes/\n"
+        "    - [Ports \\[8080\\]](notes/hermes.md) · agent:hermes\n"
+        "  - [Backup Mac](homelab/backup-mac-cccccc.md) · 1 geprüfte Seite\n"
+        "    - [Backup](homelab/backup.md)\n"
+        "\n"
+        "## kitchen\n"
+        "\n"
+        "- [Kitchen](kitchen/kitchen-aaaaaa.md) · 1 geprüfte Seite\n"
+        "  - [Seitan](kitchen/seitan.md)\n"
+        "\n"
+        "## Seiten ohne Thema\n"
+        "\n"
+        "- [loose](loose.md)\n"
+        "\n"
+        "## Kandidaten\n"
+        "\n"
+        "Mit 2 oder mehr Chats: keine\n"
+        "\n"
+        "Mit weniger Chats: 0 · [Liste](_meta/candidates.md)\n"
+    )
+    # Without loose pages the section says none.
+    assert "## Seiten ohne Thema\n\n- keine\n" in render_index(model, [], pages, Rules(), DE)
+
+
+@pytest.fixture
+def cookbook():
+    """A facts wiki with hand-written index pages: the topic kitchen, its pages in folders, two
+    of the folders with a README.md. (model, pages)."""
+    recipes = [human_page("kitchen/README.md", "Rezepte", "kitchen"),
+               human_page("kitchen/weizensauerteig.md", "Weizensauerteig", "kitchen"),
+               human_page("kitchen/bread/README.md", "Brote", "kitchen"),
+               human_page("kitchen/bread/feinbrot.md", "Feinbrot", "kitchen"),
+               human_page("kitchen/drinks/zombie.md", "Zombie", "kitchen")]
+    pages = {"kitchen": tag_status("kitchen", "kitchen/kitchen-aaaaaa.md", *recipes,
+                                   title="Kitchen")}
+    return build_model([], TopicsFile({}), {}, Rules(), TODAY), pages
+
+
+def test_index_lists_the_pages_of_a_topic_by_their_folders(cookbook):
+    """The pages below a topic follow their folders, a folder's README.md leading it
+    (pagefile.folder_lines), by path, not by title."""
+    model, pages = cookbook
+    assert ("- [Kitchen](kitchen/kitchen-aaaaaa.md) · 5 geprüfte Seiten\n"
+            "  - [Rezepte](kitchen/README.md)\n"
+            "    - [Weizensauerteig](kitchen/weizensauerteig.md)\n"
+            "    - [Brote](kitchen/bread/README.md)\n"
+            "      - [Feinbrot](kitchen/bread/feinbrot.md)\n"
+            "    - drinks/\n"
+            "      - [Zombie](kitchen/drinks/zombie.md)\n"
+            "\n## Seiten ohne Thema\n") in render_index(model, [], pages, Rules(), DE)
+
+
+def test_readme_shows_the_index_pages_people_wrote_by_their_folders(cookbook):
+    """The entry page leads to the hand-written indexes: below the topics of a tag, the
+    README.md pages among their pages, by folder. A tag without one has only its topics."""
+    model, pages = cookbook
+    hosts = human_page("homelab/hosts.md", "Hosts", "homelab")
+    pages = {**pages, "homelab": tag_status("homelab", "homelab/homelab-bbbbbb.md", hosts,
+                                            title="Homelab")}
+    text = render_readme("facts", model, [], pages, Rules(), DE)
+    assert text.endswith(
+        "## homelab\n\n[Homelab](homelab/homelab-bbbbbb.md)\n\n"
+        "## kitchen\n\n[Kitchen](kitchen/kitchen-aaaaaa.md)\n\n"
+        "- [Rezepte](kitchen/README.md)\n"
+        "  - [Brote](kitchen/bread/README.md)\n")
+
+
+def test_index_lists_the_human_pages_of_a_promoted_topic(tree):
+    model, chats, pages = tree
+    ports = human_page("homelab/ports.md", "Ports", "homelab/x")
+    pages = {**pages, "homelab/x": replace(pages["homelab/x"], pages=(ports,))}
+    text = render_index(model, chats, pages, Rules(), EN)
+    assert ("- [My notes](pages/homelab/x.md) · 3 chats · 2026-04-01 – 2026-04-20"
+            " · rebuilt 2026-04-20\n  - [Ports](homelab/ports.md)\n") in text
+
+
+def test_readme_of_a_wiki_without_chats(facts):
+    """Review Focus: no link to chats/ without chats; tag topics in the lines per tag and
+    recently added, dated by the newest `updated` of their pages (none: not listed). The head
+    line has the date of the newest page (a loose one too), not "none"."""
+    model, pages, loose = facts
+    text = render_readme("facts", model, [], pages, Rules(), DE)
+    assert text == (
+        "# Wiki „facts“\n\nStand 02.05.2026 · 0 Chats · 3 Themenseiten\n\n"
+        "→ [Alle Seiten](INDEX.md)\n\n"
+        "## Zuletzt dazugekommen\n\n"
+        "- [Kitchen](kitchen/kitchen-aaaaaa.md) · 02.05.2026\n"
+        "- [Homelab](homelab/homelab-bbbbbb.md) · 01.04.2026\n\n"
+        "## homelab\n\n[Homelab](homelab/homelab-bbbbbb.md)\n\n"
+        "## kitchen\n\n[Kitchen](kitchen/kitchen-aaaaaa.md)\n")
+    assert "chats/" not in text
+    assert "\nStand 20.05.2026 · 0 Chats · 3 Themenseiten\n" in render_readme(
+        "facts", model, [], pages, Rules(), DE, loose=loose)
+    # No page with a date: none.
+    undated = {topic: replace(status, pages=tuple(replace(page, updated=None)
+                                                  for page in status.pages))
+               for topic, status in pages.items()}
+    assert "\nStand keine · 0 Chats · 3 Themenseiten\n" in render_readme(
+        "facts", model, [], undated, Rules(), DE)
+    assert "\nStand keine · 0 Chats · 3 Themen · 3 Themenseiten\n" in render_index(
+        model, [], undated, Rules(), DE)
+
+
 def test_an_empty_wiki_has_a_short_readme():
     model = build_model([], TopicsFile({}), {}, Rules(), TODAY)
     text = render_readme("w", model, [], {}, Rules(), EN)
@@ -361,14 +527,15 @@ def test_year_list_follows_the_pack():
 def symbol_pack(folder) -> LanguagePack:
     """A pack whose texts are symbols and whose list templates are only their placeholders."""
     return LanguagePack(
-        id="xx", name="∅", llm_language="∅", folder=folder, chat="", page="",
-        readme="$wiki $latest $chats $pages\n\n$recent\n\n$tags\n",
-        index="$latest $chats $topics $pages\n\n$tree\n\n$vocabulary_chats $candidates\n\n"
-              "$fewer_count\n\n$fewer\n",
+        id="xx", name="∅", llm_language="∅", folder=folder, chat="", page="", links="",
+        readme="$wiki $latest $chats $pages$years\n\n$recent\n\n$tags\n",
+        index="$latest $chats $topics $pages\n\n$tree\n\n$loose\n\n$vocabulary_chats "
+              "$candidates\n\n$fewer_count\n\n$fewer\n",
         year="$year\n\n$list\n", date_pattern="{day}/{month}/{year}", none="∅", dormant="⌛",
-        page_from="⏱{date}",
+        page_from="⏱{date}", years="⧗",
         counts=MappingProxyType({kind: ("{count}#", "{count}#")
-                                 for kind in ("chats", "topics", "pages", "missing")}))
+                                 for kind in ("chats", "topics", "pages", "missing", "checked",
+                                              "agent_pages")}))
 
 
 def words_of(model, chats, pages, *more: str) -> set[str]:
@@ -392,12 +559,26 @@ def test_no_word_of_the_lists_is_in_the_code(tmp_path, tree):
              render_year_index("2026", chats, pack), render_year_index("2024", chats, pack),
              render_readme("w", build_model([], TopicsFile({}), {}, Rules(), TODAY), [], {},
                            Rules(), pack)]
-    given = words_of(model, chats, pages, "w")
+    given = words_of(model, chats, pages, "w", "chats")      # the link to chats/
     for text in texts:
         assert set(re.findall(r"[A-Za-z]{2,}", text)) <= given
     # The symbols are there: a dormant page, the empty fewer list, the date and the counts.
     assert "· ⌛ · ⏱20/01/2025\n" in texts[1] and "\n- ∅\n" in texts[1] and "25/05/2026 22#" in texts[0]
     assert texts[3] == "2024\n\n- ∅\n" and texts[4].startswith("w ∅ 0# 0#\n")
+
+
+def test_no_word_of_the_lists_of_tag_topics_is_in_the_code(tmp_path, facts):
+    pack = symbol_pack(tmp_path)
+    model, pages, loose = facts
+    texts = [render_index(model, [], pages, Rules(), pack, loose=loose),
+             render_readme("w", model, [], pages, Rules(), pack)]
+    sources = [page for status in pages.values() for page in status.pages] + list(loose)
+    given = words_of(model, [], pages, "w",
+                     *(f"{page.title} {page.path} {page.author}" for page in sources))
+    for text in texts:
+        assert set(re.findall(r"[A-Za-z]{2,}", text)) <= given
+    assert "(homelab/homelab-bbbbbb.md) · 1# · 1# · ⏱03/05/2026\n" in texts[0]
+    assert texts[1].startswith("w 02/05/2026 0# 3#\n")
 
 
 def test_review_sections_in_order_with_counts():
@@ -443,6 +624,22 @@ def test_review_sections_in_order_with_counts():
         "## Unreadable chat files (1)\n"
         "\n"
         "- chats/2026/bad.md: no front matter\n"
+        "\n"
+        "## Unreadable front matter (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Copies (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Broken links (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Without author (0)\n"
+        "\n"
+        "- none\n"
         "\n"
         "## Pages written (0)\n"
         "\n"
@@ -549,12 +746,60 @@ def test_review_lists_every_unreadable_file():
     ]
 
 
+def test_review_lists_unreadable_pages_copies_broken_links_and_pages_without_author():
+    """The files spine cannot read as pages, the copies of topic pages, the links of human and
+    agent pages to no file and the pages without an `author`: each in full, by path, with a
+    hint and (with a forge) the editor of the file. An adopted file is no finding: the files
+    not spine's have no section any more."""
+    model = build_model([], TopicsFile({}), {}, Rules(), TODAY)
+    kwargs = dict(
+        unreadable_pages=[("notes/b.md", "front matter: line 2\nis no key"),
+                          ("notes/a%d.md", "a symbolic link")],
+        copies=[("homelab/x-bbbbbb.md", "homelab/x"), ("ai/y-cccccc.md", "ai/y")],
+        broken_links=[("notes/a.md", "../../out.md"), ("notes/a.md", "gone.md")],
+        without_author=["notes/plain.md", "kitchen/seitan.md"])
+    text = render_review(model, [], [], Rules(review_limit=1), {}, [], **kwargs)
+    assert "Not written" not in text and "not spine's" not in text
+    assert "## Unreadable front matter (2)\n" in text
+    assert section(text, "Unreadable front matter") == [
+        "Spine cannot read these files as pages (a front matter it cannot read, a symbolic "
+        "link, a file it cannot open, a topic page where none may lie) and leaves them as "
+        "they are.",
+        "- notes/a%d.md: a symbolic link",
+        "- notes/b.md: front matter: line 2 is no key",
+    ]
+    assert section(text, "Copies") == [
+        "A copy of a topic page? Put your name in `author` to keep it.",
+        "- ai/y-cccccc.md: copy of **ai/y**",
+        "- homelab/x-bbbbbb.md: copy of **homelab/x**",
+    ]
+    assert section(text, "Broken links") == [
+        "- notes/a.md → ../../out.md",
+        "- notes/a.md → gone.md",
+    ]
+    assert section(text, "Without author") == [
+        "These pages have no `author`: Spine reads them as a person's pages.",
+        "- kitchen/seitan.md",
+        "- notes/plain.md",
+    ]
+    links = (lambda path: EDIT + quote(path), lambda path: HISTORY + quote(path))
+    linked = render_review(model, [], [], Rules(), {}, [], links=links, **kwargs)
+    assert section(linked, "Unreadable front matter")[1] == (
+        f"- notes/a%d.md: a symbolic link · [✎]({EDIT}notes/a%25d.md)")
+    assert section(linked, "Copies")[1] == (
+        f"- ai/y-cccccc.md: copy of **ai/y** · [✎]({EDIT}ai/y-cccccc.md)")
+    assert section(linked, "Broken links")[0] == (
+        f"- notes/a.md → ../../out.md · [✎]({EDIT}notes/a.md)")
+    assert section(linked, "Without author")[1] == (
+        f"- kitchen/seitan.md · [✎]({EDIT}kitchen/seitan.md)")
+
+
 def test_review_says_none_for_empty_sections():
     model = build_model([], TopicsFile({}), {}, Rules(), TODAY)
     assert render_review(model, [], [], Rules(), {}, []) == (
         "# Review\n"
         "\n"
-        "Latest chat none. Corrections go into _meta/topics.toml; it always wins.\n"
+        "Corrections go into _meta/topics.toml; it always wins.\n"
         "\n"
         "## Promoted (0)\n"
         "\n"
@@ -581,6 +826,22 @@ def test_review_says_none_for_empty_sections():
         "- none\n"
         "\n"
         "## Unreadable chat files (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Unreadable front matter (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Copies (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Broken links (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Without author (0)\n"
         "\n"
         "- none\n"
         "\n"
@@ -652,12 +913,28 @@ def test_review_has_the_page_sections():
                 "chats/x.md: the file name does not fit chats/<year>/<name>.md; it is left "
                 "out of the pages"]
     text = render_review(model, [], [], Rules(review_limit=2), pages, problems)
-    # After the seven sections of M2: the pages written (by their last rebuild, newest first),
+    # After the seven sections of M2 and the files of people and agents: the pages written (by their last rebuild, newest first),
     # the splits, the pages too large (largest first; a page not yet checked says so), the
     # pages behind (most chats missing first), each capped; then every page problem, by text,
     # on one line.
     assert text.endswith(
         "## Unreadable chat files (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Unreadable front matter (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Copies (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Broken links (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Without author (0)\n"
         "\n"
         "- none\n"
         "\n"
@@ -689,3 +966,92 @@ def test_review_has_the_page_sections():
         "the pages\n"
         "- see_also 'x' of 'ai/a': no page for this topic\n"
     )
+
+
+# --- a wiki that takes no chats: its folders are the outline ---
+
+@pytest.fixture
+def folders():
+    """The pages of a wiki people write: one at the top, kitchen with a page and two folders
+    (one two levels down), a README.md a person wrote in kitchen/drinks."""
+    sourdough = replace(human_page("kitchen/weizensauerteig.md", "Weizensauerteig", "kitchen",
+                                   updated="2026-06-27"), description="für Baguettes [und] Brot")
+    return listed([
+        human_page("about.md", "About", updated="2026-01-05"),
+        sourdough,
+        human_page("kitchen/bread/feinbrot.md", "Feinbrot", "kitchen", updated="2026-06-26"),
+        human_page("kitchen/drinks/README.md", "Getränke", "kitchen"),
+        human_page("kitchen/drinks/zombie.md", "Zombie", "kitchen"),
+        human_page("notes/2026/q1/plan.md", "Plan", "notes", author="agent:hermes"),
+    ], {})
+
+
+def test_every_folder_gets_a_readme_of_its_pages_and_its_folders(folders):
+    """One loop: a folder's README.md lists the pages that lie in it, by path, each with its
+    description, then its folders, each linked to its README.md. A folder that holds only
+    folders gets one too. A README.md is never listed in its own folder."""
+    readmes = render_folder_readmes("facts", folders, DE)
+    assert sorted(readmes) == ["README.md", "kitchen/README.md", "kitchen/bread/README.md",
+                               "kitchen/drinks/README.md", "notes/2026/README.md",
+                               "notes/2026/q1/README.md", "notes/README.md"]
+    assert readmes["kitchen/README.md"] == (
+        '---\nauthor: "spine"\n---\n\n# kitchen\n\n'
+        "- [Weizensauerteig](weizensauerteig.md) — für Baguettes \\[und\\] Brot\n"
+        "- [bread/](bread/README.md)\n"
+        "- [drinks/](drinks/README.md)\n")
+    assert readmes["kitchen/drinks/README.md"].endswith(
+        "# kitchen/drinks\n\n- [Zombie](zombie.md)\n")
+    assert readmes["notes/README.md"].endswith("# notes\n\n- [2026/](2026/README.md)\n")
+    assert readmes["notes/2026/q1/README.md"].endswith(
+        "# notes/2026/q1\n\n- [Plan](plan.md) · agent:hermes\n")
+
+
+def test_the_readme_at_the_top_leads_to_the_index_and_the_schema(folders):
+    """The top README.md is the same list, without a head (Spine's by its path), below the
+    links to INDEX.md and SCHEMA.md."""
+    assert render_folder_readmes("facts", folders, DE)["README.md"] == (
+        "# facts\n\n→ [Alle Seiten](INDEX.md) · [SCHEMA.md](SCHEMA.md)\n\n"
+        "- [About](about.md)\n"
+        "- [kitchen/](kitchen/README.md)\n"
+        "- [notes/](notes/README.md)\n")
+    assert render_folder_readmes("facts", [], EN) == {
+        "README.md": "# facts\n\n→ [All pages](INDEX.md) · [SCHEMA.md](SCHEMA.md)\n\n- none\n"}
+
+
+def test_the_index_of_a_wiki_without_chats_lists_every_page_by_its_folder(folders):
+    """INDEX.md, where an AI starts: every page once, with its description and the date of its
+    last review, as the index of a wiki with chats shows its topic pages. The pages at the top
+    first, then a section per folder there, a folder below it named and its pages indented.
+    The head line has the newest date and the number of pages."""
+    assert render_folder_index(folders, DE) == (
+        "# Alle Seiten\n\nStand 27.06.2026 · 6 Seiten\n\n"
+        "- [About](about.md) · 05.01.2026\n\n"
+        "## kitchen\n\n"
+        "- [Weizensauerteig](kitchen/weizensauerteig.md) — für Baguettes \\[und\\] Brot"
+        " · 27.06.2026\n"
+        "- bread/\n"
+        "  - [Feinbrot](kitchen/bread/feinbrot.md) · 26.06.2026\n"
+        "- drinks/\n"
+        "  - [Getränke](kitchen/drinks/README.md)\n"
+        "  - [Zombie](kitchen/drinks/zombie.md)\n\n"
+        "## notes\n\n"
+        "- 2026/\n"
+        "  - q1/\n"
+        "    - [Plan](notes/2026/q1/plan.md) · agent:hermes\n")
+
+
+def test_the_index_of_an_empty_wiki_without_chats():
+    assert render_folder_index([], EN) == "# All pages\n\n0 pages\n"
+
+
+def test_listed_takes_the_topic_pages_spine_wrote_along():
+    """A page the LLM wrote from agent pages lies in a folder like any other: listed by its
+    title and description, a page that does not exist is not."""
+    pages = {"homelab": replace(tag_status("homelab", "homelab/homelab-bbbbbb.md",
+                                           title="Homelab", regenerated="2026-05-03"),
+                                description="Hosts und Ports"),
+             "garden": replace(tag_status("garden", "garden/garden-cccccc.md"), linkable=False)}
+    hosts = human_page("homelab/hosts.md", "Hosts", "homelab")
+    assert listed([hosts], pages) == [
+        Listed("homelab/homelab-bbbbbb.md", "Homelab", "Hosts und Ports"),
+        Listed("homelab/hosts.md", "Hosts")]

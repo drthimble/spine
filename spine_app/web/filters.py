@@ -1,8 +1,7 @@
 """The template filters of every page, in the request's language: dates and times whose names and
 patterns come from the catalog (format.*), never from the system's locale, the names of a
-source's format, a source's title, a sink's provider and a forge, and what a forge calls a pull
-request. A page shows these names, never the keys of spine.toml. create_app registers them
-(FILTERS)."""
+source's format, a source's title, a sink's provider and a forge. A page shows these names, never
+the keys of spine.toml. create_app registers them (FILTERS)."""
 from __future__ import annotations
 
 import functools
@@ -78,14 +77,6 @@ def provider_name(provider: str) -> str:
     return PROVIDER_NAMES.get(provider, provider)
 
 
-def pr_term(forge: str | None) -> str:
-    """What the forge `forge` calls a pull request (its class's PULL_TERM: a merge request on
-    GitLab); a pull request without a forge or for one the core does not know."""
-    if forge in FORGES and FORGES[forge].PULL_TERM == "merge_request":
-        return t("format.merge_request")
-    return t("format.pull_request")
-
-
 def _per_request(func: Callable[..., str]) -> Callable[..., str]:
     """`func` as a template filter that Jinja never works out ahead: it folds a filter of a
     literal (`"claude-chat"|format_name`) once, when it compiles the template, and the text would
@@ -99,5 +90,5 @@ def _per_request(func: Callable[..., str]) -> Callable[..., str]:
 
 
 # Those whose text depends on the request's language go through _per_request.
-FILTERS = (*map(_per_request, (long_date, local_time, format_name, source_label, pr_term)),
+FILTERS = (*map(_per_request, (long_date, local_time, format_name, source_label)),
            provider_name, forge_name)

@@ -30,6 +30,8 @@ RADAR = 'provider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
 FORGE = 'web_url = "https://git.example/o/r"\nforge = "forgejo"\n'
 ENRICH = '[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "a.txt"\n'
 RULE = "a lowercase letter, then up to 39 lowercase letters, digits or '_'"
+# The top-level author a wiki sink needs (config.author_missing).
+AUTHOR = 'author = "Ada"\n'
 
 
 def _sink(name: str, body: str) -> str:
@@ -56,7 +58,8 @@ def _wiki(name: str, repo: str, more: str = "", conn: str | None = None) -> str:
 CASES = {
     "unknown_top_keys": ("bogus = 1\n", "config.unknown_top_keys",
                          "unknown top-level key(s): bogus; valid: app, archive, author, "
-                         "author_email, db, enrich, hindsight, sinks, sources, wikis"),
+                         "author_email, db, enrich, hindsight, sinks, sources, "
+                         "wikis"),
     "unknown_keys sink": (_hs("h", "aproval = 1\n"), "config.unknown_keys",
                           f"[sinks.h]: unknown key(s): aproval; valid: {SINK_KEYS}"),
     "unknown_keys enrich": (ENRICH + "modell = 1\n", "config.unknown_keys",
@@ -106,8 +109,8 @@ CASES = {
                       "[sinks.h]: with_author must be a boolean"),
     "not_a_choice": (_hs("h", 'approval = "later"\n'), "config.not_a_choice",
                      "[sinks.h]: approval must be \"auto\" or \"manual\""),
-    "not_a_choice mode": (_wiki("w", "w", 'mode = "push"\n', FORGE), "config.not_a_choice",
-                          "[sinks.w]: mode must be \"direct_write\" or \"pr_only\""),
+    "not_a_choice content": (_hs("h", 'content = "all"\n'), "config.not_a_choice",
+                             "[sinks.h]: content must be \"chat\" or \"summary\""),
     "not_event_sources": (_hs("h", 'async_sources = "x"\n'), "config.not_event_sources",
                           "[sinks.h]: async_sources must be a list of event sources (e.g. "
                           "claude-code)"),
@@ -138,18 +141,9 @@ CASES = {
                      "[wikis.w]: branch 'a b' is not a branch name"),
     "not_a_branch number": ('[wikis.w]\n' + FORGE + "branch = 7\n", "config.not_a_branch",
                             "[wikis.w]: branch 7 is not a branch name"),
-    "pr_only": (_wiki("w", "w", 'mode = "pr_only"\n', FORGE), "config.pr_only",
-                "[sinks.w]: mode = \"pr_only\" needs a wiki connection with a token (token_env "
-                "or token_file in its [wikis.<name>])"),
-    "forge_keys_unused": (_wiki("w", "w", 'mode = "direct_write"\npush_attempts = 2\n'),
+    "forge_keys_unused": (_wiki("w", "w", "push_attempts = 2\n"),
                           "config.forge_keys_unused",
-                          "[sinks.w]: mode, push_attempts not used without a wiki connection "
-                          "(wiki)"),
-    "page_keys_unused": (_wiki("w", "w", 'maintain_pages = false\nreview_limit = 5\n'
-                                         'page_prompt = "p.md"\nsplit_tokens = 99\n'),
-                         "config.page_keys_unused",
-                         "[sinks.w]: page_prompt, split_tokens, review_limit not used with "
-                         "maintain_pages = false (no topic pages)"),
+                          "[sinks.w]: push_attempts not used without a wiki connection (wiki)"),
     "bad_name": (f'[sinks."{ODD_TOML}"]\nprovider = "wiki"\n', "config.bad_name",
                  f"sink name \"o'n\\\\x\": {RULE}"),
     "bad_name wiki": ('[wikis.Team]\n' + FORGE, "config.bad_name", f"wiki name 'Team': {RULE}"),
@@ -174,7 +168,8 @@ CASES = {
                          "[sinks.h]: unknown provider \"hind'sight\"; valid: hindsight, radar, "
                          "wiki"),
     "unknown_provider number": (_sink("h", "provider = 1\n"), "config.unknown_provider",
-                                "[sinks.h]: unknown provider 1; valid: hindsight, radar, wiki"),
+                                "[sinks.h]: unknown provider 1; valid: hindsight, radar, "
+                                "wiki"),
     "wiki_without_repo": (_sink("w", 'provider = "wiki"\n'), "config.wiki_without_repo",
                           "[sinks.w]: provider 'wiki' needs repo"),
     "sink_without_keys": (_sink("k", 'provider = "hindsight"\nhindsight = "h"\n'),
@@ -194,6 +189,8 @@ CASES = {
     "enrich_not_table": ("enrich = 1\n", "config.enrich_not_table", "[enrich] must be a table"),
     "extra_body_not_table": (ENRICH + "extra_body = 1\n", "config.extra_body_not_table",
                              "[enrich] extra_body must be a table"),
+    "enrich_strict_not_table": (ENRICH + "strict = 1\n", "config.enrich_strict_not_table",
+                                "[enrich] strict must be a table"),
     "number_from_to": (ENRICH + "temperature = 3\n", "config.number_from_to",
                        "[enrich] temperature must be a number from 0 to 2"),
     "number_above_to": (ENRICH + "top_p = 0\n", "config.number_above_to",
@@ -298,8 +295,15 @@ CASES = {
     "author_needed": (_hs("h", "with_author = true\n"), "config.author_needed",
                       "[sinks.h]: with_author = true needs a top-level author = \"...\" in "
                       "spine.toml"),
+    "author_missing": (_hs("h") + _wiki("w", "w"), "config.author_missing",
+                       "[sinks.w]: provider 'wiki' needs a top-level author = \"...\" in "
+                       "spine.toml: chat files and commits carry the name"),
+    "author_invalid": ('author = "a:b"\n' + _wiki("w", "w"), "config.author_invalid",
+                       "`author` 'a:b' cannot name the chat files (author: \"spine:a:b\"): "
+                       "the name has a colon"),
     "app_not_table": ("app = 1\n", "config.app_not_table", "[app] must be a table"),
-    "unknown_language": (_wiki("w", "w", 'language = "German"\n'), "config.unknown_language",
+    "unknown_language": (AUTHOR + _wiki("w", "w", 'language = "German"\n'),
+                         "config.unknown_language",
                          "[sinks.w]: language 'German' is no language pack; available: de, en"),
 }
 

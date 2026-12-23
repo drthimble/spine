@@ -18,8 +18,8 @@ from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, assert_said, del
                                enrich_block, enrich_now, hindsight_posts, hindsight_sink,
                                log_state, runs, toml)
 from tests.fakes import FailingDeleteSink, NoDeleteSink
-from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS, capture_posts, copy_to,
-                           dir_with_a_latin1_file, export_zip, ingest_copy,
+from tests.helpers import (AUTHOR_LINE, FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS,
+                           capture_posts, copy_to, dir_with_a_latin1_file, export_zip, ingest_copy,
                            needs_an_unlistable_folder, needs_git, raising, read_events,
                            unlistable_folder, unsearchable_folder)
 
@@ -684,16 +684,15 @@ def test_sync_prints_side_wiki_tag_warnings(tmp_path, monkeypatch, capsys):
     the first sink, every sink still runs, and the sync ends with rc 2. The run log keeps the
     warning. Only a filter makes the list matter to the sync: without one among the sinks
     synced there is no warning."""
-    from tests.wiki_helpers import git, init_repo
-    init_repo(tmp_path / "wiki")
-    team = init_repo(tmp_path / "team")
-    (team / "_meta").mkdir()
+    from tests.wiki_helpers import git, init_repo, write_wiki_settings
+    write_wiki_settings(init_repo(tmp_path / "wiki"))
+    team = write_wiki_settings(init_repo(tmp_path / "team"))
     tag_file = team / "_meta" / "tags.txt"
     tag_file.write_text("Kunden\n", encoding="utf-8")
     git(team, "add", "-A")
     git(team, "commit", "-q", "-m", "tags")
     db = tmp_path / "t.db"
-    cfg = toml(tmp_path, f'db = "{db}"\n[[sources]]\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n' + AUTHOR_LINE + '[[sources]]\n'
                          f'path = "{copy_to(tmp_path, BASE)}"\nformat = "perplexity"\n'
                          + ONE_SINK + 'tags = ["ai"]\n' + WIKI + 'home = true\n'
                          + '[sinks.team]\nprovider = "wiki"\nrepo = "team"\n'
@@ -1709,9 +1708,15 @@ def test_ssot_only_without_sinks(tmp_path, monkeypatch, capsys):
                  "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "delete: no sink is defined; add a [sinks.<name>] to spine.toml (or pass --config)"]
+    from spine.facts.store import Fact, FactStore
+    with closing(FactStore(db)) as facts:          # a wiki's basket holds one of its facts
+        facts.take("facts", [Fact(doc, "2026-11-30", "t", "port", "k", "1", "s", "confirmed",
+                                  "observed")])
     assert main(["delete", doc, "--yes", "--ssot-only", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [f"{doc}: events_purged=4 branches=1"]
     assert log_state(db, doc) == (0, True)
+    with closing(FactStore(db, readonly=True)) as facts:
+        assert facts.unassigned("facts") == []
     (r,) = runs(db, 1)
     assert r.details["delete"] == {"chats": [{"document_id": doc, "purged": True, "sinks": {},
                                               "pending": []}]}
@@ -1998,7 +2003,7 @@ def test_cli_stats_prints_last_run(tmp_path, monkeypatch, capsys):
     assert sync.details == {"sinks": {"main": {
         "n_new_events": 4, "n_conversations": 1, "n_items": 1, "n_deferred": 0,
         "n_excluded": 0, "n_unapproved": 0, "n_synced": None, "n_failed": 0, "failed": [],
-        "n_waiting": {}, "warnings": [], "finish_error": None, "finish": None}}}
+        "skipped": [], "n_waiting": {}, "warnings": [], "finish_error": None, "finish": None}}}
 
     capsys.readouterr()
     assert main(["stats", "--db", str(db)]) == 0           # stats itself is not recorded
@@ -2669,7 +2674,7 @@ def test_check_with_messages_puts_the_code_before_its_line(tmp_path, monkeypatch
 
 def test_check_of_a_wiki_without_working_copy_names_the_code(tmp_path, monkeypatch, capsys):
     from spine.messages import MESSAGES_ENV
-    cfg = toml(tmp_path, WIKI)
+    cfg = toml(tmp_path, AUTHOR_LINE + WIKI)
     argv = ["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--sink", "wiki"]
     monkeypatch.setenv(MESSAGES_ENV, "json")
     assert main(argv) == 2
@@ -2699,7 +2704,7 @@ def test_check_of_the_tag_lists_names_the_codes(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: Client())
     (tmp_path / "team" / "_meta" / "tags.txt").mkdir(parents=True)      # unreadable: a folder
-    cfg = toml(tmp_path, ONE_SINK + 'tags = ["nope"]\n' + WIKI + 'home = true\n'
+    cfg = toml(tmp_path, AUTHOR_LINE + ONE_SINK + 'tags = ["nope"]\n' + WIKI + 'home = true\n'
                + '[sinks.team]\nprovider = "wiki"\nrepo = "team"\n'
                + enrich_block(tmp_path))
     argv = ["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--enrich"]

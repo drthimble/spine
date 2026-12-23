@@ -11,13 +11,15 @@ import pytest
 pytest.importorskip("tomlkit")
 
 from spine.config import home_wiki, load_config
-from spine_app.home_wiki import HOME_SINK, ensure_home_wiki
+from spine.wiki.settings import read_settings
+from spine_app.home_wiki import AUTHOR_MISSING, HOME_SINK, ensure_home_wiki
 
 FAKE = (sys.executable, str(Path(__file__).resolve().parent / "app_fake_spine.py"))
 
 ENRICH = """\
 # My own spine.toml: keep this comment.
 db = "spine.db"   # next to the file
+author = "Ada Example"
 
 [enrich]
 base_url = "http://127.0.0.1:4000"
@@ -29,7 +31,6 @@ HOME = """
 provider = "wiki"
 repo = "wikis/home"
 home = true
-maintain_pages = false
 """
 FORGE_WIKI = """
 [wikis.team]
@@ -69,6 +70,18 @@ def test_nothing_without_enrich(tmp_path):
     assert not (tmp_path / "wikis").exists()
 
 
+def test_the_home_wiki_waits_for_an_author(tmp_path):
+    """A wiki's chat files carry the author, so the core refuses a wiki without one: the home
+    wiki waits for it (AUTHOR_MISSING, which the settings ask for; nothing written, no
+    init)."""
+    text = ENRICH.replace('author = "Ada Example"\n', "")
+    config = _config(tmp_path, text)
+    assert ensure_home_wiki(config, command=FAKE) == AUTHOR_MISSING
+    assert config.read_bytes() == text.encode("utf-8")
+    assert _fake_calls(tmp_path) == 0
+    assert not (tmp_path / "wikis").exists()
+
+
 def test_with_enrich_and_no_wiki_sets_up_the_home_wiki(tmp_path):
     config = _config(tmp_path, ENRICH)
     assert ensure_home_wiki(config) is None                 # the real core's `spine wiki init`
@@ -77,11 +90,13 @@ def test_with_enrich_and_no_wiki_sets_up_the_home_wiki(tmp_path):
     cfg = load_config(config)
     [sink] = cfg.sinks.values()
     assert sink is home_wiki(cfg)
-    assert (sink.name, sink.provider, sink.home, sink.maintain_pages, sink.forge) == \
-        ("home", "wiki", True, False, None)
+    assert (sink.name, sink.provider, sink.home, sink.forge) == ("home", "wiki", True, None)
     assert sink.repo == str(tmp_path / "wikis" / "home")
     assert sink.approval == "auto" and sink.tags == ()
     assert _is_git_repo(tmp_path / "wikis" / "home")
+    # Without pages: its _meta/wiki.toml (`spine wiki init --pages no`) says so.
+    settings = read_settings(tmp_path / "wikis" / "home")
+    assert (settings.maintainer, settings.pages) == (cfg.author, False)
 
 
 def test_home_wiki_lands_in_sinks_home(tmp_path):
@@ -92,7 +107,7 @@ def test_home_wiki_lands_in_sinks_home(tmp_path):
     assert "name" not in HOME_SINK
     assert tomllib.loads(text)["sinks"] == {"home": HOME_SINK}
     assert text == ENRICH + '\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n' \
-        'home = true\nmaintain_pages = false\n'
+        'home = true\n'
 
 
 def test_a_second_call_changes_nothing(tmp_path):
@@ -112,6 +127,26 @@ def test_a_home_wiki_without_its_repo_only_gets_init(tmp_path):
     assert _is_git_repo(tmp_path / "wikis" / "home")
 
 
+def test_a_home_working_copy_without_settings_gets_them(tmp_path):
+    # An instance from before _meta/wiki.toml: its working copy is there, its settings are not.
+    # `spine wiki init --pages no` writes them (the CLI finds the repo present).
+    config = _config(tmp_path, ENRICH + HOME)
+    assert ensure_home_wiki(config) is None
+    (tmp_path / "wikis" / "home" / "_meta" / "wiki.toml").unlink()
+    (tmp_path / "fake.json").write_text('[{"lines": ["x"], "rc": 2}]', encoding="utf-8")
+    message = ensure_home_wiki(config, command=FAKE)
+    assert '"wiki", "init", "--sink", "home", "--pages", "no"' in message
+    assert ensure_home_wiki(config) is None                 # the real core's `spine wiki init`
+    settings = read_settings(tmp_path / "wikis" / "home")
+    assert (settings.maintainer, settings.pages) == ("Ada Example", False)
+    # Settings that cannot be read are left to `spine check`: no init.
+    (tmp_path / "wikis" / "home" / "_meta" / "wiki.toml").write_text("maintainer = 3\n",
+                                                                     encoding="utf-8")
+    calls = _fake_calls(tmp_path)
+    assert ensure_home_wiki(config, command=FAKE) is None
+    assert _fake_calls(tmp_path) == calls
+
+
 def test_the_init_runs_with_the_home_wikis_name(tmp_path):
     config = _config(tmp_path, ENRICH + HOME)
     assert ensure_home_wiki(config, command=FAKE) is None
@@ -124,7 +159,8 @@ def test_a_failed_init_is_the_message(tmp_path):
     message = ensure_home_wiki(config, command=FAKE)
     assert message.startswith("cannot create the home wiki's working copy: ")
     assert "boom" in message
-    assert '"wiki", "init", "--sink", "home"' in message      # the fake prints its argv
+    # The fake prints its argv.
+    assert '"wiki", "init", "--sink", "home", "--pages", "no"' in message
 
 
 def test_a_forge_wiki_without_home_becomes_a_further_wiki(tmp_path):

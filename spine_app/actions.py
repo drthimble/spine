@@ -96,8 +96,9 @@ def next_progress(progress: StepProgress, line: str) -> StepProgress:
     (`--- enrich ---`, `--- sync ---`, and `--- sink: <name> ---` with more than one sink: _cmd_run
     and _cmd_sync of spine/cli.py; `--- enrich ---` of _cmd_enrich; `--- rewrite ---` of
     `spine wiki rewrite`, in _cmd_wiki; `--- archive ---` of _print_mirror) and a counter line
-    per chat in a section (`[i/n] <document_id> -> …`: _enrich_progress, _cmd_sync's _progress,
-    _rewrite_progress), per file in the archive's. A section line is the whole line, with a
+    per chat in a section (`[i/n] <document_id> -> …`: _enrich_progress, _cmd_sync's _progress
+    and, per chat its correction pass sent again, _resent, _rewrite_progress), per file in the
+    archive's. A section line is the whole line, with a
     text that is not blank; a counter has numbers of at most nine digits (int() refuses a very
     long one, and this runs for every line of the child), and one with n = 0 counts as none. Any
     other line changes nothing: should the core change a form, the page only shows no number,

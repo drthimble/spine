@@ -10,15 +10,16 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
 
-from spine.config import (CONNECTIONS, DEFAULT_MAINTAIN_PAGES, PAGE_RULE_KEYS, SAMPLING_KEYS,
+from spine.config import (CONNECTIONS, PAGE_RULE_KEYS, SAMPLING_KEYS,
                           ConfigError, EnrichConfig, anchor_path, home_of, load_config)
 from spine.enrich.tags import EffectiveTags, read_effective_tags, stale_tags
 from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.errtext import os_reason
 from spine.messages import Message, coded_text
 from spine.normalizer import NORMALIZERS
-from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, MODES
+from spine.wiki.forge import DEFAULT_BRANCH
 from spine.wiki.language import DEFAULT_LANGUAGE, LANGUAGES_DIR, list_packs
+from spine.wiki import settings as wiki_settings
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, app_settings_of
 from spine_app.instance import Instance
 
@@ -137,6 +138,8 @@ class EnrichForm:
     # The token limits (TOKEN_KEYS: max_output_tokens, max_input_tokens) [enrich] sets, as
     # written; an unset one is absent.
     tokens: dict | None = None
+    # The sampling parameters [enrich.strict] sets (the strict mode), as written.
+    strict: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -152,19 +155,26 @@ class WikiForm:
     repo_exists: bool
     key_set: bool
     key_env: str | None     # a token_env written by hand
-    # With a forge: how it publishes, "direct_write" or "pr_only" (DEFAULT_MODE when absent), and
-    # the branch (DEFAULT_BRANCH when absent). Both None without a forge (it publishes nowhere)
-    # and for a mode the core does not know.
-    mode: str | None = None
+    # With a forge: the branch it pushes to (DEFAULT_BRANCH when absent). None without a forge
+    # (it publishes nowhere).
     publish_branch: str | None = None
     approval: str = "auto"
     tags: tuple[str, ...] = ()       # the tags it takes; () takes every chat
     include_untagged: bool = False
-    with_author: bool = False
     # Its forge, the key its connection's forge names ("forgejo", "gitlab"; one the core does
     # not know as written), None without one: the app's forms edit only wikis with a forge.
     forge: str | None = None
-    maintain_pages: bool = True      # false only as written (`maintain_pages = false`)
+    # Whether this instance builds its topic pages: as its working copy's _meta/wiki.toml says
+    # (builds_pages with the top-level author); before that file exists as `spine wiki init`
+    # writes it: pages, but not for the home wiki without a forge (the app sets it up without).
+    pages: bool = True
+    # Its working copy's _meta/wiki.toml (who maintains it, what it accepts, pages, agents), read
+    # only; None without one (or without a working copy), and for one that cannot be read or
+    # used, whose reason is `settings_error` (the core's, in English: it names the file).
+    settings: wiki_settings.WikiSettings | None = None
+    settings_error: str = ""
+    # The top-level author is the maintainer `settings` names: the app offers to change them.
+    maintains: bool = False
     # The thresholds of its topic pages (PAGE_RULE_KEYS) it sets, as written; an unset one is
     # absent.
     page_rules: dict | None = None
@@ -297,8 +307,9 @@ def read_settings(instance: Instance) -> SettingsView:
         tag_names=names,
         tags_elsewhere=_tags_elsewhere(enrich, config_dir),
         wiki=None if home is None else _wiki(*home, connections, instance, effective,
-                                             is_home=True),
-        other_wikis=tuple(_wiki(*w, connections, instance, effective, is_home=False)
+                                             is_home=True, author=_str(data, "author")),
+        other_wikis=tuple(_wiki(*w, connections, instance, effective, is_home=False,
+                                author=_str(data, "author"))
                           for w in wikis if w is not home),
         hindsight=tuple(_hindsight(name, s, connections, instance, effective)
                         for name, s in sinks.items() if s.get("provider") == "hindsight"),
@@ -498,7 +509,16 @@ def _enrich(table: dict, instance: Instance) -> EnrichForm:
                       key_set=key_set, key_env=key_env,
                       thinking_off=_thinking_off(table, instance.config_path.parent),
                       sampling={key: table[key] for key in SAMPLING_KEYS if key in table},
-                      tokens={key: table[key] for key in TOKEN_KEYS if key in table})
+                      tokens={key: table[key] for key in TOKEN_KEYS if key in table},
+                      strict=_strict(table))
+
+
+def _strict(table: dict) -> dict:
+    """The sampling parameters of [enrich.strict] as written; {} without it (or not a table)."""
+    strict = table.get("strict")
+    if not isinstance(strict, dict):
+        return {}
+    return {key: strict[key] for key in SAMPLING_KEYS if key in strict}
 
 
 def thinking_ways(enrich: dict, config_dir: Path) -> list[ThinkingWay]:
@@ -604,35 +624,50 @@ def _home_wiki(wikis: list[tuple[str, dict]]) -> tuple[str, dict] | None:
     return home_of(wikis, lambda wiki: wiki[1].get("home") is True)
 
 
+def _wiki_settings(repo: Path | None, author: str, *, local_home: bool) -> dict:
+    """The WikiForm keys of the _meta/wiki.toml of the wiki whose working copy is `repo` (None:
+    no path), for the top-level `author` ("" without one): `settings` and `settings_error` as
+    read, `maintains`, and `pages`; `local_home`: it is the home wiki without a forge, which the app sets up without pages
+    (spine_app.home_wiki)."""
+    try:
+        settings = None if repo is None else wiki_settings.read_settings(repo)
+    except (wiki_settings.WikiSettingsError, OSError, UnicodeDecodeError) as exc:
+        # The sink refuses it, and builds no pages; spine check says why as well.
+        return dict(pages=False, settings_error=str(exc))
+    if settings is None:
+        return dict(pages=not local_home)
+    return dict(settings=settings, maintains=bool(author) and settings.maintainer == author,
+                pages=wiki_settings.builds_pages(settings, author or None))
+
+
 def _wiki(name: str, table: dict, connections: dict[str, dict[str, dict]], instance: Instance,
-          effective: EffectiveTags, *, is_home: bool) -> WikiForm:
+          effective: EffectiveTags, *, is_home: bool, author: str) -> WikiForm:
     """The form of the wiki sink [sinks.`name`] `table`, with its connection's remote
     (_connection; `connections` by top-level key, then by name); `is_home`: it is the home wiki
     (_home_wiki), whose filter the app never edits (no missing or stale tags). The token is
-    the connection's, its form file named after the connection."""
+    the connection's, its form file named after the connection. `author` is the top-level one
+    ("" without one): whether it maintains the wiki and this instance builds its pages
+    (_wiki_settings)."""
     connection_name, connection = _connection("wiki", table, connections)
     key_set, key_env = _secret(connection, "token", wiki_token_name(connection_name or name),
                                instance)
     repo = _str(table, "repo")
     language = _str(table, "language")
     branch = _str(connection, "branch")
-    mode = publish_branch = None
-    maintain_pages = table.get("maintain_pages", DEFAULT_MAINTAIN_PAGES)
-    maintain_pages = maintain_pages if isinstance(maintain_pages, bool) else DEFAULT_MAINTAIN_PAGES
     routing = _routing(table)
     forge = connection.get("forge") if isinstance(connection.get("forge"), str) else None
-    if forge is not None:                           # the core's defaults, as load_config's
-        mode = table.get("mode", DEFAULT_MODE)
-        mode = mode if mode in MODES else None
-        publish_branch = (branch or DEFAULT_BRANCH) if mode else None
+    settings = _wiki_settings(anchored(repo, instance.config_path.parent), author,
+                              local_home=is_home and forge is None)
+    # The core's default, as load_config's.
+    publish_branch = (branch or DEFAULT_BRANCH) if forge is not None else None
     return WikiForm(name=name, web_url=_url(connection, "web_url"),
                     branch=branch,
                     language=language, repo=repo,
                     repo_exists=_is_dir(anchored(repo, instance.config_path.parent)),
                     key_set=key_set, key_env=key_env,
-                    mode=mode, publish_branch=publish_branch,
+                    publish_branch=publish_branch,
                     approval=_str(table, "approval", "auto"), forge=forge,
-                    maintain_pages=maintain_pages,
+                    **settings,
                     page_rules={key: table[key] for key in PAGE_RULE_KEYS if key in table},
                     home=table.get("home") is True,
                     missing_tags=() if is_home else _missing_tags(name, routing["tags"],
@@ -665,6 +700,7 @@ def _hindsight(name: str, table: dict, connections: dict[str, dict[str, dict]],
                          async_sources=_strings(table.get("async_sources")),
                          approval=_str(table, "approval", "auto"), key_set=key_set,
                          key_env=key_env,
+                         with_author=table.get("with_author") is True,
                          stale_tags=stale_tags(routing["tags"], effective.tags), **routing)
 
 
@@ -674,10 +710,9 @@ def _strings(value) -> tuple[str, ...]:
 
 
 def _routing(table: dict) -> dict:
-    """The keys of a [sinks.<name>] that say which chats it takes and how, as written: `tags` (its
-    str entries), `include_untagged` and `with_author` (true only as a bool)."""
+    """The keys of a [sinks.<name>] that say which chats it takes, as written: `tags` (its str
+    entries) and `include_untagged` (true only as a bool)."""
     tags = table.get("tags")
     return dict(tags=tuple(tag for tag in tags if isinstance(tag, str))
                 if isinstance(tags, list) else (),
-                include_untagged=table.get("include_untagged") is True,
-                with_author=table.get("with_author") is True)
+                include_untagged=table.get("include_untagged") is True)

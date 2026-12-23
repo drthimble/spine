@@ -54,6 +54,10 @@ CODES: dict[str, str] = {
     "chat_file.unreadable": "the home wiki's chat file cannot be read ({why})",
     "chat_file.missing": "no chat file in the home wiki yet",
     "chat_file.stale": "the home wiki's chat file is of an older state of the chat",
+    # The file is a person's (adopted, or without `author`): never passed on, named once.
+    "chat_file.not_spines": ("the home wiki's chat file {path} is not Spine's (a person adopted "
+                             "it, or it has no author line): Spine passes it on to no other "
+                             "wiki or summary bank"),
     # Why a chat has no summary to write yet (spine.wiki.chatfile.ChatNotRendered, the preview's
     # lines), after `<chat id>: `.
     "chat.no_enrichment": "no enrichment to write",
@@ -64,6 +68,26 @@ CODES: dict[str, str] = {
     # chat_file.*), the app shows it in its language.
     "preview.not_summarized": "(not summarized yet: {document_id}: {reason})",
     "preview.not_in_home": "(not in the home wiki yet: {document_id}: {reason})",
+    # A wiki's settings (spine.wiki.settings): a wiki without _meta/wiki.toml does not run
+    # (spine.wiring._prepare_wiki, `spine wiki settings`, `spine check`), after `sink '<name>': `;
+    # a wiki that does not accept chats writes none (`spine sync`, once per run); only the
+    # maintainer changes the settings (`spine wiki settings`), after `wiki settings: `.
+    "wiki.settings_missing": "{path}: no _meta/wiki.toml; run `spine wiki init`",
+    # A wiki whose _meta/wiki.toml accepts facts, with an `author` that cannot name its facts
+    # file _facts/<author>.json (the facts step's facts_error, spine.sink.wiki; `spine check`),
+    # after `sink '<name>': ` in the check; `why` is spine.facts.shared.file_problem's.
+    "wiki.facts_author": ("this wiki accepts facts: the author {author!r} cannot name the facts "
+                          "file _facts/<author>.json: {why}"),
+    # A merge conflict in a facts file could not be merged and took this instance's side
+    # (spine.cli._facts_kept): the other side was no facts file of this author (a hand edit,
+    # another author with the same name).
+    "wiki.facts_kept": ("{path} was changed elsewhere and could not be merged: this "
+                        "instance's facts stay, the other side's are gone"),
+    "wiki.chats_not_accepted": ("this wiki does not accept chats (accepts in _meta/wiki.toml): "
+                                "{chats} chat file(s) not written; they are written later only "
+                                "by `spine sync --replay` once accepts has chats again"),
+    "wiki.not_maintainer": ("only the maintainer {maintainer!r} changes the settings of this "
+                            "wiki (you are {author!r})"),
     # What `spine wiki edit` refuses (spine.cli._cmd_wiki_edit), after `wiki: ` (no_home),
     # `wiki edit: <chat id>: ` (changed, empty_body) or `wiki edit: `; not_committed: the file
     # was saved, its commit failed (`why` is git's error as it is).
@@ -228,11 +252,7 @@ CODES: dict[str, str] = {
     "config.unknown_forge": "{where} unknown forge {forge}; valid: {valid}",
     "config.web_url": "{where} {why}",
     "config.not_a_branch": "{where} branch {branch} is not a branch name",
-    "config.pr_only": ('{where} mode = "pr_only" needs a wiki connection with a token (token_env '
-                       'or token_file in its [wikis.<name>])'),
     "config.forge_keys_unused": "{where} {keys} not used without a wiki connection (wiki)",
-    "config.page_keys_unused": "{where} {keys} not used with maintain_pages = false (no topic "
-                               "pages)",
     # A name of a sink or a connection outside spine.config.NAME: `kind` is "sink", "wiki" or
     # "hindsight".
     "config.bad_name": ("{kind} name {name!r}: a lowercase letter, then up to 39 lowercase "
@@ -254,6 +274,7 @@ CODES: dict[str, str] = {
     "config.untagged_without_tags": "{where} include_untagged needs a tags filter (tags)",
     "config.enrich_not_table": "[enrich] must be a table",
     "config.extra_body_not_table": "[enrich] extra_body must be a table",
+    "config.enrich_strict_not_table": "[enrich] strict must be a table",
     # A sampling parameter out of its range (spine.config.SAMPLING_RANGES): from `low` (allowed)
     # or above `low` (not allowed) up to `high`.
     "config.number_from_to": "{where} {key} must be a number from {low} to {high}",
@@ -318,6 +339,12 @@ CODES: dict[str, str] = {
                                   'approval = "manual" needs a bank of its own'),
     "config.author_needed": ('[sinks.{name}]: with_author = true needs a top-level author = '
                              '"..." in spine.toml'),
+    # A wiki's chat files carry `author: "spine:<author>"`, its commits the author's name
+    # (spine.config.config_from_text); `why` is spine.wiki.authors.name_problem's.
+    "config.author_missing": ('[sinks.{name}]: provider {provider!r} needs a top-level author = '
+                              '"..." in spine.toml: chat files and commits carry the name'),
+    "config.author_invalid": ('`author` {author!r} cannot name the chat files '
+                              '(author: "spine:{author}"): {why}'),
     "config.app_not_table": "[app] must be a table",
     "config.unknown_language": ("{where} language {language!r} is no language pack; "
                                 "available: {valid}"),

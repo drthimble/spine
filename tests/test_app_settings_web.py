@@ -27,7 +27,8 @@ from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client, in_english
 from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
                             options, parse, posts_to)
 from tests.app_settings_helpers import (CARDS, COMPLETE, EXPORT, HKEY, HOME,  # noqa: E402,F401
-                                        HOME_WIKI, KEY, LLM, NEXT_LOCAL, NO_USER, NOT_INSTALLED,
+                                        HOME_WIKI, KEY, LLM, NEEDS_AUTHOR, NEXT_LOCAL, NO_USER,
+                                        NOT_INSTALLED,
                                         PARTS, SOURCE, TAGS, TEAM_WEB, TOKEN, WEB, _add, _bank,
                                         _card, complete, _edit, _enrich, _enrich_toml, _entry,
                                         _export_url, _fold, _followed, _form_of, _forms, _help,
@@ -36,6 +37,7 @@ from tests.app_settings_helpers import (CARDS, COMPLETE, EXPORT, HKEY, HOME,  # 
                                         _row, _run, _send_manifest, _source_rows, _states,
                                         _summary_form, _summary_hint, _summary_language, _tags,
                                         _text, _upload, _warns, _wiki)
+from tests.helpers import AUTHOR                                # noqa: E402
 from tests.wiki_helpers import copy_pack                        # noqa: E402
 
 
@@ -49,7 +51,8 @@ def test_unconfigured_instance_opens_settings(client, inst):
     assert page.one("h2").text == "Einstellungen" and _card(page, "sources").one("h3").text \
         == "Quellen"
     first, *others = _infos(page)
-    assert others == [NOT_INSTALLED]                         # the Thalamus card's
+    # The wiki card's (no author yet: a wiki needs one) and the Thalamus card's.
+    assert others == [NEEDS_AUTHOR, NOT_INSTALLED]
     assert first.startswith("Zuerst eine Quelle eintragen Eine Quelle ist ein Weg, auf dem deine "
                             "Chats hereinkommen (claude.ai, Claude Code, …). Sobald eine "
                             "eingetragen ist,")
@@ -331,7 +334,7 @@ def test_the_core_s_config_error_shows_in_the_page_language(client, inst):
     page = english_page(in_english(client).get(f"{BASE}/settings/sinks"))
     assert "[app] must be a table" in " ".join(_warns(page))
     # A form the core refuses: its message at the form, in English too.
-    inst.config_path.write_text('author = "A"\n' + SOURCE, encoding="utf-8")
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
     response = _bank(client, name="team", bank="team", approval="manual")
     assert response.status_code == 303
     response = _bank(client, name="mine", bank="team", approval="manual")
@@ -520,7 +523,7 @@ def test_a_complete_instance_shows_every_card_closed_with_its_state(client, comp
     page = _page(client)
     assert _opened(page) == set()
     assert _states(page) == {"sources": CHAT, "archive": "aus", "tags": "2",
-                             "enrich": "ExampleLLM", "author": "kein Autor",
+                             "enrich": "ExampleLLM", "author": AUTHOR,
                              "wiki": f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt in main",
                              "hindsight": "1 Bank", "backup": BACKUP_STATE,
                              "thalamus": "nicht installiert"}
@@ -721,7 +724,7 @@ def test_a_missing_key_alone_opens_no_card_but_the_state_says_so(client, complet
     assert _states(page) == {
         "sources": CHAT, "archive": "aus", "tags": "2",
         "enrich": "ExampleLLM · Schlüssel nicht gesetzt",
-        "author": "kein Autor",
+        "author": AUTHOR,
         "wiki": f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt in main · Token nicht gesetzt",
         "hindsight": "1 Bank · Schlüssel nicht gesetzt", "backup": BACKUP_STATE,
         "thalamus": "nicht installiert"}
@@ -978,11 +981,13 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
     targets = [node["aria-describedby"] for node in page.all("[aria-describedby]")]
     # 3 wiki forms with their address and language, 2 bank forms, the summaries' language at
     # the home wiki, the author's name and e-mail, the language model's two token limits and
-    # six sampling fields (each also at its help in "Erweitert"), and the five page rules of
-    # each wiki form with pages (team, wiki, the one that adds; not the home wiki)
-    assert len(targets) == 14 + 2 + 6 + 3 * 5
+    # its sampling table of two rows of six fields (each also at its help in "Erweitert"), the
+    # five page rules of each wiki form with pages (team, wiki, the one that adds; not the
+    # home wiki), and the box of the topic pages and the group of what it accepts of each wiki
+    # form without working copy (team, wiki, the one that adds)
+    assert len(targets) == 14 + 2 + 2 * 6 + 3 * 5 + 3 * 2
     assert sum("tokens_help" in target for target in targets) == 2
-    assert sum("advanced_help" in target for target in targets) == 6
+    assert sum("advanced_help" in target for target in targets) == 2 * 6
     for target in targets:
         assert all(part in ids for part in target.split()), target
 
@@ -1363,7 +1368,7 @@ def test_sinks_renders_in_english(client, complete):
     team = ('[wikis.team]\nweb_url = "https://gitlab.com/g/team"\n'
             'forge = "gitlab"\n'
             '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\n'
-            'wiki = "team"\nmode = "pr_only"\nlanguage = "en"\n'
+            'wiki = "team"\nlanguage = "en"\n'
             'tags = ["ai", "old"]\n')
     local_wiki = '[sinks.local]\nprovider = "wiki"\nrepo = "wikis/local"\n'
     _edit(inst, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
@@ -1381,13 +1386,14 @@ def test_sinks_renders_in_english(client, complete):
     for text in ('Approval: by me (approval = "manual"): only chats you approve under '
                  "“Approvals” go in;",
                  "Tags (tags): only chats the language model gives a ticked tag go in",
-                 "With author (with_author) adds the name from Author to every chat",
+                 "With author (with_author, banks only) adds the name from Author to every "
+                 "chat",
                  "Tokens and keys are kept in the instance's secrets/ (a wiki's token in "
                  "secrets/wiki-<name>-token"):
         assert text in shared, text
     # The author.
     card = _card(page, "author")
-    assert card.one("h3").text == "Author" and card.one("[data-state]").text == "no author"
+    assert card.one("h3").text == "Author" and card.one("[data-state]").text == AUTHOR
     author = form(card, "/settings/author")
     name, email = author.all("label")
     assert name.text == "Name" and name.one("input")["placeholder"] == "Jane Doe"
@@ -1396,8 +1402,9 @@ def test_sinks_renders_in_english(client, complete):
     assert author.one(".hint").text.startswith(
         "Shown as the author of every commit Spine makes in a wiki, self-declared and not "
         "checked")
-    assert _help(card).text.startswith("The name every sink with “with author” adds, wiki or "
-                                       "bank (author at the top of spine.toml)")
+    assert _help(card).text.startswith("The name in the chat files and commits of every wiki, "
+                                       "the maintainer of a new wiki, and the name a bank with "
+                                       "“with author” adds (author at the top of spine.toml)")
     # The wikis: the state line, the rows with their badges, buttons and notes.
     card = _card(page, "wiki")
     assert card.one("[data-state]").text == (
@@ -1434,10 +1441,10 @@ def test_sinks_renders_in_english(client, complete):
     labels = [label.text for label in wiki_form.all("label")]
     for label in ("Name", "Forge", "Repository address (https)",
                   "Branch", "Language of the wiki",
-                  "Token", "Publish", "Maintain pages", "Approval", "with author"):
+                  "Token", "Build topic pages", "Approval"):
         assert any(text.startswith(label) for text in labels), label
-    assert [option.text for option in wiki_form.one("select[name=mode]").all("option")] == [
-        "directly to the branch", "as a merge request"]
+    assert wiki_form.first("input[name=with_author]") is None      # a bank's box only
+    assert wiki_form.first("select[name=mode]") is None            # spine only pushes
     assert options(wiki_form.one("select[name=language]")) == [
         ("", "as the summaries (Deutsch)", False), ("de", "Deutsch", False),
         ("en", "English", True)]
@@ -1459,8 +1466,9 @@ def test_sinks_renders_in_english(client, complete):
     for text in ("Setup: an additional wiki lives on a forge, Forgejo, GitLab",
                  "Token: on Forgejo, an access token with write access",
                  "GitLab: the first push to an empty project needs a Maintainer",
-                 "Publish: “directly to the branch” writes every change straight into it;",
-                 "Maintain pages (maintain_pages): the wiki uses the language model",
+                 "Publish: Spine writes every change straight into the branch, so the token "
+                 "needs push rights there",
+                 "Topic pages: whether the wiki uses the language model to write topic pages",
                  "Language of the wiki: that of the topic pages, the README.md, the INDEX.md and "
                  "the year lists. The chat files stay in the language of their summary.",
                  "Several wikis: every additional wiki copies its chat files from the home wiki",
@@ -1563,7 +1571,7 @@ def test_sinks_refusals_render_in_english(client, inst, runner, monkeypatch):
     assert refused(client.post(f"{BASE}/settings/author", data={"author": " "}, headers=OWN),
                    "author") == [
         "Please enter a name or an e-mail. For no author, use “Remove” (possible as long as no "
-        "sink has “with author”)."]
+        "wiki and no bank with “with author” needs it)."]
     rule = ("The name may only contain lowercase letters, digits and underscores, must start "
             "with a letter, and can be at most 40 characters long.")
     not_kept = ("The token you entered has not been saved; enter it again the next time you "

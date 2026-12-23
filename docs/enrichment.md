@@ -135,8 +135,7 @@ correction you made survives the chat's next enrichment (when it grows, or with 
 - **What the model makes of it** is a rule of the prompt files (`enrich.md` and `merge.md`, after
   the rule for `summary`): keep what the chat still supports, in its wording, add what is new,
   and follow it where it differs from the model's own reading unless the chat clearly contradicts
-  it; a ticked hard fact (`[x]`) keeps its value unless the chat clearly gives a newer one. An
-  own prompt file without that rule still gets the block: copy the rule from the shipped prompts.
+  it. An own prompt file without that rule still gets the block: copy the rule from the shipped prompts.
 - **`--fresh` leaves it out:** `spine enrich --fresh` (mostly with `--all`) writes each summary
   from the chat alone, for instance when a much better model should write everything anew without
   the old wording steering it. A correction by hand then does not go along: once the chat's file
@@ -258,6 +257,19 @@ When the server's defaults already are these values, leave the keys out. The loc
 under **Advanced** in the card **Language model** ([the app](app-settings.md#processing)). They
 apply to the wiki's page calls as well, which use the same client.
 
+**Two modes.** These keys are the mode *standard*: the enrichment and the topic pages use it.
+The [facts calls](facts.md) use the mode *strict*: they copy page text exactly, which a penalty
+on repeating words works against, and it wants little randomness. Its sampling is the table
+`[enrich.strict]`, with the same six keys and ranges; it inherits nothing of `[enrich]`'s. A key
+it leaves out is not sent, except `temperature`, which is 0.2 unless set (not 0: see above).
+Everything else (address, model, key, `extra_body`) is the same for both modes. Which part uses
+which mode is fixed; there is nothing to choose.
+
+```toml
+[enrich.strict]
+temperature = 0.2
+```
+
 ## Topics, known topics and hard facts
 
 Each topic is a path `tag/topic[/subtopic]` whose first segment is a tag from the list. A path
@@ -297,8 +309,11 @@ if none is primary, `""` without topics), with a warning. Every
 - `status`: `confirmed` (seen in output or a file, or stated by the user as the current state)
   or `discussed` (proposed, planned, unchecked). The code makes a fact `discussed` when its
   origin is `assistant` or its scope is empty, whatever the model answered.
-- `origin`: `observed`, `user`, `assistant` or `recalled` (from a memory system, the facts wiki
-  or earlier notes). A recalled fact is not this chat's own finding: the code drops it after the
+- `origin`: `observed`, `user`, `assistant` or `recalled` (from a memory system, a wiki or
+  earlier notes). A recalled fact is not this chat's own finding: the code drops it after the
   check, so it is never stored. Code internals (names and paths inside the repository the chat
   works on), measurements of a moment such as test results, commit hashes and other one-off ids
   are kept out by the prompt alone; the code does not filter facts by `kind`.
+
+Hard facts are not written into the chat files: they go only to the facts files of the wikis
+that accept facts (see [Facts](facts.md)).

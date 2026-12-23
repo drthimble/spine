@@ -15,13 +15,14 @@ from spine.cli import main
 from spine.config import DEFAULT_DB
 from spine.delete import delete_document
 from spine.enrich.store import EnrichStore
+from spine.facts.store import Fact, FactStore
 from spine.log import EventLog, content_fingerprint
 from spine.runlog import RunLog
 from spine.sink.cursor import CursorStore
 from spine.messages import MESSAGES_ENV
 from tests.cli_helpers import ONE_SINK, WIKI, assert_said, toml
 from tests.enrich_helpers import put_enrichment
-from tests.helpers import ingest_copy, read_events
+from tests.helpers import AUTHOR_LINE, ingest_copy, read_events
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -364,11 +365,14 @@ def test_restore_deletes_again_what_was_deleted_since(tmp_path, capsys, in_tmp):
     first, second = _chats(db)
     with closing(EventLog(db)) as log:
         put_enrichment(db, log, second)
+    with closing(FactStore(db)) as facts:
+        facts.take("facts", [Fact(doc, "2026-11-30", "t", "port", key, "1", "s", "confirmed",
+                                  "observed") for doc, key in ((first, "a"), (second, "b"))])
     src = _backup_of(db, tmp_path / "b" / "copy.db")
     with closing(EventLog(db)) as log, closing(EnrichStore(db)) as enrich, \
-            closing(ApprovalStore(db)) as approvals:
+            closing(ApprovalStore(db)) as approvals, closing(FactStore(db)) as facts:
         delete_document(second, log=log, sinks=[], deleted_at=LATER, enrichments=enrich,
-                        approvals=approvals)
+                        approvals=approvals, facts=facts)
         listed = log.get_deleted(second)
     rc, lines = _restore(str(_zip(src)), "--db", str(db), "--yes", capsys=capsys)
     assert rc == 0
@@ -380,6 +384,8 @@ def test_restore_deletes_again_what_was_deleted_since(tmp_path, capsys, in_tmp):
     with closing(EnrichStore(db, readonly=True)) as enrich:
         assert enrich.get(second) is None and enrich.get(first) is not None
     assert _rows(db, "approvals") == []
+    with closing(FactStore(db, readonly=True)) as facts:
+        assert [e.fact.document_id for e in facts.unassigned("facts")] == [first]
 
 
 def test_restore_keeps_an_incomplete_deletion_incomplete(tmp_path, capsys, in_tmp):
@@ -689,7 +695,7 @@ def test_restore_names_unknown_sinks_and_only_current_chats(tmp_path, capsys, in
         cursor.set("wiki", str((tmp_path / "wiki").resolve()), 3)
         cursor.set("radar", "", 3)
     src = _backup_of(one, tmp_path / "b" / "copy.db")
-    cfg = toml(tmp_path, ONE_SINK + WIKI)
+    cfg = toml(tmp_path, AUTHOR_LINE + ONE_SINK + WIKI)
     lora = second if first == base else first
     rc, lines = _restore(str(_zip(src)), "--db", str(db), "--config", str(cfg), capsys=capsys)
     assert rc == 2

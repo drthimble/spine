@@ -24,6 +24,18 @@ def test_purge_removes_only_the_listed_document(tmp_path):
     log.close()
 
 
+def test_knows_a_chat_with_events_and_a_deleted_one(tmp_path):
+    """A chat is known while the SSOT has an event of it and, once purged, as long as it is on
+    the delete list; any other id is another instance's."""
+    log = EventLog(tmp_path / "db")
+    log.append([make_event("perplexity:a", "x")])
+    assert log.knows("perplexity:a") and not log.knows("perplexity:b")
+    log.mark_deleted("perplexity:a", ["perplexity:a"], DEL_AT)
+    log.purge_document("perplexity:a")
+    assert log.knows("perplexity:a")
+    log.close()
+
+
 def test_purge_unlisted_document_raises(tmp_path):
     log = EventLog(tmp_path / "db")
     log.append([make_event("perplexity:a", "x")])

@@ -1,5 +1,4 @@
 """GitHubForge: addresses, links, anchors and the API, on a recording transport (no network)."""
-import json
 
 import pytest
 
@@ -20,8 +19,7 @@ def _forge(*answers, token=TOKEN):
 
 def test_github_is_registered():
     assert FORGES["github"] is GitHubForge
-    assert (GitHubForge.NAME, GitHubForge.ANCHORS, GitHubForge.PULL_TERM) == (
-        "GitHub", "github", "pull_request")
+    assert (GitHubForge.NAME, GitHubForge.ANCHORS) == ("GitHub", "github")
     assert GitHubForge.slug is github_slug
 
 
@@ -49,6 +47,7 @@ def test_github_links():
     forge, transport = _forge()
     assert forge.edit_url("main", "pages/a b.md") == WEB + "/edit/main/pages/a%20b.md"
     assert forge.history_url("main", "pages/a b.md") == WEB + "/commits/main/pages/a%20b.md"
+    assert forge.view_url("main", "pages/a b.md") == WEB + "/blob/main/pages/a%20b.md"
     assert transport.calls == []
 
 
@@ -66,7 +65,7 @@ def test_github_repository_not_empty():
     forge, transport = _forge((200, {"permissions": {"push": True, "admin": True}}),
                               (200, [{"sha": "096e5ff"}]))
     assert forge.repository() == (False, True)
-    assert transport.calls == [("GET", API, None), ("GET", API + "/commits?per_page=1", None)]
+    assert transport.calls == [API, API + "/commits?per_page=1"]
 
 
 def test_github_repository_empty():
@@ -95,12 +94,31 @@ def test_github_commits_error_is_a_forge_error():
 
 
 def test_github_branch_rights():
-    forge, transport = _forge((200, {"name": "main", "protected": True}))
+    # Protected: GitHub does not say whether the rule takes a push (one without a required pull
+    # request does): unknown for a user who may push to the repository, False for one who may
+    # not; an admin as the rule says for admins (enforce_admins).
+    forge, transport = _forge((200, {"name": "main", "protected": True}),
+                              (200, {"permissions": {"push": True, "admin": False}}))
+    assert forge.branch_rights("main") == (True, None)
+    assert transport.calls == [API + "/branches/main", API]
+    forge, transport = _forge((200, {"name": "main", "protected": True}),
+                              (200, {"permissions": {"push": False, "admin": False}}))
     assert forge.branch_rights("main") == (True, False)
-    assert transport.calls == [("GET", API + "/branches/main", None)]    # no further call
+    assert len(transport.calls) == 2
+    admin = (200, {"permissions": {"push": True, "admin": True}})
+    for answer, can_push in (((200, {"enabled": False}), True), ((200, {"enabled": True}), False),
+                             ((403, {"message": "Upgrade to GitHub Pro"}), None),
+                             ((404, {"message": "Branch not protected"}), None),
+                             ((200, {}), None)):
+        forge, transport = _forge((200, {"protected": True}), admin, answer)
+        assert forge.branch_rights("main") == (True, can_push), answer
+        assert transport.calls[2] == API + "/branches/main/protection/enforce_admins"
+    forge, transport = _forge((200, {"protected": True}), token=None)
+    assert forge.branch_rights("main") == (True, False)
+    assert len(transport.calls) == 1                     # anonymous: nothing more to ask
     forge, transport = _forge((200, {"protected": False}), (200, {"permissions": {"push": True}}))
     assert forge.branch_rights("main") == (False, True)
-    assert transport.calls[1] == ("GET", API, None) and len(transport.calls) == 2
+    assert transport.calls[1] == API and len(transport.calls) == 2
     forge, _ = _forge((200, {"protected": False}), (200, {"permissions": {"push": False}}))
     assert forge.branch_rights("main") == (False, False)
     forge, _ = _forge((200, {"name": "main"}))
@@ -119,39 +137,12 @@ def test_github_branch_rights_of_a_missing_branch():
 
 
 def test_github_branch_with_slash():
-    forge, transport = _forge((200, {"protected": True}))
+    forge, transport = _forge((200, {"protected": True}), token=None)
     forge.branch_rights("spine/wiki")
-    assert transport.calls[0][1] == API + "/branches/spine/wiki"
+    assert transport.calls[0] == API + "/branches/spine/wiki"
     forge, transport = _forge((200, [{"name": "main"}, {"name": "spine/wiki"}]))
     assert forge.branches() == ["main", "spine/wiki"]
-    assert transport.calls[0][1] == API + "/branches?per_page=100"
-
-
-def _pull(head_repo_id=1, head="spine/wiki", base="main"):
-    return {"html_url": "https://github.com/example-user/wiki/pull/4",
-            "head": {"ref": head, "repo": {"id": head_repo_id, "full_name": "x"}},
-            "base": {"ref": base, "repo": {"id": 1, "full_name": "example-user/wiki"}}}
-
-
-def test_github_find_pull_query():
-    forge, transport = _forge((200, [_pull()]))
-    assert forge.find_pull("spine/wiki", "main") == "https://github.com/example-user/wiki/pull/4"
-    assert transport.calls == [(
-        "GET", API + "/pulls?state=open&head=example-user%3Aspine%2Fwiki&base=main&per_page=100",
-        None)]
-
-
-def test_github_find_pull_ignores_fork():
-    forge, _ = _forge((200, [_pull(head_repo_id=2), _pull(base="dev")]))
-    assert forge.find_pull("spine/wiki", "main") is None
-
-
-def test_github_open_pull():
-    forge, transport = _forge((201, {"html_url": "https://github.com/example-user/wiki/pull/5"}))
-    assert forge.open_pull("spine/wiki", "main", "t", "b") == (
-        "https://github.com/example-user/wiki/pull/5")
-    assert transport.calls == [("POST", API + "/pulls",
-                                {"head": "spine/wiki", "base": "main", "title": "t", "body": "b"})]
+    assert transport.calls[0] == API + "/branches?per_page=100"
 
 
 def test_github_without_token():
@@ -162,14 +153,13 @@ def test_github_without_token():
 
 
 def test_github_default_transport_headers(monkeypatch):
-    seen = stub_https(monkeypatch, (201, {"html_url": WEB + "/pull/9"}, {}))
-    assert GitHubForge(WEB, TOKEN).open_pull("spine/wiki", "main", "t", "b") == WEB + "/pull/9"
+    seen = stub_https(monkeypatch, (200, [{"name": "main"}], {}))
+    assert GitHubForge(WEB, TOKEN).branches() == ["main"]
     req = seen[0]
-    assert req.full_url == API + "/pulls"
+    assert req.full_url == API + "/branches?per_page=100"
     assert req.get_header("Authorization") == f"Bearer {TOKEN}"
     assert req.get_header("Accept") == "application/vnd.github+json"
     assert req.get_header("X-github-api-version") == "2022-11-28"
-    assert json.loads(req.data)["head"] == "spine/wiki"
 
 
 RATE_LIMITED = {"message": "API rate limit exceeded for 192.0.2.1. (But here's the good news: "

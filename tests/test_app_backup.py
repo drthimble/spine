@@ -10,7 +10,6 @@ while a job runs (the jobs of `runner` run tests/app_fake_spine.py in place of `
 spine`)."""
 import io
 import json
-import shutil
 import sqlite3
 import zipfile
 from datetime import date
@@ -22,12 +21,13 @@ import pytest
 flask = pytest.importorskip("flask")
 pytest.importorskip("tomlkit")
 
+from spine.fsio import remove_tree                             # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine_app.actions import Runner, one_step                  # noqa: E402
 from spine_app.instance import open_instance, remove_ssot_copies  # noqa: E402
 from spine_app.version import DISTRIBUTION                      # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
-from tests.helpers import ingest_copy                           # noqa: E402
+from tests.helpers import AUTHOR_LINE, ingest_copy              # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401
                                in_english, log_in, runner, secret, settings_raw, strict,
@@ -37,13 +37,15 @@ from tests.app_html import (Node, disabled, english_page, fields, form, is_open,
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 ING = "2026-06-06T00:00:00+00:00"
-SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
+# A source, and the author a wiki sink needs.
+SOURCE = ('db = "spine.db"\n' + AUTHOR_LINE
+          + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
 HELD = ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine Vorschau; bitte "
         "gleich noch einmal versuchen.")
 SAVED_TEXT = ("Sichert die gewählten Teile in ein Zip. Nicht dabei: Schlüssel, andere Wikis und "
               "Rohdaten.")
 HOME = ('\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
-        'home = true\nmaintain_pages = false\n')
+        'home = true\n')
 NO_HOME_WIKI = "Es gibt kein Home-Wiki (ein Wiki-Ziel mit home = true oder das einzige)"
 CONFIG_HINT = ("Nur mit Konfiguration enthält die Sicherung keine Chats und lässt sich als Vorlage "
                "weitergeben.")
@@ -711,19 +713,20 @@ def test_settings_show_the_core_complaint_after_a_config_restore(core_client, in
 
 def test_restored_home_wiki_is_found_by_ensure_home_wiki(inst, home):
     """A restored config names a home wiki whose working copy is gone: the restore makes it
-    (the part wiki), and the app's next start (ensure_home_wiki) finds it there: no second
-    repository, no error."""
+    (the part wiki), and the app's next start (ensure_home_wiki) finds it there, settings and
+    all: no second repository, no init, no error."""
     from spine.cli import main
     from spine_app.home_wiki import ensure_home_wiki
     from tests.app_helpers import FAKE
-    from tests.wiki_helpers import commits
+    from tests.wiki_helpers import commits, write_wiki_settings
+    write_wiki_settings(home, pages=False)
     (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write('\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n')
     out = inst.home / "b.zip"
     config = str(inst.config_path)
     assert main(["backup", str(out), "--config", config]) == 0
-    shutil.rmtree(home)
+    remove_tree(home)
     assert main(["restore", str(out), "--yes", "--config", config]) == 0
     assert (home / "note.md").read_text(encoding="utf-8") == "# Note\n"
     assert ensure_home_wiki(inst.config_path, command=FAKE) is None

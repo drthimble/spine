@@ -12,23 +12,74 @@ vocabulary the wikis give the enrichment. Topic pages and language packs are in
 ├── README.md               # the entry page, generated
 ├── INDEX.md                # the full index, generated
 ├── SCHEMA.md               # the wiki's conventions, generated
-├── wiki-schema.toml        # page types for Thalamus' wiki check, generated
+├── wiki-schema.toml        # page kinds for Thalamus' wiki check, generated
 ├── _meta/
+│   ├── wiki.toml           # the wiki's settings: maintainer, accepts, pages, agents
 │   ├── topics.toml         # by hand; always wins
 │   ├── tags.txt            # by hand, optional: the tags this wiki brings along
 │   ├── mapping.toml        # where every other label went, generated
+│   ├── paths.toml          # where each topic page lies, generated
 │   ├── candidates.md       # the candidates with few chats, linked from INDEX.md, generated
 │   ├── review.md           # the review view, generated
 │   └── pages/<topic>.json  # the content and the sources of each generated page
-├── pages/<tag>/<topic>[/<subtopic>…].md   # one generated page per topic
-├── notes/…                 # by hand, never touched
+├── <folder>/<topic>-<suffix>.md   # a generated topic page, in a free folder, found by its head
+├── _templates/<name>.md    # by hand, optional: templates for human pages
+├── _facts/<author>.json    # the facts each author shares, one file per author (accepts facts)
+├── <your pages>.md         # any path outside chats/ and the _ folders: by hand, never touched
 └── chats/<year>/
     ├── README.md           # the chats of the year, generated
     └── <source>-<8 chars>.md
 ```
 
-A wiki with `maintain_pages = false` writes only the chat files; the rest of this layout, if
-any, comes from the instance that maintains its pages.
+Only two folders are fixed: `chats/<year>/` and the `_` area (`_meta/`, `_templates/`,
+`_facts/`); with the files `README.md`, `INDEX.md`, `SCHEMA.md` and `wiki-schema.toml` at the
+root. Every other page lies in a folder as you need it, topic pages too (see
+[Where a page lies](wiki-pages.md#topic-pages)). Every wiki has a `_meta/wiki.toml` with a valid
+maintainer: without one no sink runs. A wiki whose pages this instance does not build (see its
+`_meta/wiki.toml`) writes only the chat files (and your facts file); the rest of this layout,
+if any, comes from the instance that maintains its pages. Spine rewrites `README.md` and
+`INDEX.md` in every wiki with `pages = true`; a `README.md` whose head names a person as
+`author` is that person's and stays. A wiki that takes no chats is listed by its folders
+instead of its topics (see [below](#a-wiki-that-takes-no-chats)). `_facts/`
+holds the facts files of a wiki that accepts facts, Spine's internals (see [Facts](facts.md)).
+
+### Pages and their authors
+
+Every page of a wiki says in the first line of its front matter, `author`, whose it is. The author
+says what a page is.
+
+| `author` | The page | Who writes it |
+|---|---|---|
+| a name (`Ada Example`) | a human page, at any path and in any form | a person; spine never writes it |
+| `spine:<name>` | a chat file, in `chats/` | spine, from a chat of the person `<name>` |
+| `spine` | a topic page, in a free folder | spine, from the topic's sources |
+| `agent:<client>` | an agent's page | an agent, through Thalamus |
+
+A page with no `author` is a human page too (listed under "Without author" in `_meta/review.md`).
+**Spine writes, moves and deletes only files that are its own**, a chat file with `spine:<name>`
+and a topic page with `spine`: also not when it resolves a merge conflict, and not in `spine
+delete` or `spine reject` (they print the paths they kept). Spine never moves a topic page; a
+person may. It finds a topic page by its head (`author: spine` and `topic_id`), and
+`_meta/paths.toml` remembers the path of each topic.
+
+To **adopt** a chat file or a topic page, put your name in its `author` line: from then on it is
+yours, a human page without special rules, and spine leaves it alone. For an adopted topic page
+Spine writes a **new topic page beside it** (new suffix), with the adopted page as a source; an
+adopted chat file counts through its `tags` and no longer as a chat. Neither is a finding in
+`review.md`. A page whose front matter cannot be read is not spine's either: it is listed under
+"Unreadable front matter" and also gets a new topic page beside it. A **copy** of a topic page (a
+second file with the same `topic_id`) is listed under "Copies", never touched. A chat file you
+adopt in the home wiki goes to no other wiki and no summary bank: `spine sync` names the chat once
+(`NOT PASSED ON`) instead of copying your text.
+
+Human and agent pages are the sources of the topic pages of their `tags` (see
+[Pages of people and agents](wiki-pages.md#pages-of-people-and-agents)): a tag is a topic, `/`
+makes a finer one.
+
+The rest of the front matter of a human page is up to you. Two keys mean something to the wiki
+check (`wiki-schema.toml`): `stale_after` (a number of days, or `"never"`; default 365) after
+which Thalamus reports the page as outdated, and `template`, the name of a file in
+`_templates/<name>.md` that the page follows. Chat files are exempt from the freshness check.
 
 ### Chat files
 
@@ -38,10 +89,11 @@ already lies under that name, the chat takes 12 characters, then its whole id
 (`claude-chat-2a216988.md`, `claude-chat-2a2169880519.md`, then the whole id); spine looks for a
 chat's file under all three names, in this order.
 
-Its front matter, one `key: <JSON>` line per key (valid YAML), holds `type`, `chat_id`, `source`,
+Its front matter, one `key: <JSON>` line per key (valid YAML), holds `author` (`spine:<name>`,
+`<name>` being spine.toml's `author`; a copy in another wiki keeps the home wiki's `author` line), `chat_id`, `source`,
 `title`, `chat_date`, `updated` (the date of the chat's last message, which Thalamus shows as the
 page's date), `content_fingerprint`, `tags`, `topics` (the enrichment's raw labels, the primary
-ones first) and, where a wiki sets one, `author` (see [A shared wiki](wiki-sharing.md#a-shared-wiki)).
+ones first).
 The body is the chat template filled in
 (see [Your own templates and prompts](wiki-pages.md#your-own-templates-and-prompts)); in another wiki than the
 home wiki the whole file is a copy of the home wiki's (see [The home wiki](wiki-sharing.md#the-home-wiki)).
@@ -63,21 +115,12 @@ up mainly in wikis without a forge. Its `topics` line changes in two cases only:
 current enrichment; a rewritten file keeps the labels a split gave it. To give every chat file
 of the home wiki the text of its current enrichment, run
 [`spine wiki rewrite`](wiki-pages.md#spine-wiki-rewrite): it takes the same way, so the old texts stay in the
-history, and ticks and splits stay too.
+history, and splits stay too.
 
-**Ticked hard facts keep their tick and note when the file is rewritten.** The model writes the
-grown chat's summary anew from the old one (see
-[The previous summary](enrichment.md#the-previous-summary)); the ticks spine puts back itself,
-without an LLM. A hard fact of the new file whose topic, key and value are those of a fact ticked
-in the old file (`- [x]` or `- [X]`) is ticked again, whatever its kind, scope, status and origin
-say now, and gets that line's note: everything behind the parenthesis that closes the fact, as
-you wrote it; the first ticked line of the fact counts. A fact whose value changed loses tick and
-note, and so does one whose topic or key the model wrote another way. A note on a line of its own
-is not carried over, and a chat template that indents `$hard_facts` gets no ticks back: only a
-line that starts with `- [ ] ` is ticked. The old file stays in the history (above). Only the
-home wiki does this; another wiki's copy is the home wiki's file, ticks and all. With
-`approval = "manual"` the file shown for approval (`spine approvals --show`, the app's
-**Preview**) is the one rendered, every fact `- [ ]`: the ticks come back when it is written.
+**A chat file holds no hard facts.** The enrichment still extracts them (see
+[Topics, known topics and hard facts](enrichment.md#topics-known-topics-and-hard-facts)), but they
+go only to the facts files of the wikis that accept facts (see [Facts](facts.md)), never into a
+chat file.
 
 A file under one of a chat's names whose front matter cannot be read, or a chat whose three names
 are all taken by other chats, fails that chat loudly (`FAILED <document_id>: …`, rc 2); nothing is
@@ -135,30 +178,38 @@ fails, `sync` prints `FINISH FAILED: <reason>` and ends with rc 2; a broken `top
 `mapping.toml` stops it before it writes anything. What that run left uncommitted is committed by
 the next one.
 
-- **What spine commits:** `chats/**/*.md`, `pages/**/*.md`, `_meta/pages/**/*.json`,
-  `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`, `_meta/mapping.toml`,
-  `_meta/candidates.md` and `_meta/review.md`. Never `topics.toml`, `tags.txt` or `notes/`, even when you staged them
+- **What spine commits:** the chat files that are its own (`chats/**/*.md`, not an adopted one),
+  its topic pages at their path from `_meta/paths.toml` (a file that is gone or its own, never
+  an adopted page), `_meta/pages/**/*.json`, `_meta/paths.toml`, `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`,
+  `_meta/mapping.toml`,
+  `_meta/candidates.md`, `_meta/review.md` and the author's facts file `_facts/<author>.json`;
+  `_meta/wiki.toml` is committed alone by `spine wiki init` and
+  `spine wiki settings`. Never `topics.toml`, `tags.txt`, `_templates/` or a human page, even when you staged them
   (commit those yourself), and no other file. These names are case-sensitive for git: a folder
   or file among them in another letter case (`Chats/`), which a case-insensitive file system
   (macOS) fills with spine's files, stops the commit: `FINISH FAILED: 'Chats' differs from
   'chats' only in case; rename it`.
 - **`SCHEMA.md` and `wiki-schema.toml`** are written on every run from the shipped ones in
-  `spine/wiki/templates/`, so edits to them are lost. `SCHEMA.md` tells a reader (a person or an
+  `spine/wiki/templates/`, so edits to them are lost, all but the `ignore` line of
+  `wiki-schema.toml`. `SCHEMA.md` tells a reader (a person or an
   agent) the wiki's conventions; `wiki-schema.toml` tells Thalamus how to read and
   check the wiki:
-  - the page types `chat` (`chats/*/*.md`, with the front matter of a chat file: `type`,
-    `chat_id`, `source`, `chat_date`, `updated`, `content_fingerprint`, `tags`, `topics`) and `topic`
-    (`pages/**/*.md`);
-  - `skip_rules = ["PLACEHOLDER"]` for `chat`: a chat file sums up a chat, which may well
-    mention template markers (`TODO`, `<name>`, `YYYY-MM-DD`), so Thalamus' warning about
-    leftover markers is off for chat files;
+  - `[frontmatter]`: every page has an `author`; `stale_after` (days or `"never"`) and `template`
+    are known keys;
+  - the kinds `chat` (an `author` of `spine:<name>`, with the front matter of a chat file:
+    `chat_id`, `source`, `chat_date`, `updated`, `content_fingerprint`, `tags`, `topics`) and
+    `topic` (an `author` of `spine`, with `title`), taken from the author, not from a path;
+  - `skip_rules = ["PLACEHOLDER", "FRESH"]` for `chat`: a chat file sums up a chat, which may
+    well mention template markers (`TODO`, `<name>`, `YYYY-MM-DD`), so Thalamus' warning about
+    leftover markers is off for chat files, and a chat file is never reported as outdated;
   - `anchors`, the rule by which Thalamus builds heading anchors when it checks links:
     `"gitlab"` for a wiki whose connection names `forge = "gitlab"`, else `"forgejo"` (a local
     wiki too), the same rule spine builds its own links with;
-  - `managed_by = "spine"`: Thalamus knows the wiki as one spine writes and refuses to write
-    into it;
-  - `ignore`: `_meta/**`, `SCHEMA.md` and `notes/**` are not checked. `README.md` and `INDEX.md`
-    are checked as index pages (no front matter needed).
+  - `ignore`: `_meta/**`, `_templates/**`, `_facts/**` and `SCHEMA.md` are not checked (your
+    pages are). `README.md` and `INDEX.md`
+    are checked as index pages (no front matter needed). Spine reads `ignore` back, does not
+    read the matching files as pages and keeps globs you added when it writes the file; it is
+    the one line of the file you maintain.
 - **Spine follows no symbolic link in the repo.** A wiki may be shared, and a link committed to
   it could point at a file of your machine, say a token, whose content would reach the model, a
   message or a pushed file. A file spine reads or writes there that is a symbolic link, lies in a
@@ -207,7 +258,7 @@ aliases = ["homelab/caddy", "homelab/nginx-proxy"]
 [topics."ai/knowledge-pipeline"]            # a table without keys: a canonical topic
 
 [topics."homelab/hindsight"]
-see_also = ["ai/knowledge-pipeline", "notes/hindsight-setup.md"]   # see "Correcting a page"
+see_also = ["ai/knowledge-pipeline", "how-to/hindsight-setup.md"]   # see "Correcting a page"
 ```
 
 Aliases are the one kind of correction; with them you
@@ -231,29 +282,57 @@ that names two topics, or a subtopic with an alias anywhere above it is invalid,
 `topics.toml` does not cover, rewritten on every run with each label's topic as it is now.
 
 - **`README.md`** is the entry page, what a forge shows first: a head line with the date of the
-  newest chat, the number of chats and of topic pages, links to `INDEX.md` and `chats/`; under
-  "recently added" the topics with a page by their newest chat, newest first, each with that
-  chat's date, at most `recent_limit` of them (a key of the wiki's sink, default 10); then
-  per tag one line with its topics of the top level that have a page, linked by their titles. A
-  topic without a page shows only in `INDEX.md`.
+  newest chat (the newest page when there are no chats), the number of chats and of topic pages,
+  links to `INDEX.md` and, if the wiki has chats, `chats/`; under
+  "recently added" the topics with a page by their newest chat (or page), newest first, each with
+  that date, at most `recent_limit` of them (a key of the wiki's sink, default 10); then
+  per tag one line with its topics of the top level that have a page, linked by their titles,
+  and below it the index pages people wrote: every `README.md` among the human pages of the
+  tag's topics, nested by folder. A topic without a page shows only in `INDEX.md`.
 - **`INDEX.md`** is the full index: the counts, per tag the tree of its topics and dormant
   topics with their chats and dates (a topic with a page linked by the page's title and
-  description, then the date of its last rebuild and the chats not yet in it), then the
+  description, then the date of its last rebuild and the chats not yet in it; below it the pages
+  of people and agents tagged with it, by their folders as in a
+  [list of links](wiki-pages.md#topic-pages), and for a topic without chats their count), the pages
+  without a valid tag under "pages without a topic", then the
   candidates with at least `vocabulary_chats` chats and the number of the others, linked to
   `_meta/candidates.md`, which lists them.
 - **`chats/<year>/README.md`** lists every chat of the year, newest first. A year list lies only
   in a year folder (four digits); a `README.md` in any other folder below `chats/` is yours.
 
+#### A wiki that takes no chats
+
+A wiki whose `accepts` has no `chats` holds the pages people write, in the folders they chose.
+People do not pick folders at random, so there the folders are the outline, not the tags:
+
+- **A `README.md` in every folder** with a page in it or below it: the pages that lie in the
+  folder, by path, each with its `description`, then the folders, each linked to its own
+  `README.md`. One walk through the folders, the same list everywhere, so the repository reads
+  like the folders on a disk. The one at the top links `INDEX.md` and `SCHEMA.md` first. Spine
+  knows its own by the head `author: "spine"` (the one at the top has no head). A `README.md` you wrote in a
+  folder stays yours and is what the folder above links; the one at the top needs your name as
+  `author` in its head to stay (see below). Spine's list of a folder without pages is removed.
+- **`INDEX.md`** lists every page once, with its `description` and the date of its last review
+  (`updated`): the pages at the top, then one section per folder there, a folder below it named
+  and its pages indented. It is the page an AI starts from, so a `description` on a page pays
+  off here.
+- **No list of links.** A topic only people write has no topic page there; the `README.md` of
+  its folder does that job. A topic an agent's page flows into still gets its summary.
+
+Switching `accepts` swaps the two kinds of lists on the next run: Spine removes its folder
+lists in a wiki that takes chats, and its lists of links in one that takes none.
+
 So every page is linked from `INDEX.md` and every chat file from its year list. The three are in
-the wiki's language (see [Languages](wiki-pages.md#languages)). `README.md` and `INDEX.md` at the top of the
-repo belong to spine: every run writes them anew, also over one you put there (git's history
-keeps it). Do not edit the generated files; correct in `topics.toml`.
+the wiki's language (see [Languages](wiki-pages.md#languages)). `INDEX.md` at the top of the
+repo belongs to spine: every run writes it anew, also over one you put there (git's history
+keeps it). So does `README.md`, unless its head names a person as `author`: that one is
+theirs and stays. Do not edit the generated files; correct in `topics.toml`.
 
 ### `_meta/review.md`
 
 A dated view of the wiki as it is now, rebuilt on every run; nothing needs to be ticked off. Each
-section shows at most `review_limit` lines, except "Unreadable chat files" and "Page problems",
-which show all:
+section shows at most `review_limit` lines, except "Unreadable chat files", "Unreadable front matter", "Copies", "Broken links",
+"Without author" and "Page problems", which show all:
 
 - **Promoted**: topics that became topics, on the day they did;
 - **Mapped by path without tag**: labels placed by rule 4;
@@ -264,6 +343,13 @@ which show all:
   (the heading names the number);
 - **Dormant**: topics without a chat for more than `dormant_days` days;
 - **Unreadable chat files**: every one, with the reason;
+- **Unreadable front matter**: pages whose head cannot be read, with the reason (Spine writes
+  a topic page beside them);
+- **Copies**: a second file of a topic page ("A copy of a topic page? Put your name in `author`
+  to keep it.");
+- **Broken links**: links in pages of people and agents to a file that is not there or outside
+  the repo, with the page (Spine never repairs them);
+- **Without author**: pages without an `author`, read as a person's;
 - **Pages written**: every generated page by the day it was last built from scratch, with the
   reason (`new`, `source removed`, `changed chat`, `late chat`, `command`, `split`,
   `invalid data`; see [When a page is written](wiki-pages.md#when-a-page-is-written));
@@ -272,11 +358,12 @@ which show all:
 - **Pages behind**: pages that do not yet hold all their chats (a page that failed, or one
   waiting for a chat file that cannot be read);
 - **Page problems**: page data that cannot be read, a `see_also` entry that leads
-  nowhere, a chat file under a name that is no chat file.
+  nowhere, a chat file under a name that is no chat file, a tag that is no topic path, `tags`
+  that is no list, and a `regen` on a topic that is a list of links.
 
-With a forge, review.md links the forge: every unreadable chat file to the forge's editor (✎),
-every page under "Pages written" to its history, always on `branch` (with `pr_only` a page that
-exists only in an open pull request is not found there until the merge).
+With a forge, review.md links the forge: every unreadable chat file, unreadable page, copy and page without author to the forge's editor
+(✎), a broken link's page too,
+every page under "Pages written" to its history, always on `branch`.
 
 ## The vocabulary for the enrichment
 

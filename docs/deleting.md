@@ -44,11 +44,26 @@ Then each chat is deleted in this order; one whose sink fails does not stop the 
 2. Every sink that can delete removes those branch documents (status `deleted`). Hindsight
    deletes the documents and the chat's summary document (`<chat id>#summary`), whatever the
    sink's `content` (see [What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content));
-   each wiki removes the chat's file, commits that and, with a forge, publishes it; its pages are
+   each wiki removes the chat's file and its facts from your `_facts/<author>.json` (where the
+   wiki has it), commits that and, with a forge, publishes it; its pages are
    rebuilt by the next sync. A sink that cannot delete, like the radar, is reported as
    `unsupported`; the preview lists it as `<name> (cannot delete)`.
 3. Only once **every** configured sink that can delete has deleted it in this run: the chat's
-   events are removed from the SSOT, then its enrichment and its approvals for every sink.
+   events are removed from the SSOT, then its enrichment, its approvals for every sink and its
+   entries in this instance's facts basket, with their proposals (see
+   [facts.md](facts.md#the-basket)).
+
+The facts basket lives in the SSOT of the wiki maintainer's instance; a delete cleans only the
+local SSOT. When you delete a chat on your own instance and someone else maintains the wiki, the
+chat's facts leave your `_facts/<author>.json` (step 2), and the maintainer's basket
+follows at the maintainer's next run: an open entry whose key no facts file has any more is
+deleted, with its proposal (if another chat still has the key, the entry stays with that chat
+as its evidence). Another instance of yours that has the same chat keeps sharing its facts
+until you delete the chat there too.
+Settled entries (a fact decided, already on the page, fitting no page, or failed) stay as they
+are, with the deleted chat as their evidence (its id, title, chat file and your name), until
+they age out `max_chat_age_days` after their decision (see
+[facts.md](facts.md#max_chat_age_days)).
 
 If a sink fails (`failed: <reason>`), or `--sink` left out a sink that can delete, the chat stays
 on the delete list **with its events**: ingest, sync, the enrichment and the approvals skip it
@@ -82,7 +97,7 @@ a missing working copy makes a new repo with a single commit.
 2. If your home wiki maintains topic pages, run once (**Update now**, or `spine sync`): the
    pages that had the chat as a source are rebuilt without it. Make sure the run printed no
    `PAGE FAILED` line: a failed page keeps its old text ([wiki](wiki-pages.md#when-a-page-is-written)); otherwise fix it and
-   run again before step 3. Check `notes/` and anything else you wrote yourself for the chat's
+   run again before step 3. Check your own pages and anything else you wrote yourself for the chat's
    text; the backup takes every file git sees.
 3. Make a backup with the home wiki: **Download** on the **Backup** card with **Home wiki**
    ticked alone, or `spine backup purge.zip --only wiki`.

@@ -17,10 +17,13 @@ from spine_app.web.settings.processing import tag_message     # noqa: E402
 from tests.app_helpers import (BASE, OWN, app, client, in_request, runner,  # noqa: E402,F401
                                secret, settings_page, settings_raw)
 from tests.app_html import Node, fields, form, notes, parse      # noqa: E402
+from tests.helpers import AUTHOR_LINE                           # noqa: E402
 
-SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
+# A source and the author the wikis need.
+SOURCE = ('db = "spine.db"\n' + AUTHOR_LINE
+          + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
 HOME = ('[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
-        'home = true\nmaintain_pages = false\n')
+        'home = true\n')
 TEAM = '[sinks.team]\nprovider = "wiki"\nrepo = "wikis/team"\n'
 BANK = ('[hindsight.bank]\nurl = "http://h:1"\n'
         '[sinks.bank]\nprovider = "hindsight"\nhindsight = "bank"\nbank = "b"\n')
@@ -161,7 +164,7 @@ def test_wiki_form_accepts_a_team_tag(client, inst):
         "name": "extra", "original_name": "", "forge": "forgejo",
         "web_url": "https://forge.example/me/extra",
         "branch": "", "language": "", "token": "",
-        "maintain_pages": "on", "approval": "auto", "tags_editable": "1", "tags": ["kunden"]})
+        "approval": "auto", "tags_editable": "1", "tags": ["kunden"]})
     assert response.status_code == 303
     assert load_config(inst.config_path).sinks["extra"].tags == ("kunden",)
 

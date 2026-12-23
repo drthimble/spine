@@ -167,6 +167,13 @@ class EventLog:
             "SELECT 1 FROM deleted_documents WHERE document_id = ?", (document_id,)).fetchone()
         return row is not None
 
+    def knows(self, document_id: str) -> bool:
+        """Whether this SSOT knows the chat `document_id`: it has an event of it, or it is on
+        the delete list."""
+        row = self._con.execute(
+            "SELECT 1 FROM events WHERE document_id = ? LIMIT 1", (document_id,)).fetchone()
+        return row is not None or self.is_deleted(document_id)
+
     def deleted_documents(self) -> list[DeletedDocument]:
         """The delete list, oldest first."""
         cur = self._con.execute(

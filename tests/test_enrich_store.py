@@ -137,3 +137,13 @@ def test_readonly_store_reads_without_making_the_table_and_refuses_writes(tmp_pa
     with pytest.raises(sqlite3.OperationalError):
         EnrichStore(tmp_path / "missing.db", readonly=True)
     assert not (tmp_path / "missing.db").exists()
+
+
+def test_recent_lists_the_chats_from_a_date_on(tmp_path):
+    store = EnrichStore(tmp_path / "t.db")
+    store.put(_enrichment("perplexity:c", chat_date="2026-11-20T08:00:00+00:00"))
+    store.put(_enrichment("perplexity:a", chat_date="2026-11-01T00:00:00+00:00"))
+    store.put(_enrichment("perplexity:b", chat_date="2026-10-31T23:59:59+00:00"))
+    assert store.recent("2026-11-01") == ["perplexity:a", "perplexity:c"]
+    assert store.recent("2026-12-01") == []
+    store.close()

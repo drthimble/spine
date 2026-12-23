@@ -77,6 +77,45 @@ CREATE TABLE IF NOT EXISTS enrichments (
   seconds        REAL NOT NULL,     -- wall time of the calls for this chat
   result         TEXT NOT NULL      -- the validated result (v2-wiki-team-app-design §5.2) as JSON
 );
+CREATE TABLE IF NOT EXISTS fact_proposals (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  sink       TEXT NOT NULL,
+  page       TEXT NOT NULL,     -- the wiki page the proposal edits
+  old        TEXT NOT NULL,
+  new        TEXT NOT NULL,
+  reason     TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS fact_inbox (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  sink        TEXT NOT NULL,    -- the wiki sink
+  norm_key    TEXT NOT NULL,    -- norm(topic + " " + key)
+  norm_scope  TEXT NOT NULL,    -- norm(scope)
+  topic       TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  key         TEXT NOT NULL,
+  value       TEXT NOT NULL,
+  scope       TEXT NOT NULL,
+  status      TEXT NOT NULL,
+  origin      TEXT NOT NULL,
+  document_id TEXT NOT NULL,
+  chat_date   TEXT NOT NULL,
+  user        TEXT NOT NULL DEFAULT '',   -- evidence: who said it (the author of its facts file)
+  title       TEXT NOT NULL DEFAULT '',   -- evidence: the chat's title
+  chat_path   TEXT,             -- evidence: the chat's file in the wiki, NULL when it has none
+  tags        TEXT NOT NULL DEFAULT '[]', -- the chat's tags, a JSON list
+  proposal    INTEGER,          -- the fact_proposals row it belongs to, NULL while unassigned
+  -- NULL while open; else why it is settled (kept, never routed again, until it ages out)
+  settled     TEXT CHECK (settled IN ('confirmed', 'rejected', 'same', 'unrouted', 'failed')),
+  settled_from TEXT,            -- its chat_date when it was settled: it ages from then
+  UNIQUE (sink, norm_key, norm_scope)
+);
+CREATE TABLE IF NOT EXISTS fact_pages (
+  sink        TEXT NOT NULL,    -- a wiki sink
+  page        TEXT NOT NULL,    -- a page of its wiki at its last run (FactStore.note_pages)
+  tags        TEXT NOT NULL DEFAULT '[]', -- the page's tags then, a sorted JSON list
+  PRIMARY KEY (sink, page)
+);
 """
 
 # Each table's CREATE statement in DDL, by name: what a read-only connection creates as an empty

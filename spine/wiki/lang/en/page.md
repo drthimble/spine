@@ -1,5 +1,7 @@
 # $title
 
+**Checked:** $checked
+
 $overview
 
 $chat_count chats · $first – $last
@@ -17,6 +19,10 @@ $sections
 ## Subtopics
 
 $subtopics
+
+## Contradictions
+
+$conflicts
 
 ## Decisions
 

@@ -19,7 +19,7 @@ from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, Held,
                                redo_plan, redo_steps, run_spine, update_command, update_plan_for,
                                update_progress)
 from tests.app_helpers import FAKE, TIMEOUT, output_value, wait_until
-from tests.helpers import alive
+from tests.helpers import AUTHOR_LINE, alive
 
 
 
@@ -634,9 +634,9 @@ PORTION = ("run", "--enrich", "--limit", "25")
 
 def _update_config(cfg: Path, *, enrich: bool = True, sinks: bool = True,
                    sources: bool = True) -> Path:
-    """Write a spine.toml with db = "spine.db" and, as asked, a [[sources]] entry, a
-    sink and [enrich]."""
-    text = 'db = "spine.db"\n'
+    """Write a spine.toml with db = "spine.db", the author (the home wiki of _redo_config needs
+    it) and, as asked, a [[sources]] entry, a sink and [enrich]."""
+    text = 'db = "spine.db"\n' + AUTHOR_LINE
     if sources:
         text += '[[sources]]\npath = "knowledge/claude-chat"\nformat = "claude-chat"\n'
     if sinks:

@@ -18,9 +18,10 @@ base_url or model) takes the old model's ways to turn thinking off out of extra_
 its "Check" by itself (`?checking=enrich`; `?unchecked=enrich` while a job runs or a short
 action holds the runner, Runner.hold). Every save of the language model sets up the home wiki as
 well (home_wiki.ensure_home_wiki), as the start does; a message of it, or an error it raises,
-goes into the log, the card says so (`&error=home`). Its set-up holds the runner too: while a
-job runs or another short action holds it, the card says the wiki comes later
-(`&error=homelater`).
+goes into the log, the card says so (`&error=home`); without a top-level author it says the
+wiki waits for one (`&error=homeauthor`; saving the author sets it up: sinks.save_author). Its
+set-up holds the runner too: while a job runs or another short action holds it, the card says
+the wiki comes later (`&error=homelater`).
 
 Below the cards, with [enrich] alone, the folded card "Redo every summary" links its
 confirmation page (GET /settings/redo, redo.html): what the job costs and does, as the instance
@@ -41,7 +42,7 @@ from pathlib import Path
 
 import flask
 
-from spine.config import SAMPLING_KEYS
+from spine.config import SAMPLING_KEYS, STRICT_SAMPLING
 from spine.enrich.tags import TagListError, load_tags
 from spine.enrich.thinking import strip_ways
 from spine.errtext import os_reason
@@ -50,7 +51,7 @@ from spine_app.actions import ActionError, Busy, redo_plan
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, MAX_ENRICH_BATCH
 from spine_app.config_edit import (ConfigRejected, app_table, keep_only, write_secret,
                                    write_text_file)
-from spine_app.home_wiki import ensure_home_wiki
+from spine_app.home_wiki import AUTHOR_MISSING, ensure_home_wiki
 from spine_app.i18n import text_key
 from spine_app.instance import Instance
 from spine_app.queries.redo import RedoView, read_redo
@@ -75,8 +76,13 @@ log = logging.getLogger(__name__)
 # The key of why the language model cannot be saved yet (its text names TAGS_FILE: _tags_missing).
 NO_TAGS = text_key("settings.processing.errors.no_tags")
 _DIGITS = re.compile(r"[0-9]+")
-# The fields of the fold "Advanced", in its order: the token limits, then the sampling parameters.
-ADVANCED_KEYS = (*TOKEN_KEYS, *SAMPLING_KEYS)
+# The fields of the row "Strict" of the sampling table: [enrich.strict] (spine.config
+# STRICT_SAMPLING).
+STRICT_PREFIX = "strict_"
+STRICT_FIELDS = tuple(STRICT_PREFIX + key for key in SAMPLING_KEYS)
+# The fields of the fold "Advanced", in its order: the token limits, then the sampling table
+# (the row "Standard", [enrich], then the row "Strict").
+ADVANCED_KEYS = (*TOKEN_KEYS, *SAMPLING_KEYS, *STRICT_FIELDS)
 # A number of a sampling field: an integer for top_k, else a decimal (a comma taken for the
 # point), no exponent, no sign but a leading minus.
 _INTEGER = re.compile(r"-?[0-9]{1,6}")
@@ -98,6 +104,9 @@ def page_context(view, refusal: Refusal | None) -> dict:
         enrich_form.refusal and enrich_form.refusal.field in ADVANCED_KEYS)
     return dict(tags_file=TAGS_FILE, key_name=ENRICH_KEY_NAME, max_batch=MAX_ENRICH_BATCH,
                 sampling_keys=SAMPLING_KEYS, token_defaults=TOKEN_DEFAULTS,
+                strict_prefix=STRICT_PREFIX,
+                strict_defaults={key: _shown_number(value)
+                                 for key, value in STRICT_SAMPLING.items()},
                 advanced_open=advanced_open,
                 tags_form=form_values(refusal, "tags", "tags", dict(tags=view.tags_text)),
                 enrich_form=enrich_form,
@@ -110,7 +119,8 @@ def _advanced_written(enrich) -> dict:
     [enrich]) sets, as written."""
     if enrich is None:
         return {}
-    return {**(enrich.tokens or {}), **(enrich.sampling or {})}
+    return {**(enrich.tokens or {}), **(enrich.sampling or {}),
+            **{STRICT_PREFIX + key: value for key, value in (enrich.strict or {}).items()}}
 
 
 def _shown_number(value) -> str:
@@ -184,11 +194,16 @@ def save_enrich():
     for key, given in given_advanced.items():
         value = _advanced_value(key, given)
         if value is False:
-            message = (t("settings.processing.errors.tokens_integer", key=key)
-                       if key in TOKEN_KEYS else
-                       t("settings.processing.errors.sampling_integer", key=key)
-                       if key == "top_k" else
-                       t("settings.processing.errors.sampling_number", key=key))
+            base = key.removeprefix(STRICT_PREFIX)
+            strict = key in STRICT_FIELDS
+            if key in TOKEN_KEYS:
+                message = t("settings.processing.errors.tokens_integer", key=key)
+            elif base == "top_k":
+                message = (t("settings.processing.errors.strict_integer", key=base) if strict
+                           else t("settings.processing.errors.sampling_integer", key=base))
+            else:
+                message = (t("settings.processing.errors.strict_number", key=base) if strict
+                           else t("settings.processing.errors.sampling_number", key=base))
             return refused(message, key)
         advanced[key] = value
     instance = app_state().instance
@@ -214,7 +229,7 @@ def save_enrich():
             write_secret(instance, ENRICH_KEY_NAME, api_key)
         except OSError as exc:
             return refused(t("settings.secret.key_not_saved", reason=os_reason(exc)))
-    home_error = _set_up_home_wiki(instance.config_path)
+    home_error = set_up_home_wiki(instance.config_path)
     if not change.new_model:
         return saved("enrich", error=home_error)
     # "Check" by itself, once spine.toml and the key are written: it finds what turns the new
@@ -250,7 +265,7 @@ def _advanced_value(key: str, given: str):
         return None
     if key in TOKEN_KEYS:
         return int(given) if _DIGITS.fullmatch(given) and len(given) <= 9 else False
-    if key == "top_k":
+    if key.removeprefix(STRICT_PREFIX) == "top_k":
         return int(given) if _INTEGER.fullmatch(given) else False
     text = given.replace(",", ".")
     return float(text) if _DECIMAL.fullmatch(text) else False
@@ -320,12 +335,36 @@ class _EnrichChange:
                 _strip_ways(enrich, self._instance.config_path.parent)
             enrich.update(values)       # other keys (by hand) stay as they are
         if not self._batch_only:
+            strict = {key.removeprefix(STRICT_PREFIX): value
+                      for key, value in self._advanced.items() if key in STRICT_FIELDS}
             for key, value in self._advanced.items():
+                if key in STRICT_FIELDS:
+                    continue
                 if value is None:
                     enrich.pop(key, None)
                 else:
                     enrich[key] = value
+            _set_strict(enrich, strict)
         name_secret(enrich, "api_key", ENRICH_KEY_NAME, bool(self._typed), self._instance)
+
+
+def _set_strict(enrich, strict: dict) -> None:
+    """The row "Strict" into [enrich.strict] of `enrich`: each field the form sent (a key of
+    `strict`) set, or taken out when None; the table goes once nothing is left in it (the
+    core's STRICT_SAMPLING holds then), and comes when a field is set. Keys by hand stay."""
+    table = enrich.get("strict")
+    if not isinstance(table, dict):
+        if not any(value is not None for value in strict.values()):
+            return
+        enrich["strict"] = {}
+        table = enrich["strict"]
+    for key, value in strict.items():
+        if value is None:
+            table.pop(key, None)
+        else:
+            table[key] = value
+    if not table:
+        enrich.pop("strict", None)
 
 
 def _tags_missing(config_dir: Path) -> str | None:
@@ -340,9 +379,10 @@ def _tags_missing(config_dir: Path) -> str | None:
     return None
 
 
-def _set_up_home_wiki(config_path: Path) -> str:
+def set_up_home_wiki(config_path: Path) -> str:
     """Set up the home wiki, as at the start: with [enrich] there are summaries, and that is
-    their home. "" once done, else an ERRORS code: "home" when it cannot be set up, its message
+    their home. "" once done (or nothing to do), else an ERRORS code: "homeauthor" while
+    spine.toml has no author (AUTHOR_MISSING), "home" when it cannot be set up, its message
     (or an unforeseen error) in the log, as the address carries only a code; "homelater" while
     a job runs or another short action holds the runner, as its `spine wiki init` holds it
     (Runner.hold), left to the next save or start. The model is saved all the same."""
@@ -354,6 +394,8 @@ def _set_up_home_wiki(config_path: Path) -> str:
     except Exception:
         log.exception("cannot set up the home wiki")
         return "home"
+    if home == AUTHOR_MISSING:
+        return "homeauthor"
     if home is not None:
         log.warning("%s", home)
         return "home"

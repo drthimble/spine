@@ -6,23 +6,40 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "drthimble-spine"
-version = "2.0.0"
+version = "2.1.0"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 readme = "README.md"
-description = "Spine: collects your AI chats into one append-only log and passes them on to memory banks and wikis"
+description = "Import ChatGPT, Claude and other AI chat history into one SQLite log; feed Hindsight memory and git wikis"
 requires-python = ">=3.14"
 authors = [{ name = "Dr. Thimo-Christian Göllnitz" }]
-keywords = ["ai-chats", "memory", "wiki", "hindsight", "claude"]
+keywords = [
+    "chatgpt",
+    "chatgpt-export",
+    "claude",
+    "claude-code",
+    "open-webui",
+    "perplexity",
+    "chat-history",
+    "ai-memory",
+    "long-term-memory",
+    "llm-wiki",
+    "hindsight",
+]
 classifiers = [
     "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
     "Intended Audience :: End Users/Desktop",
     "Operating System :: MacOS",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.14",
+    "Topic :: Communications :: Chat",
+    "Topic :: Internet :: WWW/HTTP :: Dynamic Content :: Wiki",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: System :: Archiving",
 ]
 
 [project.urls]
@@ -55,6 +72,7 @@ include = ["spine*"]
 # files copied into a wiki are data files, not code.
 [tool.setuptools.package-data]
 "spine.enrich" = ["prompts/*.md", "thinking_off.json"]
+"spine.facts" = ["prompts/*.md"]
 "spine.wiki" = ["templates/*.md", "templates/*.toml", "prompts/*.md", "lang/*/*.md",
                 "lang/*/*.toml"]
 "spine_app.web" = ["templates/*.html", "static/*.css", "static/*.js", "static/*.svg",

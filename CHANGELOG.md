@@ -4,6 +4,42 @@ What changed in each release of Spine. A release counts major.feature.bugfix on 
 from Thalamus's (see [Versions](https://github.com/drthimble/drthimble/blob/main/docs/versions.md)
 in Dr.Thimble's docs); each entry says which Thalamus it works with.
 
+## 2.1.0 (2026-12-23)
+
+Works with Thalamus 2.1.x: it writes wikis in the wiki format `base = 2`, which Thalamus 2.0
+does not read.
+
+- The wiki format is `base = 2` (`[frontmatter]` and `[kinds.*]` in `wiki-schema.toml`, the
+  `author` line of each page); the next wiki run writes it into every wiki Spine keeps.
+- Every page of a wiki names its `author`: a person, a chat file (`spine:<name>`), a topic page
+  (`spine`) or an agent (`agent:<client>`). Spine writes only its own. Put your name into the
+  `author` line of a topic page or a chat file, and it is yours.
+- Pages of people and agents are sources of the topic pages of their `tags`. A topic page ranks
+  person over chat over agent and lists where they disagree; topic pages lie in free folders, and
+  you may move them.
+- A wiki's settings are in the wiki itself, in `_meta/wiki.toml` (`maintainer`, `accepts`,
+  `pages`, `agents`); `spine wiki init` writes the file, `spine wiki settings` changes it. A wiki
+  without it does not run.
+- Every wiki needs the top-level `author`.
+- Gone from a wiki's `[sinks.<name>]`, where each is now an error: `maintain_pages` (now `pages`
+  in `_meta/wiki.toml`), `with_author` (a chat file always names its author) and `mode`. Spine
+  opens no pull requests any more: it pushes to the branch, so the token needs that right.
+- Beta: a wiki with `facts` in its `accepts` takes the hard facts of the chats. Spine compares
+  them with the pages people wrote there and proposes exact edits; you confirm or reject each, on
+  the app's page **Unconfirmed facts** or with `spine facts`. Without a yes nothing is written.
+  Off by default; commands, settings and the format of `_facts/` may still change
+  ([facts](docs/facts.md)).
+- Chat files no longer list the hard facts of a chat.
+- On Windows a topic page's path with a backslash or a drive is refused.
+
+Updating from 2.0 (the database stays as it is):
+
+1. In `spine.toml`, delete the lines `maintain_pages`, `mode` and `with_author` from every wiki's
+   `[sinks.<name>]`. The app of 2.0 wrote `maintain_pages = false` into `[sinks.home]` itself.
+2. Set the top-level `author`, your name, if it is missing.
+3. Start the app: it gives the home wiki its `_meta/wiki.toml`. Every other wiki gets one from
+   `spine wiki init --sink <name>`, with `--pages no` where it had `maintain_pages = false`.
+
 ## 2.0.0 (2026-12-23)
 
 The first public release. Works with Thalamus 2.0.x: it writes wikis in the wiki format

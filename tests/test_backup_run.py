@@ -18,7 +18,7 @@ from spine.runlog import RunLog
 from spine.wiki import git
 from spine.wiki.init import init_local_wiki
 from tests.cli_helpers import BASE, LORA, assert_said
-from tests.helpers import ingest_copy
+from tests.helpers import AUTHOR, AUTHOR_LINE, ingest_copy
 
 ING = "2026-06-06T00:00:00+00:00"
 ENRICH = ('[enrich]\nbase_url = "http://llm:4000/v1"\nmodel = "m"\ntags = "tags.txt"\n'
@@ -42,10 +42,11 @@ def _ssot(db: Path) -> Path:
 
 
 def _make_instance(tmp_path: Path, monkeypatch, *, wiki: bool) -> Path:
-    """An instance in tmp_path, the current folder: spine.toml (db spine.db, [enrich] with
-    tags.txt and the key secrets/k, the home wiki wikis/home when `wiki`), tags.txt,
+    """An instance in tmp_path, the current folder: spine.toml (db spine.db, the author,
+    [enrich] with tags.txt and the key secrets/k, the home wiki wikis/home when `wiki`), tags.txt,
     secrets/k, spine.db with 2 chats and the home wiki with one committed and one new file."""
-    _write(tmp_path / "spine.toml", 'db = "spine.db"\n' + ENRICH + (HOME if wiki else ""))
+    _write(tmp_path / "spine.toml",
+           'db = "spine.db"\n' + AUTHOR_LINE + ENRICH + (HOME if wiki else ""))
     _write(tmp_path / "tags.txt", "Arbeit\n")
     _write(tmp_path / "secrets" / "k", "sk-secret\n")
     _ssot(tmp_path / "spine.db")
@@ -648,7 +649,8 @@ def test_config_only_backup_into_a_fresh_instance(instance, capsys, tmp_path_fac
     """Fall 4: a backup of only the config, passed on; the other user's instance gets no
     database and no wiki, and the preview names the key he has to make."""
     toml = instance / "spine.toml"
-    toml.write_text('author = "tcgoellnitz"\n' + toml.read_text(encoding="utf-8")
+    toml.write_text(toml.read_text(encoding="utf-8").replace(AUTHOR_LINE,
+                                                             'author = "tcgoellnitz"\n')
                     + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n',
                     encoding="utf-8")
     (instance / "chats").mkdir()
@@ -820,11 +822,11 @@ def test_restore_preview_ends_with_the_ask(instance, capsys, monkeypatch):
     assert rc == 2
     db = instance / "spine.db"
     repo = (instance / "wikis" / "home").resolve()
-    assert lines[:5] == ["parts: db, wiki, config", "--- config ---", "replaced: tags.txt",
+    assert lines[:6] == ["parts: db, wiki, config", "--- config ---", "replaced: tags.txt",
                          "missing key: [enrich]: api_key_file secrets/k — create it before the "
-                         "next run", "--- db ---"]
-    assert lines[5].startswith("backup: chats=2 ")
-    assert lines[6].startswith("current: chats=")
+                         "next run", f"author: {AUTHOR}", "--- db ---"]
+    assert lines[6].startswith("backup: chats=2 ")
+    assert lines[7].startswith("current: chats=")
     assert lines[-4:] == ["--- wiki ---", f"home wiki {repo}: 1 new, 1 changed, 1 removed",
                           'uncommitted changes are committed first ("State before restore")',
                           ASK]

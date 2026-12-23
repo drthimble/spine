@@ -18,7 +18,8 @@ from spine.request import bearer_request, post_json
 from spine.schema import Event
 from spine.sink.base import SinkDocument
 from spine.sink.render import author_context, render_branch, summary_context
-from spine.wiki.chatfile import ChatNotRendered, chat_file_body, home_chat_file
+from spine.wiki.chatfile import (ChatNotDeliverable, ChatNotRendered, chat_file_body,
+                                 home_chat_file, not_deliverable)
 
 # Async operations that have not reached a terminal state (completed, failed, cancelled).
 _OPEN_STATUSES = ("pending", "processing")
@@ -270,12 +271,14 @@ class HindsightSummarySink(HindsightSink):
         context, the chat's newest turn as timestamp, `tags`. Raises ChatNotRendered (a
         RuntimeError "<document_id>: <reason>", the reason's code kept) while the home wiki has
         no readable file of the chat as it is now (home_chat_file's reason): the runner counts
-        the chat as failed and retries it."""
+        the chat as failed and retries it. ChatNotDeliverable when that file is not spine's (a
+        person adopted it, or it has no `author`): the runner names it once."""
         if not events:
             return []
         text, reason = home_chat_file(self.home, document_id, events)
         if text is None:
-            raise ChatNotRendered(document_id, reason)
+            raise (ChatNotDeliverable if not_deliverable(reason) else ChatNotRendered)(
+                document_id, reason)
         return [SinkDocument(document_id + SUMMARY_SUFFIX, chat_file_body(text),
                              summary_context(self._author, events[0].meta.get("title")),
                              max(event.ts for event in events), tuple(tags))]

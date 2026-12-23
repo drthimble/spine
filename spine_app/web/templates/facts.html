@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from "_ui.html" import page_head, note, db_state_note, fold %}
+{% set nav = "facts" %}
+{% block title %}{{ t("facts.title") }}{% endblock %}
+{# One card per wiki sink whose facts this instance decides (queries.facts), id="sink-<name>":
+   its open proposals grouped by page of the wiki, the newest chat first. A proposal shows its
+   facts (each with its scope, where it comes from: seen in the chat or said by you, or said by
+   another user (named); the evidence of its chat, data-chat: the day and the chat's title,
+   linked to the chat file on the forge, else for your own fact to the app's chat page, else
+   plain text; with several facts a box (x) beside each that marks it, nothing sent: while one
+   is marked (CSS :has) the fact is struck out, Yes (or Match again) is greyed out beside a red
+   hint and "Reject marked" stands for "No": `reject <id> --fact <n>…`, only the marked facts
+   are rejected and the others go back to be matched again, as the edit was written for all of
+   them), the head naming its file (linked to the page on the forge, data-file) with a "More
+   context" toggle, the edit as a diff (the changed lines with 1 line around them; the open
+   toggle shows 5 lines, no JavaScript: `.diff-file:has(details.more[open]) + .diff .far`; the
+   rows are blocks with nothing between them, as a line break in the <pre> would show as an
+   empty line; a gap between two places of one edit is a row "…", data-kind "@"), and the reason. "Yes" and "No" run `spine facts confirm|reject <id> --sink
+   <name>` as a job (web.facts), locked while a job runs; the run panel shows it. A proposal
+   whose place changed in the page (or whose page is gone or unreadable) has no diff and no
+   "Yes": "Match again" runs release, which writes nothing and puts its facts back for the next
+   run to match against the page as it is then; "No" rejects them. #}
+{% block head %}{{ page_head(t("facts.title"), crumbs=[(t("facts.crumb"), none)]) }}{% endblock %}
+{% block main %}
+<div class="help plain" data-help>
+  <p>{{ t("facts.help") }}</p>
+</div>
+{% if error %}{{ note("warn", text=error, alert=true) }}{% endif %}
+{{ db_state_note(view.db_missing, view.db_error, view.db_path) }}
+<div class="stack">
+{% for sink in view.sinks %}
+{% set chips = [t("facts.open", count=sink.open)] %}
+{% call fold(sink.name, open=sink.open, id="sink-" ~ sink.name, sink=sink.name, chips=chips) %}
+  {% if not sink.pages %}
+  <div class="row"><div class="d">{{ t("facts.no_open") }}</div></div>
+  {% endif %}
+  {% for page in sink.pages %}
+  <div class="facts-page" id="{{ facts_page_anchor(sink.name, page.page) }}" data-page="{{ page.page }}">
+    {% for item in page.proposals %}
+    {% set proposal = item.proposal %}
+    <form class="proposal" method="post" data-proposal="{{ proposal.id }}">
+      <input type="hidden" name="sink" value="{{ sink.name }}">
+      <input type="hidden" name="id" value="{{ proposal.id }}">
+      <input type="hidden" name="page" value="{{ page.page }}">
+      {% set several = proposal.entries|length > 1 %}
+      {% for entry in proposal.entries %}
+      {% set fact = entry.fact %}
+      <div class="fact-line">
+        <b data-fact>{{ fact.topic }} {{ fact.key }} = {{ fact.value }}</b>
+        {% if fact.scope %}<span class="chip" data-scope>{{ fact.scope }}</span>{% endif %}
+        {% set chat = item.chats[loop.index0] %}
+        <span class="chip" data-origin>{% if chat.other %}{{ t("facts.origin.other", user=chat.user) }}{% elif fact.origin == "user" %}{{ t("facts.origin.user") }}{% else %}{{ t("facts.origin.observed") }}{% endif %}</span>
+        <span class="minor" data-chat>{{ chat.day }} · {% if chat.url %}<a href="{{ chat.url }}" target="_blank" rel="noopener">{{ chat.title or t("facts.chat") }}</a>{% elif chat.own %}<a href="{{ url_for('chats.chat', id=chat.document_id) }}">{{ chat.title or t("facts.chat") }}</a>{% else %}{{ chat.title or t("facts.chat") }}{% endif %}</span>
+        {% if several %}<label class="fact-no" title="{{ t("facts.reject_fact") }}"><input type="checkbox" name="fact" value="{{ entry.id }}" aria-label="{{ t("facts.reject_fact") }}" data-fact-no{% if locked %} disabled{% endif %}><span aria-hidden="true">✗</span></label>{% endif %}
+      </div>
+      {% endfor %}
+      <div class="diff-file" data-file>{% if page.url %}<a href="{{ page.url }}" target="_blank" rel="noopener">{{ page.page }}</a>{% else %}{{ page.page }}{% endif %}
+        {%- if item.far %}<details class="more"><summary aria-controls="diff-{{ sink.name }}-{{ proposal.id }}">{{ t("facts.more_context") }}</summary></details>{% endif %}</div>
+      {% if item.diff is none %}
+      {{ note("warn", text=t("facts.changed"), inset=true) }}
+      {% else %}
+      <pre class="diff" id="diff-{{ sink.name }}-{{ proposal.id }}" data-diff>{% for kind, line in item.diff %}<span class="dl{% if loop.index0 in item.far %} far{% endif %}" data-kind="{{ kind }}">{{ line }}</span>{% endfor %}</pre>
+      {% endif %}
+      {% if proposal.reason %}<p class="reason">{{ t("facts.reason") }}: {{ proposal.reason }}</p>{% endif %}
+      <div class="decide">
+        {% if item.diff is not none %}<button class="btn primary go" type="submit" formaction="{{ url_for('facts.decide', command='confirm') }}"{% if locked %} disabled{% endif %}>{{ t("facts.yes") }}</button>
+        {% else %}<button class="btn go" type="submit" formaction="{{ url_for('facts.decide', command='release') }}" title="{{ t("facts.rematch_hint") }}"{% if locked %} disabled{% endif %}>{{ t("facts.rematch") }}</button>{% endif %}
+        <button class="btn plain no-all" type="submit" formaction="{{ url_for('facts.decide', command='reject') }}"{% if locked %} disabled{% endif %}>{{ t("facts.no") }}</button>
+        {% if several %}<button class="btn plain no-marked" type="submit" formaction="{{ url_for('facts.decide', command='reject') }}"{% if locked %} disabled{% endif %}>{{ t("facts.reject_marked") }}</button>
+        {% if item.diff is not none %}<span class="marked-hint" data-marked-hint>{{ t("facts.marked_hint") }}</span>{% endif %}{% endif %}
+      </div>
+    </form>
+    {% endfor %}
+  </div>
+  {% endfor %}
+{% endcall %}
+{% endfor %}
+</div>
+{% endblock %}

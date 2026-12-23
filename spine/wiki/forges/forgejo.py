@@ -7,7 +7,7 @@ import re
 import urllib.parse
 
 from spine.wiki.anchors import slug
-from spine.wiki.forge import HOST, NAME_PART, ForgeError, RestForge, ref, same_repo
+from spine.wiki.forge import HOST, NAME_PART, ForgeError, RestForge
 
 # http(s)://host/owner/repo: no credentials, no ".git", no "/" at the end, no sub-path.
 _URL = re.compile(rf"(https?)://({HOST})/({NAME_PART})/({NAME_PART})")
@@ -16,13 +16,12 @@ _URL = re.compile(rf"(https?)://({HOST})/({NAME_PART})/({NAME_PART})")
 class ForgejoForge(RestForge):
     """Forgejo (and Gitea). `web_url` is the repository's address https://host/owner/repo
     (`full_name` owner/repo); the API lives at https://host/api/v1/repos/owner/repo.
-    `transport(method, url, body)` returns (status, parsed JSON) for every HTTP status and is
+    `transport(url)` returns (status, parsed JSON) of a GET for every HTTP status and is
     injectable for tests; the default goes over urllib with a 15 s timeout, without following
     redirects, and sends `Authorization: token …` when there is a token."""
 
     NAME = "Forgejo"
     ANCHORS = "forgejo"
-    PULL_TERM = "pull_request"
     _PUSH_FIELD = "user_can_push"
     slug = staticmethod(slug)
 
@@ -54,6 +53,9 @@ class ForgejoForge(RestForge):
         return (f"{self._web}/commits/branch/{urllib.parse.quote(branch)}/"
                 f"{urllib.parse.quote(path)}")
 
+    def view_url(self, branch: str, path: str) -> str:
+        return f"{self._web}/src/branch/{urllib.parse.quote(branch)}/{urllib.parse.quote(path)}"
+
     # -- API -----------------------------------------------------------------------------------
 
     def repository(self) -> tuple[bool, bool]:
@@ -62,42 +64,18 @@ class ForgejoForge(RestForge):
         exist and for one the token may not see alike: a RepositoryNotFound that says both (and,
         without a token, how to give one)."""
         url = self._api
-        status, data = self._transport("GET", url, None)
+        status, data = self._transport(url)
         if status == 404:
             raise self._not_found()
-        self._check("GET", url, status, data)
+        self._check(url, status, data)
         fields = data if isinstance(data, dict) else {}
         permissions = fields.get("permissions")
         push = permissions.get("push") if isinstance(permissions, dict) else None
         found = (fields.get("empty"), push)
         if not all(isinstance(value, bool) for value in found):
-            raise ForgeError(f"{self._where('GET', url)}: the answer has no booleans 'empty' and "
+            raise ForgeError(f"{self._where(url)}: the answer has no booleans 'empty' and "
                              f"'permissions.push'")
         return found
-
-    def find_pull(self, head: str, base: str) -> str | None:
-        """Only a pull request whose head lies in the base's repository: a fork's branch of the
-        same name is not spine's. Reads one page: at most 50 open pull requests (Forgejo's
-        default maximum per page), in the forge's default order. With more open ones, a match
-        beyond them goes unseen."""
-        url = f"{self._api}/pulls?state=open&limit=50"
-        status, data = self._transport("GET", url, None)
-        self._check("GET", url, status, data)
-        if not isinstance(data, list):
-            raise ForgeError(
-                f"{self._where('GET', url)}: the answer is not a list of pull requests")
-        for pull in data:
-            if (ref(pull, "head") == head and ref(pull, "base") == base
-                    and same_repo(pull)):
-                return self._link("GET", url, pull, "html_url")
-        return None
-
-    def open_pull(self, head: str, base: str, title: str, body: str) -> str:
-        url = f"{self._api}/pulls"
-        status, data = self._transport(
-            "POST", url, {"head": head, "base": base, "title": title, "body": body})
-        self._check("POST", url, status, data)
-        return self._link("POST", url, data, "html_url")
 
     # -- helpers -------------------------------------------------------------------------------
 

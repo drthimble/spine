@@ -26,7 +26,7 @@ LLM client, which has one implementation and no registry, these are the four ext
 | Engine | Drives | Registry | Seam |
 |---|---|---|---|
 | `spine/ingest.py` | a **normalizer** per source format | `NORMALIZERS` | `normalizer.base.Normalizer` |
-| `spine/sink/runner.py` | a **sink** per provider | `SINK_BUILDERS` | `sink.base.Sink` |
+| `spine/sink/runner.py` | a **sink** per provider (`hindsight`, `radar`, `wiki`) | `SINK_BUILDERS` | `sink.base.Sink` |
 | `spine/enrich/runner.py` | an **LLM client** | (one: `OpenAIChatClient`) | `enrich.llm.ChatClient` |
 | `spine/wiki/publish.py` | a **forge** for a wiki's remote | `FORGES` | `wiki.forge.Forge` |
 
@@ -71,10 +71,19 @@ protocol), `hindsight.py`, `radar.py`, `wiki.py`.
 
 **The wiki** (`wiki/`, behind `sink/wiki.py`): chat files (`chatfile.py`), a chat file's earlier
 versions (`versions.py`), topics and the topic model (`topics.py`, `state.py`), topic pages
-(`plan.py`, `pages.py`, `synth.py`, `pagefile.py`), `README.md`, `INDEX.md`, the year lists and
+(`plan.py`, `pages.py`, `synth.py`, `pagefile.py`), the pages of people and agents and the link
+checks (`sources.py`, `records.py`), the path of each topic page (`paths.py`), `README.md`, `INDEX.md`, the year lists and
 `review.md` (`report.py`), the language packs (`language.py`, the shipped ones in `lang/`), the
-repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.py`, `forge.py`,
+the authors of a page and who owns a file (`authors.py`), the wiki's settings, `_meta/wiki.toml`
+(`settings.py`), the repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.py`, `forge.py`,
 `anchors.py`), `templates/`, `prompts/`.
+
+**Facts** (`facts/`, behind `sink/wiki.py` in a wiki that accepts facts; see [Facts](facts.md)):
+an author's facts file `_facts/<author>.json` (`shared.py`), the basket and the proposals in the SSOT
+(`store.py`), the candidates of an enrichment (`candidates.py`), the maintainer's run over the
+basket (`run.py`), the page index of the human pages and exact edits (`edits.py`), the routing by
+tags and the page calls (`llm.py`), confirming and rejecting a proposal (`decide.py`, for
+`spine facts`), `prompts/`.
 
 **Shared helpers**: `messages.py` (the coded messages), `template.py`, `fsio.py`,
 `errtext.py`, `request.py` and `probe.py` (HTTP), `secret.py` (keys and tokens).
@@ -107,15 +116,15 @@ repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.
   what its events record. Both claude.ai formats record the source `claude-chat`. The
   **source name** is the name of a `[[sources]]` entry (its `name`, else its format), which its
   events carry as `source_name` in their meta; sinks compare the source, never the name.
-- **Sink**: one `[sinks.<name>]`; its **provider** is `hindsight`, `radar` or `wiki`. A **bank**
-  is a Hindsight memory bank (for the radar, `bank` only names the cursor).
+- **Sink**: one `[sinks.<name>]`; its **provider** is `hindsight`, `radar` or `wiki`.
+  A **bank** is a Hindsight memory bank (for the radar, `bank` only names the cursor).
 - **Connection**: where a Hindsight server (`[hindsight.<name>]`) or a wiki's forge repository
   (`[wikis.<name>]`) is, named by a sink (`hindsight = …`, `wiki = …`). `load_config` copies a
   connection's values into the fields of each sink that names it, so the rest of the core sees
   sinks only; Thalamus reads the same tables.
 - **Cursor**: how far a sink has read the log, kept per provider and namespace: a Hindsight
-  sink's connection and bank (`<connection>/<bank>`), a radar's bank, a wiki's repo.
-  **Retry list**: the chats a sink looks at again on its next sync (failed, waiting, approved).
+  sink's connection and bank (`<connection>/<bank>`), a radar's bank, a wiki's repo. **Retry
+  list**: the chats a sink looks at again on its next sync (failed, waiting, approved).
 - **Replay**: a sync from the start of the log (`--replay`).
 - **Enrichment**: the LLM's result for one chat: title, tags, topics, summary, decisions and
   facts. It is **current** when made from the chat as it is now with the current
@@ -126,7 +135,14 @@ repo and git (`repo.py`, `git.py`, `init.py`), the forge (`remote.py`, `publish.
 - **Approval**: a decision per sink and chat, for a sink with `approval = "manual"`.
 - **Home wiki**: the wiki every other wiki and summary bank copies from; see
   [The home wiki](wiki-sharing.md#the-home-wiki).
-- **Chat file**: a wiki's Markdown file of one chat, its summary.
+- **Page model**: every page of a wiki says in its `author` line whose it is: a name, a human
+  page; `spine:<name>`, a chat file; `spine`, a topic page; `agent:<client>`, an agent's page.
+  Spine writes only its own and never moves a page (see
+  [Pages and their authors](wiki-files.md#pages-and-their-authors)): it finds its topic pages by
+  their head, `_meta/paths.toml` remembers where they lie, and human and agent pages feed the
+  topic pages of their tags. Every wiki has a maintainer in `_meta/wiki.toml`, who builds the
+  topic pages.
+- **Chat file**: a wiki's Markdown file of one chat, its summary (`author: "spine:<name>"`).
 - **Summary sink**: a Hindsight sink with `content = "summary"`; its bank gets the home wiki's
   chat files instead of the transcripts.
 - **Forge**: the server of a wiki's remote repository (Forgejo, GitLab or GitHub).
@@ -267,11 +283,14 @@ Hindsight server keep a cursor each, and both deliver into the bank. `sync` warn
 chat into a git repo. The home wiki renders it from the chat's enrichment; every other wiki
 copies the home wiki's file of the chat and, at the end of each run, brings its copies up to the
 home wiki's corrections. A chat file is written when it is missing or the chat changed, so hand
-edits stay. With `maintain_pages`, `finish` maps the chats' topic labels onto topics, writes the
-topic pages through the LLM, then the index and `_meta/review.md`, and commits once. With a
+edits stay. Where this instance builds the wiki's pages (the wiki's `_meta/wiki.toml`: `pages`
+and its `maintainer`), `finish` maps the chats' topic labels onto topics, writes the
+topic pages (a list of links without an LLM where only people's pages flow in, else through
+the LLM, one call per page and run), then the index and `_meta/review.md`, and commits once. With a
 forge, every command that writes into the wiki pulls its branch first (a merge, never a rebase)
-and publishes after: a push to the branch, retried when the branch moved on, or a pull request
-(`mode = "pr_only"`, or a branch the forge protects). A publish that fails is reported and
+and publishes after: a push to the branch, retried when the branch moved on; there is no pull
+request. In a wiki that accepts facts, `finish` first writes the author's facts file and, on the
+maintainer's instance, runs the basket (see [Facts](facts.md)). A publish that fails is reported and
 caught up on the next run. Every git command gets the token only through its environment, as a
 header, never in a URL or git's configuration files, and never prompts.
 

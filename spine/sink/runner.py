@@ -14,6 +14,7 @@ from spine.sink.base import Sink
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import Precondition
 from spine.sink.render import render_branch
+from spine.wiki.chatfile import ChatNotDeliverable
 
 # progress(index, total, document_id, n_items_for_this_conversation)
 ProgressFn = Callable[[int, int, str, int], None]
@@ -49,6 +50,9 @@ class SyncSummary:
     # `delivered`, so it does not sync with what it already holds
     n_synced: int | None = None
     failed: list[tuple[str, str]] = field(default_factory=list)  # (document_id, reason)
+    # (document_id, reason) per chat the sink never takes as it is (ChatNotDeliverable: the
+    # home wiki's file is a person's): named once, not retried; back when the chat changes
+    skipped: list[tuple[str, str]] = field(default_factory=list)
     # every precondition of the gate (Gate.waiting_counts) -> the deferred chats waiting for
     # it, also 0; set on every sync ({} for a gate without preconditions)
     n_waiting: dict[str, int] = field(default_factory=dict)
@@ -156,10 +160,13 @@ class SinkRunner:
     the analog of ingest.py for normalizers), delivering what `gate` lets through (Gate(log),
     which checks only the delete list, when none is given). The provider names the cursor and
     the retry list (with the sink's namespace), never the sink name. Chats of
-    `async_sources` are submitted with async_=True, after all others."""
+    `async_sources` are submitted with async_=True, after all others. `progress` is called per
+    chat of the delivery loop, `resent` per chat the correction pass (_sync_delivered) sent
+    again or failed on."""
 
     def __init__(self, log: EventLog, cursor: CursorStore, sink: Sink, *, provider: str,
                  gate: Gate | None = None, progress: ProgressFn | None = None,
+                 resent: ProgressFn | None = None,
                  async_sources: set[str] | None = None):
         self.log = log
         self.cursor = cursor
@@ -167,6 +174,7 @@ class SinkRunner:
         self.provider = provider
         self.gate = gate if gate is not None else Gate(log)
         self.progress = progress
+        self.resent = resent
         self.async_sources = async_sources or set()
 
     def enqueue(self, document_id: str) -> None:
@@ -232,7 +240,8 @@ class SinkRunner:
             elif verdict.kind == "deliver":
                 source = events[0].source if events else document_id.split(":", 1)[0]
                 conv_items, failed = self._deliver(summary, document_id, events, verdict.tags,
-                                                   async_=source in self.async_sources)
+                                                   async_=source in self.async_sources,
+                                                   name_skipped=True)
                 if not failed:
                     # Fully upserted (or no branches) -> clear any prior failure for this chat.
                     self.cursor.pending_remove(self.provider, ns, document_id)
@@ -253,18 +262,26 @@ class SinkRunner:
 
     def _deliver(self, summary: SyncSummary, document_id: str, events: list,
                  tags: tuple[str, ...], *, async_: bool,
-                 keep: Callable[[object], bool] | None = None) -> tuple[int, bool]:
+                 keep: Callable[[object], bool] | None = None,
+                 name_skipped: bool = False) -> tuple[int, bool]:
         """Render the chat (`events`, with `tags`) and upsert its items, those `keep` holds (all
         without it): (the number upserted, whether it failed). A render or upsert that raises
         stops the chat there: it counts in `n_failed`/`failed` and goes on the retry list. The
         cursor still advances past it; the chat is tracked by id and retried next run, so one
-        bad document neither wedges the read window nor forces healthy ones to be re-sent."""
+        bad document neither wedges the read window nor forces healthy ones to be re-sent. A
+        ChatNotDeliverable (the sink never takes the chat as it is) is no failure and not
+        retried: with `name_skipped` (the delivery loop, not the correction pass, which would
+        name it on every run) it goes into `skipped`."""
         sent = 0
         try:
             for item in render_items(self.sink, document_id, events, tags):
                 if keep is None or keep(item):
                     self.sink.upsert(item, async_=async_)
                     sent += 1
+        except ChatNotDeliverable as exc:
+            if name_skipped:
+                summary.skipped.append((document_id, coded(exc.message.text, exc)))
+            return sent, False
         except Exception as exc:
             summary.n_failed += 1
             summary.failed.append((document_id, coded(str(exc), exc)))   # its code kept
@@ -287,9 +304,12 @@ class SinkRunner:
         its approval and not approved again is never sent from here. Each item of it goes out
         again (synchronously) where `outdated(item, <its listed hash>)` holds; `n_synced`
         counts the chats with one. A chat that fails counts in `n_failed`/`failed` and goes on
-        the retry list, as in the delivery loop (_deliver). A listing that fails (either), with
-        any exception, ends the pass in `finish_error`: the cursor is already past this run's
-        deliveries."""
+        the retry list, as in the delivery loop (_deliver). Each chat sent again or failed is
+        reported to `resent` (its place among the listed chats this run did not handle, their
+        number, the chat, its items sent): a pass that sends many again, each one waiting for
+        the provider, shows how far it is; a chat left alone reports nothing. A listing that
+        fails (either), with any exception, ends the pass in `finish_error`: the cursor is
+        already past this run's deliveries."""
         delivered = getattr(self.sink, "delivered", None)
         if delivered is None:
             return
@@ -302,9 +322,8 @@ class SinkRunner:
             summary.finish_error = (f"cannot sync from the home wiki: "
                                     f"{exc_text(exc)}")
             return
-        for document_id in sorted(stored):
-            if document_id in handled:
-                continue
+        compared = sorted(set(stored) - handled)
+        for i, document_id in enumerate(compared, start=1):
             # Read the events before the gate, as the delivery loop does: what is sent is what
             # the gate checked.
             events = self.log.events_for_document(document_id)
@@ -314,11 +333,14 @@ class SinkRunner:
             if verdict.kind != "deliver":
                 continue
             listed = stored[document_id]
-            sent, _ = self._deliver(summary, document_id, events, verdict.tags, async_=False,
-                                    keep=lambda item: (item.document_id not in busy
-                                                       and self.sink.outdated(item, listed)))
+            sent, failed = self._deliver(summary, document_id, events, verdict.tags,
+                                         async_=False,
+                                         keep=lambda item: (item.document_id not in busy
+                                                            and self.sink.outdated(item, listed)))
             if sent:
                 summary.n_synced += 1
+            if (sent or failed) and self.resent is not None:
+                self.resent(i, len(compared), document_id, sent)
 
     def _run_finish(self, summary: SyncSummary) -> None:
         """The sink's optional end-of-run hook, after the cursor: a failing finish() must not

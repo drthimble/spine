@@ -11,7 +11,7 @@ from spine.config import config_from_text
 from spine.wiki import git
 from spine.wiki.init import init_local_wiki
 from spine.wiki.repo import LinkedFileError, commit_everything
-from tests.helpers import needs_git
+from tests.helpers import AUTHOR, AUTHOR_LINE, needs_git
 from tests.wiki_helpers import MACHINE, idents
 
 pytestmark = needs_git
@@ -38,7 +38,7 @@ def _code(exc_info) -> str:
 
 
 def _cfg(tmp_path: Path, extra: str = ""):
-    return config_from_text(ENRICH + HOME + extra, tmp_path / "spine.toml")
+    return config_from_text(AUTHOR_LINE + ENRICH + HOME + extra, tmp_path / "spine.toml")
 
 
 def _log(repo: Path) -> list[str]:
@@ -207,10 +207,12 @@ def test_restore_commits_name_the_configured_author(repo, tmp_path):
     assert idents(repo, "HEAD~2") == (*MACHINE, *MACHINE)       # the test's own commit
 
 
-def test_restore_without_an_author_commits_as_git_does(repo, tmp_path):
+def test_restore_without_an_author_email_commits_with_gits_email(repo, tmp_path):
+    """A home wiki always has an author (config.author_missing); without author_email the
+    commit takes git's own email."""
     with _backup(tmp_path, {"SCHEMA.md": "schema 2\n", ".gitignore": ".cache/\n"}) as z:
         restore_home_wiki(z, _cfg(tmp_path), frozenset(), CREATED)
-    assert idents(repo) == (*MACHINE, *MACHINE)
+    assert idents(repo) == (AUTHOR, MACHINE[1], *MACHINE)
 
 
 def test_restore_writes_a_folder_where_a_removed_file_was(repo, tmp_path):

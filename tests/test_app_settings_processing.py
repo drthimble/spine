@@ -12,6 +12,7 @@ pytest.importorskip("tomlkit")
 
 from spine.config import load_config                            # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
+from spine.wiki.settings import read_settings                   # noqa: E402
 from spine_app.app_table import read_app_settings               # noqa: E402
 from tests.app_helpers import (BASE, OWN, TIMEOUT, app, client, in_english,  # noqa: E402,F401
                                runner, secret, wait_until)
@@ -21,7 +22,8 @@ from tests.app_settings_helpers import (HOME_WIKI, KEY, LLM, NO_USER, SOURCE,  #
                                         TAGS, _batch_only, _blank_secret, _card, _enrich,
                                         _enrich_toml, _help, _infos, inst, _no_thalamus, _ok, _page,
                                         _parsed, _raw, _summary_language, _tags, _text, _warns)
-from tests.helpers import make_event                            # noqa: E402
+from tests.helpers import AUTHOR_LINE, make_event               # noqa: E402
+from tests.wiki_helpers import write_wiki_settings              # noqa: E402
 
 
 # --- Sprachmodell, Tags, [app] ----------------------------------------------------------
@@ -286,6 +288,7 @@ def test_the_batch_size_alone_leaves_the_language_model_as_written(client, inst,
 
 TOKENS = ("max_output_tokens", "max_input_tokens")
 SAMPLING = ("temperature", "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty")
+STRICT = tuple(f"strict_{key}" for key in SAMPLING)       # the row "Streng": [enrich.strict]
 
 
 def _advanced(page: Node) -> Node:
@@ -298,9 +301,20 @@ def test_advanced_is_closed_and_empty_while_nothing_is_set(client, inst):
     advanced = _advanced(page)
     assert advanced.one("summary").text == "Erweitert" and not is_open(advanced)
     sent = fields(advanced)
-    assert list(sent) == [*TOKENS, *SAMPLING] and set(sent.values()) == {""}
+    assert list(sent) == [*TOKENS, *SAMPLING, *STRICT] and set(sent.values()) == {""}
     assert {node["placeholder"] for node in advanced.all("input")
-            if node["name"] in SAMPLING} == {"Standard des Servers"}
+            if node["name"] in SAMPLING} == {"Server"}
+    # The sampling is a table of the two modes: a row each, a column per parameter; the strict
+    # row shows its own default where it has one (STRICT_SAMPLING), else the server's.
+    table = advanced.one("table.sampling")
+    assert [th.text for th in table.all("thead th")] == ["", *SAMPLING]
+    rows = table.all("tbody tr")
+    assert [row.one("th").text for row in rows] == ["Standard", "Streng"]
+    assert [i["name"] for i in rows[1].all("input")] == list(STRICT)
+    assert [i["placeholder"] for i in rows[1].all("input")] == [
+        "Standard 0.2", *["Server"] * 5]
+    assert all(i["aria-label"] for i in table.all("input"))
+    assert "Fakten-Abgleich" in advanced.text and "Zusammenfassungen" in advanced.text
     # The token limits show their defaults; the help gives the budget rule.
     assert [advanced.one(f"input[name={key}]")["placeholder"] for key in TOKENS] == [
         "Standard 8192", "Standard 100000"]
@@ -374,7 +388,48 @@ def test_advanced_writes_the_sampling_parameters_and_an_empty_field_takes_one_ou
     assert fields(advanced) == {"max_output_tokens": "", "max_input_tokens": "",
                                 "temperature": "0.7", "top_p": "0.8", "top_k": "20",
                                 "min_p": "", "presence_penalty": "1.5",
-                                "repetition_penalty": "1"}
+                                "repetition_penalty": "1", **{key: "" for key in STRICT}}
+
+
+def test_the_strict_row_writes_enrich_strict_and_empty_takes_it_out(client, inst):
+    """The row "Streng" is [enrich.strict]: its fields written there, an empty one taken out,
+    the table gone once nothing is left in it (STRICT_SAMPLING holds then)."""
+    _enrich_toml(inst, "m", "temperature = 0.7\n")
+    sent = _shown(client) | {"strict_temperature": "0", "strict_top_p": "0,9"}
+    response = client.post(f"{BASE}/settings/enrich", data=sent, headers=OWN)
+    assert response.status_code == 303, _warns(_parsed(response))
+    enrich = load_config(inst.config_path).enrich
+    assert enrich.strict == {"temperature": 0.0, "top_p": 0.9}
+    assert enrich.sampling == {"temperature": 0.7}
+    assert "[enrich.strict]" in inst.config_path.read_text(encoding="utf-8")
+    advanced = _advanced(_page(client, part="processing"))
+    assert is_open(advanced)
+    assert (fields(advanced)["strict_temperature"], fields(advanced)["strict_top_p"]) == (
+        "0", "0.9")
+    sent = _shown(client) | {"strict_temperature": "", "strict_top_p": ""}
+    assert client.post(f"{BASE}/settings/enrich", data=sent, headers=OWN).status_code == 303
+    assert load_config(inst.config_path).enrich.strict == {}
+    assert "strict" not in inst.config_path.read_text(encoding="utf-8")
+
+
+def test_a_strict_field_that_is_no_number_or_out_of_range_is_refused(client, inst):
+    _enrich_toml(inst, "m")
+    before = inst.config_path.read_bytes()
+    response = client.post(f"{BASE}/settings/enrich",
+                           data=_shown(client) | {"strict_top_k": "2.5"}, headers=OWN)
+    assert response.status_code == 422
+    page = _parsed(response)
+    assert "Bitte bei „top_k“ (Streng) eine ganze Zahl angeben" in " ".join(
+        _warns(_card(page, "enrich")))
+    advanced = _advanced(page)
+    assert is_open(advanced) and fields(advanced)["strict_top_k"] == "2.5"
+    assert advanced.one("input[name=strict_top_k]")["aria-invalid"] == "true"
+    response = client.post(f"{BASE}/settings/enrich",
+                           data=_shown(client) | {"strict_temperature": "3"}, headers=OWN)
+    assert response.status_code == 422
+    assert "temperature muss eine Zahl von 0 bis 2 sein" in " ".join(
+        _warns(_card(_parsed(response), "enrich")))
+    assert inst.config_path.read_bytes() == before
 
 
 def test_a_sampling_field_the_request_lacks_stays_as_written(client, inst):
@@ -719,14 +774,33 @@ def test_saving_the_language_model_sets_up_the_home_wiki(client, inst, runner):
     assert response.headers["Location"] == "/settings/processing?checking=enrich#enrich"
     cfg = load_config(inst.config_path)
     home = cfg.sinks["home"]
-    assert (home.provider, home.home, home.maintain_pages, home.forge) == (
-        "wiki", True, False, None)
+    assert (home.provider, home.home, home.forge) == ("wiki", True, None)
     assert (inst.home / "wikis" / "home" / ".git").is_dir()      # the real core's wiki init
+    # ... with --pages no: the home wiki has no topic pages.
+    assert read_settings(inst.home / "wikis" / "home").pages is False
     assert runner.current().wait(TIMEOUT)
     # Saved again: nothing more to do.
     before = inst.config_path.read_bytes()
     assert _enrich(client).status_code == 303
     assert inst.config_path.read_bytes() == before
+
+
+HOME_NEEDS_AUTHOR = ("Das Home-Wiki ist noch nicht angelegt: Ein Wiki braucht einen Autor. Die "
+                     "App legt es an, sobald er unter „Ziele“, Abschnitt Autor, gesetzt ist.")
+
+
+def test_without_an_author_the_language_model_says_the_home_wiki_waits_for_it(
+        client, inst, runner):
+    inst.config_path.write_text(SOURCE.replace(AUTHOR_LINE, ""), encoding="utf-8")
+    assert _tags(client, TAGS).status_code == 303
+    response = _enrich(client)
+    assert response.headers["Location"] \
+        == "/settings/processing?checking=enrich&error=homeauthor#enrich"
+    assert load_config(inst.config_path).enrich.model == "m"           # saved all the same
+    assert load_config(inst.config_path).sinks == {}
+    page = _page(client, "?checking=enrich&error=homeauthor")
+    assert notes(_card(page, "enrich")) == [("ok", CHECKING), ("warn", HOME_NEEDS_AUTHOR)]
+    assert runner.current().wait(TIMEOUT)
 
 
 def test_a_home_wiki_that_cannot_be_set_up_is_said_at_the_language_model(
@@ -866,8 +940,8 @@ def test_redo_page_counts(client, inst):
     text = page.text
     assert REDO_COUNT in text                                   # the deleted chat not counted
     assert ("Danach werden die Chat-Dateien im Home-Wiki aus den neuen Zusammenfassungen neu "
-            "geschrieben. Angehakte Fakten und ihre Notizen bleiben, solange Thema, Schlüssel "
-            "und Wert gleich bleiben.") in text
+            "geschrieben.") in text
+    assert "Angehakte Fakten" not in text
     assert "Zum Schluss ein Abgleich" not in text       # the bank takes transcripts
     assert ("Jede bisherige Fassung bleibt auf der Seite des Chats unter Frühere Fassungen "
             "zurückholbar.") in text
@@ -889,15 +963,16 @@ def test_redo_page_counts(client, inst):
 
 
 def test_redo_page_names_only_what_the_instance_has(client, inst):
-    # One chat; no home wiki, a bank alone; a wiki that maintains pages names its topic pages.
+    # One chat; no home wiki, a bank alone; a wiki whose pages this instance builds (its
+    # _meta/wiki.toml) names its topic pages.
     _redo_instance(inst, chats=1, deleted=0, config=SOURCE + LLM + HINDSIGHT_BANK)
     text = _text(client.get(f"{BASE}/settings/redo"))
     assert ("1 Chat wird neu zusammengefasst: ein Aufruf des Sprachmodells, bei einem sehr "
             "langen Chat einer je Teil und einer zum Zusammenführen.") in text
     assert "Chat-Dateien im Home-Wiki" not in text and "Jede bisherige Fassung" not in text
     assert "Zum Schluss ein Abgleich" not in text
-    pages = HOME_WIKI.replace("maintain_pages = false", "maintain_pages = true")
-    inst.config_path.write_text(SOURCE + LLM + pages, encoding="utf-8")
+    inst.config_path.write_text(SOURCE + LLM + HOME_WIKI, encoding="utf-8")
+    write_wiki_settings(inst.home / "wikis" / "home")
     text = _text(client.get(f"{BASE}/settings/redo"))
     assert "Themenseiten, deren Chats sich ändern, schreibt das Sprachmodell neu." in text
 

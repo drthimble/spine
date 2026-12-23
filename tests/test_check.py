@@ -24,7 +24,7 @@ from spine.wiki.forge import ForgeError
 from spine.wiki.forges import FORGES
 from spine.wiki.forges.forgejo import ForgejoForge
 from tests.cli_helpers import BASE, FIX, LORA, enrich_block, fake_bank, toml
-from tests.helpers import FakeResponse, ingest_copy, needs_git
+from tests.helpers import AUTHOR_LINE, FakeResponse, ingest_copy, needs_git
 from tests.wiki_helpers import forgejo_stand_in
 
 SECRET = "s3cret-K3y-value"
@@ -33,7 +33,8 @@ WEB_URL = "https://forge.invalid/o/wiki"
 
 
 def _config(tmp_path, text):
-    return load_config(toml(tmp_path, text))
+    """The config `text`, with the author a wiki sink needs (config.author_missing)."""
+    return load_config(toml(tmp_path, AUTHOR_LINE + text))
 
 
 def _by_subject(results: list[CheckResult]) -> dict[str, CheckResult]:
@@ -544,10 +545,42 @@ def test_no_sink_is_a_skip(tmp_path):
 
 @needs_git
 def test_a_local_wiki_is_ok(tmp_path):
-    from tests.wiki_helpers import init_repo
-    repo = init_repo(tmp_path / "wiki")
+    from tests.wiki_helpers import init_repo, write_wiki_settings
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
     text = f'[sinks.wiki]\nprovider = "wiki"\nrepo = "{repo}"\n'
     assert _one(_sinks(tmp_path, text, "wiki")) == CheckResult("ok", "sink 'wiki'", "local repo")
+
+
+@needs_git
+def test_a_wiki_has_a_line_for_its_settings(tmp_path):
+    """A wiki's working copy has its _meta/wiki.toml checked, a second line after the sink's:
+    none while this instance builds its pages, an ok line when another instance does (`pages
+    built by <maintainer>`) or nobody (pages = false), a fail line for a missing file (coded
+    wiki.settings_missing: the wiki does not run) or one it cannot use. A wiki without a
+    working copy yet has its sink line only."""
+    from spine.messages import messages_of
+    from tests.wiki_helpers import init_repo, write_wiki_settings
+    repo = init_repo(tmp_path / "wiki")
+    text = f'[sinks.wiki]\nprovider = "wiki"\nrepo = "{repo}"\n'
+    local = CheckResult("ok", "sink 'wiki'", "local repo")
+    missing = _sinks(tmp_path, text, "wiki")
+    assert missing[0] == local and len(missing) == 2
+    assert (missing[1].status, missing[1].detail) == (
+        "fail", f"{repo}: no _meta/wiki.toml; run `spine wiki init`")
+    assert [m.code for m in messages_of(missing[1].detail)] == ["wiki.settings_missing"]
+    for kw, line in (({"maintainer": "Bea"}, CheckResult("ok", "sink 'wiki'",
+                                                          "pages built by Bea")),
+                     ({"pages": False}, CheckResult("ok", "sink 'wiki'",
+                                                    "no topic pages (pages = false)"))):
+        write_wiki_settings(repo, **kw)
+        assert _sinks(tmp_path, text, "wiki") == [local, line]
+    write_wiki_settings(repo)
+    assert _sinks(tmp_path, text, "wiki") == [local]
+    (repo / "_meta" / "wiki.toml").write_text("pages = true\n", encoding="utf-8")
+    assert _sinks(tmp_path, text, "wiki")[1] == CheckResult(
+        "fail", "sink 'wiki'", "_meta/wiki.toml: maintainer is missing")
+    text = f'[sinks.wiki]\nprovider = "wiki"\nrepo = "{tmp_path / "none"}"\n'
+    assert len(_sinks(tmp_path, text, "wiki")) == 1
 
 
 @needs_git
@@ -565,8 +598,8 @@ class _ForgeWiki:
     SPINE_TEST_TOKEN."""
 
     def __init__(self, tmp_path, monkeypatch, keys="", token=True):
-        from tests.wiki_helpers import FakeForge, clone_from, git, init_repo
-        self.repo = init_repo(tmp_path / "wiki")
+        from tests.wiki_helpers import FakeForge, clone_from, git, init_repo, write_wiki_settings
+        self.repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
         origin = tmp_path / "o" / "wiki.git"
         clone_from(monkeypatch, origin)
         git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(origin))
@@ -596,33 +629,12 @@ def test_a_forge_wiki_that_can_push_is_ok(tmp_path, monkeypatch, protected):
 
 
 @needs_git
-def test_a_forge_wiki_in_mode_pr_only_goes_by_pull_requests(tmp_path, monkeypatch):
-    """pr_only pushes nothing to the branch (its rights are not asked), but spine's own branch
-    spine/<name> into the repository: the token (pr_only needs one) must be allowed to push
-    there."""
-    wiki = _ForgeWiki(tmp_path, monkeypatch, 'mode = "pr_only"\n')
-    wiki.forge.rights = (False, False)
-    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
-        "ok", "sink 'wiki'", "changes go as pull requests (mode pr_only)")
-    assert wiki.forge.calls == [("repository",)]
-
-
-@needs_git
-def test_a_forge_wiki_in_mode_pr_only_whose_token_cannot_push_fails(tmp_path, monkeypatch):
-    wiki = _ForgeWiki(tmp_path, monkeypatch, 'mode = "pr_only"\n')
-    wiki.forge.repo = (False, False)
-    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
-        "fail", "sink 'wiki'", "the token cannot push to o/wiki: it needs write access to this "
-                               "repository (check the token in token_env SPINE_TEST_TOKEN)")
-    assert wiki.forge.calls == [("repository",)]
-
-
-@needs_git
 def test_a_forge_wiki_whose_token_cannot_push_fails(tmp_path, monkeypatch):
     wiki = _ForgeWiki(tmp_path, monkeypatch)
     wiki.forge.rights = (False, False)
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
-        "fail", "sink 'wiki'", "the token cannot push to main")
+        "fail", "sink 'wiki'", "the token cannot push to main (spine pushes straight to main: "
+                               "give the token push rights there)")
 
 
 @needs_git
@@ -634,17 +646,32 @@ def test_a_forge_wiki_without_a_token_pushes_with_your_own_credentials(tmp_path,
     wiki = _ForgeWiki(tmp_path, monkeypatch, token=False)
     wiki.forge.rights = rights
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
-        "ok", "sink 'wiki'", "no token: pushes go with your own git credentials (not checked)")
+        "ok", "sink 'wiki'", ("no token: pushes go with your own git credentials, whose push "
+                              "rights cannot be checked without a token"))
     assert wiki.built == [(WEB_URL, None)]
 
 
 @needs_git
-def test_a_forge_wiki_on_a_protected_branch_goes_by_pull_requests(tmp_path, monkeypatch):
+def test_a_forge_wiki_on_a_protected_branch_without_push_rights_fails(tmp_path, monkeypatch):
+    """Spine only pushes straight to the branch: a protected one the token cannot push to fails,
+    with the hint at push rights."""
     wiki = _ForgeWiki(tmp_path, monkeypatch, 'branch = "dev"\n')
     wiki.forge.rights = (True, False)
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
-        "ok", "sink 'wiki'", "dev is protected: changes go as pull requests")
+        "fail", "sink 'wiki'", "dev is protected and the token cannot push to it (spine pushes "
+                               "straight to dev: give the token push rights there)")
     assert wiki.forge.calls == [("branch_rights", "dev")]
+
+
+@needs_git
+def test_a_forge_wiki_on_a_protected_branch_without_a_token_warns(tmp_path, monkeypatch):
+    """Without a token the forge's answer is an anonymous user's: git's own credentials may push
+    into the protected branch (an admin), so it is a warning, not a failure."""
+    wiki = _ForgeWiki(tmp_path, monkeypatch, token=False)
+    wiki.forge.rights = (True, False)
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
+        "warn", "sink 'wiki'", "main is protected: no token, so spine cannot check whether "
+                               "your own git credentials may push there")
 
 
 @needs_git
@@ -682,7 +709,7 @@ API = "https://forge.invalid/api/v1/repos/o/wiki"
 
 def _not_found(calls):
     """A forge transport that notes each URL and answers 404 to all."""
-    def transport(method, url, body):
+    def transport(url):
         calls.append(url)
         return 404, {"message": "Not Found"}
     return transport
@@ -706,7 +733,9 @@ def test_a_forge_wiki_whose_repository_the_token_cannot_see_fails(tmp_path, monk
 @needs_git
 @pytest.mark.parametrize("push, expected", [
     (True, CheckResult("ok", "sink 'wiki'", "can push to main")),
-    (False, CheckResult("fail", "sink 'wiki'", "the token cannot push to main")),
+    (False, CheckResult("fail", "sink 'wiki'", "the token cannot push to main (spine pushes "
+                                               "straight to main: give the token push rights "
+                                               "there)")),
 ])
 def test_a_forge_wiki_whose_branch_is_not_there_yet_asks_the_push_right(tmp_path, monkeypatch,
                                                                         push, expected):
@@ -717,7 +746,7 @@ def test_a_forge_wiki_whose_branch_is_not_there_yet_asks_the_push_right(tmp_path
                API: (200, {"empty": True, "permissions": {"push": push, "pull": True}})}
     calls = []
 
-    def transport(method, url, body):
+    def transport(url):
         calls.append(url)
         return answers[url]
 
@@ -729,22 +758,54 @@ def test_a_forge_wiki_whose_branch_is_not_there_yet_asks_the_push_right(tmp_path
 
 @needs_git
 @pytest.mark.parametrize("answers, expected", [
-    ({"branches/main": (200, {"protected": True})},
-     CheckResult("ok", "sink 'wiki'", "main is protected: changes go as pull requests")),
+    # A protected branch: GitHub does not say whether its rule takes the push (one without a
+    # required pull request does): a warning; a rejected push says so.
+    ({"branches/main": (200, {"protected": True}),
+      "": (200, {"permissions": {"push": True, "admin": False}})},
+     CheckResult("warn", "sink 'wiki'", "main is protected: spine cannot tell if this token may "
+                                        "push; a rejected push will say so (spine pushes "
+                                        "straight to main)")),
+    # Without the right to push to the repository, no branch of it.
+    ({"branches/main": (200, {"protected": True}),
+      "": (200, {"permissions": {"push": False, "admin": False}})},
+     CheckResult("fail", "sink 'wiki'", "main is protected and the token cannot push to it "
+                                        "(spine pushes straight to main: give the token push "
+                                        "rights there)")),
+    # An admin pushes into the protected branch unless its rule applies to admins too.
+    ({"branches/main": (200, {"protected": True}),
+      "": (200, {"permissions": {"push": True, "admin": True}}),
+      "branches/main/protection/enforce_admins": (200, {"enabled": False})},
+     CheckResult("ok", "sink 'wiki'", "can push to main")),
+    ({"branches/main": (200, {"protected": True}),
+      "": (200, {"permissions": {"push": True, "admin": True}}),
+      "branches/main/protection/enforce_admins": (200, {"enabled": True})},
+     CheckResult("fail", "sink 'wiki'", "main is protected and the token cannot push to it "
+                                        "(spine pushes straight to main: give the token push "
+                                        "rights there)")),
+    # The rule cannot be read: a warning, never a failure.
+    ({"branches/main": (200, {"protected": True}),
+      "": (200, {"permissions": {"push": True, "admin": True}}),
+      "branches/main/protection/enforce_admins": (403, {"message": "Upgrade to GitHub Pro"})},
+     CheckResult("warn", "sink 'wiki'", "main is protected: spine cannot tell if this token may "
+                                        "push; a rejected push will say so (spine pushes "
+                                        "straight to main)")),
     ({"branches/main": (200, {"protected": False}), "": (200, {"permissions": {"push": True}})},
      CheckResult("ok", "sink 'wiki'", "can push to main")),
     ({"branches/main": (200, {"protected": False}), "": (200, {"permissions": {"push": False}})},
-     CheckResult("fail", "sink 'wiki'", "the token cannot push to main")),
+     CheckResult("fail", "sink 'wiki'", "the token cannot push to main (spine pushes straight "
+                                        "to main: give the token push rights there)")),
 ])
 def test_check_github_branch(tmp_path, monkeypatch, answers, expected):
-    """On GitHub a protected branch is one the token cannot push to: changes go as pull
-    requests; an unprotected one takes the user's right to push to the repository."""
+    """On GitHub a protected branch warns (GitHub does not say whether its rule takes the push),
+    unless the user may not push to the repository (fail) or is an admin whose rule for admins
+    can be read (ok or fail); an unprotected one takes the user's right to push to the
+    repository."""
     from spine.wiki.forges.github import GitHubForge
     wiki = _ForgeWiki(tmp_path, monkeypatch)
     api = "https://forge.invalid/api/v3/repos/o/wiki"
     calls = []
 
-    def transport(method, url, body):
+    def transport(url):
         calls.append(url)
         return answers[url.removeprefix(api).lstrip("/")]
 
@@ -764,7 +825,8 @@ def test_a_forge_wiki_without_a_token_whose_repository_the_forge_does_not_show_i
     monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(lambda web_url, token: ForgejoForge(
         web_url, token, transport=_not_found(calls))))
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
-        "ok", "sink 'wiki'", "no token: pushes go with your own git credentials (not checked)")
+        "ok", "sink 'wiki'", ("no token: pushes go with your own git credentials, whose push "
+                              "rights cannot be checked without a token"))
     assert calls == [f"{API}/branches/main"]
 
 
@@ -811,21 +873,15 @@ def test_a_forge_wiki_without_repo_asks_the_forge_and_still_fails(tmp_path, monk
     assert not wiki.repo.exists()
 
 
-@pytest.mark.parametrize("keys, token, repo, tail", [
-    ('mode = "pr_only"\n', True, (False, True),
-     "the token can push, changes go as pull requests (mode pr_only)"),
-    ("", False, (False, False),
-     "no token: pushes go with your own git credentials (not checked)"),
-])
-def test_a_forge_wiki_without_repo_in_mode_pr_only_or_without_a_token(tmp_path, monkeypatch,
-                                                                      keys, token, repo, tail):
+def test_a_forge_wiki_without_repo_without_a_token(tmp_path, monkeypatch):
     """Without a token git pushes with your own credentials, which the forge's API does not see:
     the right to push is not asked. The repository and its branch count all the same."""
-    wiki = _ForgeAhead(tmp_path, monkeypatch, keys, token=token)
-    wiki.forge.repo = repo
+    wiki = _ForgeAhead(tmp_path, monkeypatch, token=False)
+    wiki.forge.repo = (False, False)
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
         "fail", "sink 'wiki'", f"{wiki.missing}; the forge is ready: o/wiki has branch 'main', "
-                               f"{tail}")
+                               f"no token: pushes go with your own git credentials, whose push "
+                               f"rights cannot be checked without a token")
     wiki.forge.branch_names = ["dev"]
     assert _one(_sinks(tmp_path, wiki.text, "wiki")).detail.startswith(
         "the repository has commits but no branch 'main' (its branches: dev)")
@@ -854,7 +910,7 @@ def test_a_forge_wiki_without_repo_asks_for_its_branch_by_name(tmp_path, monkeyp
                f"{API}/branches?limit=50": (200, [{"name": name} for name in names])}
     calls = []
 
-    def transport(method, url, body):
+    def transport(url):
         calls.append(url)
         return answers[url]
 
@@ -872,10 +928,8 @@ def test_a_forge_wiki_without_repo_asks_for_its_branch_by_name(tmp_path, monkeyp
     assert calls == [API, f"{API}/branches/main", f"{API}/branches?limit=50"]
 
 
-@pytest.mark.parametrize("keys", ["", 'mode = "pr_only"\n'])
-def test_a_forge_wiki_without_repo_whose_token_cannot_push_fails(tmp_path, monkeypatch, keys):
-    """Also in mode pr_only: spine pushes its branch spine/<name> into the repository."""
-    wiki = _ForgeAhead(tmp_path, monkeypatch, keys)
+def test_a_forge_wiki_without_repo_whose_token_cannot_push_fails(tmp_path, monkeypatch):
+    wiki = _ForgeAhead(tmp_path, monkeypatch)
     wiki.forge.repo = (False, False)
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
         "fail", "sink 'wiki'",
@@ -928,7 +982,7 @@ def test_a_forge_wiki_without_repo_whose_forge_fails_says_why(tmp_path, monkeypa
                                                              expected):
     """A refused token gets the hint at its source, as a publish gives it; any other failure is
     the forge's error as it is. Either alone: the clone would fail as well."""
-    def transport(method, url, body):
+    def transport(url):
         return status, {"message": "token is required"}
 
     wiki = _ForgeAhead(tmp_path, monkeypatch, transport=transport)
@@ -1015,8 +1069,8 @@ def test_parts_select_the_checks(tmp_path, monkeypatch):
 def test_check_never_writes_the_ssot(tmp_path, monkeypatch):
     fake_bank(monkeypatch)
     _llm(monkeypatch, "reachable")
-    from tests.wiki_helpers import init_repo
-    repo = init_repo(tmp_path / "wiki")
+    from tests.wiki_helpers import init_repo, write_wiki_settings
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
     text = (f'[[sources]]\npath = "{FIX}"\nformat = "perplexity"\n' + _HINDSIGHT
             + f'[sinks.wiki]\nprovider = "wiki"\nrepo = "{repo}"\n'
             + enrich_block(tmp_path))
@@ -1050,13 +1104,13 @@ def test_check_messages_hold_no_secret(tmp_path, monkeypatch):
     monkeypatch.setenv("SPINE_TEST_KEY", SECRET)
     monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
 
-    def transport(method, url, body):
+    def transport(url):
         return 401, {"message": "token is required"}
 
     monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(
         lambda web_url, token: ForgejoForge(web_url, token, transport=transport)))
-    from tests.wiki_helpers import clone_from, git, init_repo
-    repo = init_repo(tmp_path / "wiki")
+    from tests.wiki_helpers import clone_from, git, init_repo, write_wiki_settings
+    repo = write_wiki_settings(init_repo(tmp_path / "wiki"))
     git(tmp_path, "init", "-q", "--bare", str(tmp_path / "o" / "wiki.git"))
     clone_from(monkeypatch, tmp_path / "o" / "wiki.git")
     git(repo, "remote", "add", "origin", (tmp_path / "o" / "wiki.git").as_uri())
@@ -1097,3 +1151,41 @@ def test_the_test_question_holds_no_secret(tmp_path, monkeypatch):
                                  "the endpoint answered a test request with HTTP 503")
     assert [(method, auth == f"Bearer {SECRET}", timeout) for method, auth, timeout in requests] \
         == [("GET", True, 10.0), ("POST", True, 60.0), ("POST", True, 60.0)]
+
+
+# --- a facts wiki is a wiki sink: `spine check` says nothing of its own about facts ---
+
+@needs_git
+def test_check_a_wiki_with_facts_in_accepts_says_nothing_of_facts(tmp_path, monkeypatch):
+    """A wiki whose _meta/wiki.toml has facts in its accepts is checked as any wiki: its forge's
+    rights and its settings' line, nothing about facts (no line of the gone facts sink)."""
+    from tests.wiki_helpers import write_wiki_settings
+    wiki = _ForgeWiki(tmp_path, monkeypatch)
+    wiki.forge.rights = (False, True)
+    ok = CheckResult("ok", "sink 'wiki'", "can push to main")
+    write_wiki_settings(wiki.repo, accepts=["facts"])
+    assert _sinks(tmp_path, wiki.text, "wiki") == [ok]
+    write_wiki_settings(wiki.repo, accepts=["chats", "facts"], pages=False)
+    assert _sinks(tmp_path, wiki.text, "wiki") == [
+        ok, CheckResult("ok", "sink 'wiki'", "no topic pages (pages = false)")]
+
+
+@needs_git
+def test_check_a_wiki_with_facts_needs_an_author_that_can_name_a_file(tmp_path, monkeypatch):
+    """A wiki that accepts facts keeps them in `_facts/<author>.json`: an author whose name
+    cannot be a file's fails with the coded wiki.facts_author (its facts step would fail). A
+    wiki without facts in its accepts does not mind."""
+    from dataclasses import replace
+    from tests.wiki_helpers import write_wiki_settings
+    wiki = _ForgeWiki(tmp_path, monkeypatch)
+    wiki.forge.rights = (False, True)
+    write_wiki_settings(wiki.repo, maintainer="a/b", accepts=["chats", "facts"])
+    cfg = replace(_config(tmp_path, wiki.text), author="a/b")
+    results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sink:wiki"}))
+    assert results[1] == CheckResult(
+        "fail", "sink 'wiki'", "this wiki accepts facts: the author 'a/b' cannot name the facts "
+        "file _facts/<author>.json: the name has a slash or a backslash")
+    assert [m.code for m in results[1].detail.messages] == ["wiki.facts_author"]
+    write_wiki_settings(wiki.repo, maintainer="a/b", accepts=["chats"])
+    assert [r.status for r in _checks(cfg, db=str(tmp_path / "d.db"),
+                                      parts=frozenset({"sink:wiki"}))] == ["ok"]

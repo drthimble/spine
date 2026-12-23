@@ -27,8 +27,8 @@ from spine_app.queries.approvals import read_approvals          # noqa: E402
 from spine_app.web import approvals as approvals_web, chats as chats_web  # noqa: E402
 from spine_app.web.filters import local_time                    # noqa: E402
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
-from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
-from tests.wiki_helpers import init_repo                        # noqa: E402
+from tests.helpers import AUTHOR_LINE, ingest_copy, make_event, needs_git  # noqa: E402
+from tests.wiki_helpers import init_repo, write_wiki_settings   # noqa: E402
 from tests.app_helpers import (BASE, OWN, TIMEOUT, app, body_field, client,  # noqa: E402,F401
                                in_english, in_request, runner, secret, wait_until)
 from tests.app_html import (UMLAUT, Node, disabled, english_page, fields, form,  # noqa: E402
@@ -45,7 +45,9 @@ REJECT_HINT = "Ablehnen: entfernt den Chat aus diesem Ziel; ändert er sich, wir
 RADAR_REJECT_HINT = ("Ablehnen: Radar kann nicht löschen, eine schon übertragene Kopie bleibt; "
                      "ändert sich der Chat, wird er wieder gefragt")
 
-SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
+# A source, and the author a wiki sink needs.
+SOURCE = ('db = "spine.db"\n' + AUTHOR_LINE
+          + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
 AUTO = ('\n[hindsight.main]\nurl = "http://h:1"\n'
         '[sinks.main]\nprovider = "hindsight"\nhindsight = "main"\nbank = "main"\n')
 TEAM = ('\n[hindsight.team]\nurl = "http://h:1"\n[sinks.team]\n'
@@ -56,7 +58,7 @@ RADAR = ('\n[sinks.radar]\nprovider = "radar"\nbase_url = "http://r:1"\n'
 # The sinks of summaries (`wiki`fixture): the home wiki, a manual wiki copying it, a manual bank
 # of summaries; [enrich] (a chat file is made from the enrichment).
 HOME = ('\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
-        'home = true\nmaintain_pages = false\n')
+        'home = true\n')
 WIKI = '\n[sinks.wiki]\nprovider = "wiki"\nrepo = "wikis/team"\napproval = "manual"\n'
 SUMMARY = ('\n[hindsight.summary]\nurl = "http://h:1"\n[sinks.summary]\n'
            'provider = "hindsight"\nhindsight = "summary"\nbank = "summary"\n'
@@ -999,12 +1001,12 @@ def test_the_sink_chips_render_in_english(client, app, inst):
     # Every chip of _sink_chips.html, and on the overview the counts of the approvals.
     _config(inst, AUTO, TEAM, KEYED)
     def sink(name, **fields):
-        return SimpleNamespace(**{"name": name, "mode": None, "publish_branch": "main",
+        return SimpleNamespace(**{"name": name, "publish_branch": "main",
                                   "forge": "gitlab", "content": "full", "approval": "auto",
                                   "tags": (), "include_untagged": False, "with_author": False,
                                   **fields})
-    rows = [("wiki", sink("w", mode="direct", with_author=True)),
-            ("wiki", sink("pr", mode="pr_only")),
+    rows = [("wiki", sink("w", with_author=True)),
+            ("wiki", sink("local", publish_branch=None, forge=None)),    # publishes nowhere
             ("hindsight", sink("team", content="summary", approval="manual")),
             ("hindsight", sink("keyed", approval="manual")),
             ("hindsight", sink("gone", approval="manual")),
@@ -1017,7 +1019,7 @@ def test_the_sink_chips_render_in_english(client, app, inst):
     assert not UMLAUT.search(raw), UMLAUT.search(raw)
     chips = {p["id"]: p.chips for p in parse(raw).all("p")}
     assert chips == {"w": ["publishes directly to main", "all chats", "names the author"],
-                     "pr": ["publishes as a merge request", "all chats"],
+                     "local": ["all chats"],
                      "team": ["gets summaries", "approved only · 2 approvals open"],
                      "keyed": ["gets whole chats", "approved only"],
                      "gone": ["gets whole chats", "approved only"],
@@ -1040,8 +1042,8 @@ def wiki(inst):
         put_enrichment(db, log, BASE_ID, topics=("ai/topic-layer",))
     finally:
         log.close()
-    for repo in ("home", "team"):
-        init_repo(inst.home / "wikis" / repo)
+    for repo in ("home", "team"):      # the home wiki as the app sets it up: no pages
+        write_wiki_settings(init_repo(inst.home / "wikis" / repo), pages=repo != "home")
     (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     _config(inst, HOME, WIKI, SUMMARY, TEAM, RADAR, ENRICH)
     assert main(["sync", "--sink", "home", "--config", str(inst.config_path)]) == 0

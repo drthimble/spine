@@ -7,12 +7,13 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from spine.config import SinkConfig, SourceEntry
 from spine.log import EventLog
 from spine.messages import coded, recorded_text
 from spine.runlog import RunLog, RunRecord
+from spine.wiki.paths import PATHS_FILE, PathsFileError, load_paths
+from spine.wiki.settings import builds_pages_in
 from spine_app.queries.settings import in_instance_folder
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
                                     read_only)
@@ -38,10 +39,8 @@ class SinkInfo:
     target: str
     approval: str        # "auto": every chat; "manual": only the chats approved for it
     content: str | None  # hindsight only; None means "chat"
-    # A wiki with a forge: how it publishes, "direct_write" (push to publish_branch) or "pr_only"
-    # (a pull request into it), and that branch (the core's DEFAULT_BRANCH when it names none).
-    # Both None for any other sink: a wiki without a forge publishes nowhere.
-    mode: str | None = None
+    # A wiki with a forge: the branch it pushes to (the core's DEFAULT_BRANCH when it names
+    # none). None for any other sink: a wiki without a forge publishes nowhere.
     publish_branch: str | None = None
     forge: str | None = None         # a wiki's forge (its key in FORGES), else None
     tags: tuple[str, ...] = ()       # the tags it takes; () takes every chat
@@ -77,30 +76,16 @@ class SinkRunInfo:
     failures: tuple[Failure, ...] = ()   # "failed": each chat once, with its last reason
     finish_error: str | None = None      # the finish or the correction pass failed
     pushed: str | None = None         # the branch it pushed to
-    pull_request: str | None = None   # the address of the pull request it opened or updated
-    fallback: bool = False            # the push to a protected branch became that pull request
     publish_error: str | None = None  # why publishing failed (the next run tries again)
     pages_failed: int = 0             # the pages that failed, each once
     page_failures: tuple[str, ...] = ()   # every failure, "<topic>: <reason>"
-    # The forge, the provider and whether it is the home wiki, of the sink of this name in
-    # spine.toml now (the forge: what it calls its pull request); None (False) without one, also
-    # for a sink no longer there.
-    forge: str | None = None
+    # A wiki's facts step that failed (spine.sink.wiki._facts_step): each failed page and each
+    # facts file that cannot be read, "<path>: <reason>", and a failed basket run (facts_error).
+    facts_failures: tuple[str, ...] = ()
+    # The provider and whether it is the home wiki, of the sink of this name in spine.toml now;
+    # None (False) for a sink no longer there.
     provider: str | None = None
     home: bool = False
-
-    @property
-    def pull_request_link(self) -> str | None:
-        """The pull request's address when it is one to link: http or https with a host. It
-        comes from the forge's answer, so anything else (javascript:, a relative path, one
-        urlsplit refuses such as a malformed bracketed host) is shown without a link."""
-        if self.pull_request is None:
-            return None
-        try:
-            parts = urlsplit(self.pull_request)
-        except ValueError:
-            return None
-        return self.pull_request if parts.scheme in ("http", "https") and parts.netloc else None
 
 
 @dataclass(frozen=True)
@@ -139,7 +124,8 @@ class Overview:
     db_error: str | None = None
     chats_total: int = 0
     chats_this_week: int = 0
-    # Page data files of the first wiki of spine.toml that maintains pages; None without one.
+    # Topic pages (_meta/paths.toml) of the first wiki of spine.toml whose pages this instance
+    # builds (builds_pages_in: its _meta/wiki.toml); None without one.
     topics: int | None = None
     topics_wiki: str | None = None      # the name of that wiki; None without one
     last_run: RunInfo | None = None
@@ -173,7 +159,7 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
     sources = tuple(map(_source_info, cfg.sources))
     wikis = [sink for sink in cfg.sinks.values() if sink.provider == "wiki"]
     home = next((wiki for wiki in wikis if wiki.home), None)     # home = true as written
-    topics_wiki = next((w for w in wikis if w.maintain_pages), None)
+    topics_wiki = next((w for w in wikis if builds_pages_in(Path(w.repo), cfg.author)), None)
     home_missing = cfg.enrich is not None and (
         home is None or (home.forge is None and _without_copy(home)))
     common = dict(db_path=db_path,
@@ -212,12 +198,12 @@ def _sink_info(sink: SinkConfig) -> SinkInfo:
         target = sink.web_url or sink.repo
     else:
         target = f"{sink.base_url} · {sink.bank}"
-    mode = branch = None
+    branch = None
     if sink.provider == "wiki" and sink.forge is not None:    # effective: load_config's
-        mode, branch = sink.mode, sink.branch
+        branch = sink.branch
     return SinkInfo(name=sink.name, provider=sink.provider, target=target,
-                    approval=sink.approval, content=sink.content, mode=mode,
-                    publish_branch=branch, forge=sink.forge, tags=sink.tags,
+                    approval=sink.approval, content=sink.content, publish_branch=branch,
+                    forge=sink.forge, tags=sink.tags,
                     include_untagged=sink.include_untagged, with_author=sink.with_author,
                     home=_is_home(sink))
 
@@ -233,14 +219,18 @@ def _without_copy(wiki: SinkConfig) -> bool:
 
 
 def _count_topics(wiki: SinkConfig | None) -> int | None:
-    """The page data files of `wiki` (_meta/pages/**/*.json: a topic id is a path, as the core's
-    PageStore reads them); None without a wiki or without that folder."""
+    """The topic pages of `wiki`: the entries of its _meta/paths.toml (a topic page of every
+    form, a list of links too); None without a wiki, without that file or with one that cannot
+    be read."""
     if wiki is None:
         return None
-    pages = Path(wiki.repo) / "_meta" / "pages"
-    if not os.path.isdir(pages):
+    repo = Path(wiki.repo)
+    if not os.path.lexists(repo / PATHS_FILE):
         return None
-    return sum(1 for _ in pages.glob("**/*.json"))
+    try:
+        return len(load_paths(repo))
+    except PathsFileError:
+        return None
 
 
 def chat_titles(config_path: Path, document_ids: Collection[str]) -> dict[str, str]:
@@ -328,7 +318,8 @@ def run_outcome(rc: int | None, details: dict) -> str:
 def _has_errors(details: dict) -> bool:
     """Whether a run's `details` name an error: its "error"; a chat that failed to enrich; a file
     ingest rejected or could not archive; per sink a failed set-up or finish, a failed chat, a
-    failed publish or page; a decision (approve, reject) whose removal failed."""
+    failed publish or page, a wiki's failed facts step (facts_failed_pages, facts_files,
+    facts_error); a decision (approve, reject) whose removal failed."""
     enrich, ingest = details.get("enrich") or {}, details.get("ingest") or {}
     if (details.get("error") or enrich.get("n_failed") or ingest.get("n_rejected")
             or ingest.get("unarchived")):
@@ -337,7 +328,8 @@ def _has_errors(details: dict) -> bool:
         finish = sink.get("finish") or {}
         if (sink.get("error") or sink.get("finish_error") or sink.get("n_failed")
                 or finish.get("publish_error") or finish.get("pages_failed")
-                or finish.get("page_failures")):
+                or finish.get("page_failures") or finish.get("facts_failed_pages")
+                or finish.get("facts_files") or finish.get("facts_error")):
             return True
     return any((details.get(command) or {}).get("failed") for command in ("approve", "reject"))
 
@@ -383,7 +375,9 @@ def _sink_run_info(name: str, values: dict, sink: SinkConfig | None, titles: dic
     """One entry of details["sinks"]: a SyncSummary as a dict, or {"error": ...} for a sink
     the run could not set up; `sink` is the sink of this name in spine.toml now (None when it is
     gone). Of its "finish" (a wiki's, spine.sink.wiki) the values of publishing and the failed
-    pages; a sink without a finish has none."""
+    pages. A wiki's failures of its facts step are its facts_failures: each failed page
+    (facts_failed_pages), each facts file that cannot be read ("<path>: <reason>", facts_files)
+    and a failed basket run (facts_error); a sink without a finish has none."""
     def count(key: str) -> int:
         return values.get(key) or 0
 
@@ -391,6 +385,10 @@ def _sink_run_info(name: str, values: dict, sink: SinkConfig | None, titles: dic
     delivered = max(0, count("n_conversations") - held_back - count("n_failed"))
     finish = values.get("finish") or {}
     failures = tuple(finish.get("page_failures") or ())
+    facts = tuple(
+        f"{path}: {reason}" for path, reason in [*(finish.get("facts_failed_pages") or ()),
+                                                 *(finish.get("facts_files") or ())])
+    facts += (finish["facts_error"],) if finish.get("facts_error") else ()
     pages_failed = finish.get("pages_failed")
     return SinkRunInfo(name=name, delivered=delivered + count("n_synced"),
                        held=count("n_deferred"), failed=count("n_failed"),
@@ -401,11 +399,8 @@ def _sink_run_info(name: str, values: dict, sink: SinkConfig | None, titles: dic
                        failures=_failures(values.get("failed"), titles, messages),
                        finish_error=values.get("finish_error"),
                        pushed=finish.get("pushed") or None,
-                       pull_request=finish.get("pull_request") or None,
-                       fallback=bool(finish.get("fallback")),
                        publish_error=finish.get("publish_error"),
                        pages_failed=len(failures) if pages_failed is None else pages_failed,
-                       page_failures=failures,
-                       forge=sink.forge if sink is not None else None,
+                       page_failures=failures, facts_failures=facts,
                        provider=sink.provider if sink is not None else None,
                        home=sink is not None and _is_home(sink))

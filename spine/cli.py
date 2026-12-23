@@ -10,7 +10,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, closing, contextmanager, suppress
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -28,12 +28,14 @@ from spine.check import iter_checks
 from spine.config import (DEFAULT_DB, SOURCE_NAME, Config, ConfigError, SinkConfig, bank_of,
                           home_wiki, load_config)
 from spine.delete import (DELETE_ASK, DeleteReport, branch_ids_to_delete, delete_document,
-                          refuse_v1_database)
+                          deleted_status, refuse_v1_database)
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
 from spine.enrich.tags import EffectiveTags, stale_tags, stale_tags_warning, tag_list
 from spine.enrich.thinking import THINKING_LINE
 from spine.errtext import exc_text, os_reason
 from spine.export import export_jsonl, load_dump, read_dump
+from spine.facts import decide
+from spine.facts.store import FactStore
 from spine.fsio import nothing_at
 from spine.ingest import FetchSettings, IngestEntry, IngestRun, IngestSummary, StrictAbort
 from spine.log import EventLog, document_title
@@ -44,12 +46,15 @@ from spine.schema import NormalizationError
 from spine.sink import CursorStore, SinkRunner
 from spine.sink.runner import SyncSummary
 from spine.sink.preconditions import HomeWikiCurrent
-from spine.sink.wiki import PublishError
+from spine.sink.wiki import NO_PAGES, PublishError
 from spine.wiki import chatfile
 from spine.wiki.git import WikiRepoError, author_of
 from spine.wiki.init import init_local_wiki, init_wiki
 from spine.wiki.language import PackError, find_pack
 from spine.wiki.repo import check_case, check_repo, commit_file, write_file
+from spine.wiki.settings import (SETTINGS_FILE, SETTINGS_SUBJECT, WikiSettings,
+                                 WikiSettingsError, decides_facts_in, dump_settings,
+                                 write_settings)
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules, TopicsFileError
 from spine.wiki.versions import EDIT_SUBJECT
@@ -59,9 +64,11 @@ DEFAULT_CONFIG = "spine.toml"
 # Commands that write one run record each. `main` records it (_run_recorded), so `run` (which
 # calls sync internally) still yields exactly one entry; the commands put what each stage did into
 # args._run_details, one key per stage that ran ("ingest", "enrich", "sinks", "delete", "wiki",
-# "approve", "reject"), and _error and _warn the run's "error" and "warnings". `import` is recorded
-# too, by _cmd_import itself once its dump is checked ("import"), so a bad dump creates no file.
-_RECORDED_COMMANDS = ("ingest", "sync", "run", "enrich", "delete", "wiki", "approve", "reject")
+# "approve", "reject", "facts"), and _error and _warn the run's "error" and "warnings". `import`
+# is recorded too, by _cmd_import itself once its dump is checked ("import"), so a bad dump
+# creates no file. `spine facts list|show` only read and write no run (_only_reads).
+_RECORDED_COMMANDS = ("ingest", "sync", "run", "enrich", "delete", "wiki", "approve", "reject",
+                      "facts")
 
 
 def _error(args, message: str) -> int:
@@ -670,6 +677,9 @@ def _cmd_sync(args, *, tag_warnings_shown: bool = False) -> int:
         def _progress(i, n, document_id, items):
             print(f"[{i}/{n}] {document_id} -> {items} items")
 
+        def _resent(i, n, document_id, items):   # the correction pass: i of the n chats compared
+            print(f"[{i}/{n}] {document_id} -> {items} items sent again")
+
         filtered = any(s.tags for s in sinks)
         overall_rc = 0
         if filtered and not tag_warnings_shown:
@@ -678,30 +688,49 @@ def _cmd_sync(args, *, tag_warnings_shown: bool = False) -> int:
         for sink_cfg in sinks:
             if multi:                            # attribute output to the sink when fanning out
                 print(f"--- sink: {sink_cfg.name} ---")
-            rc = _sync_one(args, cfg, sink_cfg, stores, effective, seen_targets, _progress)
+            rc = _sync_one(args, cfg, sink_cfg, stores, effective, seen_targets, _progress,
+                           _resent)
             overall_rc = max(overall_rc, rc)
         return overall_rc
 
 
 def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
               effective: EffectiveTags, seen_targets: dict[tuple, dict[str, str]],
-              progress) -> int:
+              progress, resent) -> int:
     """One sink of _cmd_sync: build and gate it (wiring.runner_for over `stores`, the log, cursor,
-    enrichment and approval stores), pull it, sync (or replay) it and print its lines; record its
-    summary, or its error, under the run's "sinks". `seen_targets` maps a bank (bank_of) to its
-    cursor namespaces in this run, each to the first sink of this run on it. Returns 2 when the sink failed in any way or
-    warned, else 0."""
+    enrichment and approval stores; a wiki maintainer's basket on the SSOT file), pull it, sync
+    (or replay) it and print its lines; record its summary, or its error, under the run's
+    "sinks". `seen_targets` maps a bank (bank_of) to its cursor
+    namespaces in this run, each to the first sink of this run on it. Returns 2 when the sink
+    failed in any way or warned, else 0."""
     log, cursor, enrich_store, approval_store = stores
     try:
         resolved, runner = wiring.runner_for(
             cfg, sink_cfg, log=log, cursor=cursor, enrich_store=enrich_store,
-            approval_store=approval_store, tag_error=effective.error, progress=progress)
-        wiring.pull(sink_cfg.name, runner.sink)      # a wiki: the forge's branch first
+            approval_store=approval_store, tag_error=effective.error, progress=progress,
+            resent=resent, db=_resolve_db(args))
+    except wiring.SinkSetupError as exc:
+        return _sink_error(args, sink_cfg.name, exc)
+    return _run_sink(args, sink_cfg, resolved, runner, effective, seen_targets)
+
+
+def _sink_error(args, name: str, exc: wiring.SinkSetupError) -> int:
+    """A sink of _cmd_sync that cannot be built, pulled or readied: its error printed and
+    recorded under the run's "sinks"; 2 (the other sinks still run)."""
+    say(exc.text)
+    args._run_details.setdefault("sinks", {})[name] = {"error": exc.text}
+    return 2                             # report + keep going so one bad sink can't block others
+
+
+def _run_sink(args, sink_cfg: SinkConfig, resolved, runner: SinkRunner,
+              effective: EffectiveTags, seen_targets: dict[tuple, dict[str, str]]) -> int:
+    """The rest of _sync_one, for the built sink of `runner`: pull it, ready it, sync (or
+    replay) it and print its lines."""
+    try:
+        _pull(args, sink_cfg.name, runner.sink)      # a wiki: the forge's branch
         wiring.ready(sink_cfg.name, runner.sink)     # a bank the sink may not create: there?
     except wiring.SinkSetupError as exc:
-        say(exc.text)
-        args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": exc.text}
-        return 2                         # report + keep going so one bad sink can't block others
+        return _sink_error(args, sink_cfg.name, exc)
     rc = 0
     stale = stale_tags(resolved.config.tags, effective.tags)
     if stale:                            # it runs: the filter works as written
@@ -729,17 +758,18 @@ def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
     details = args._run_details.setdefault("sinks", {})[sink_cfg.name] = asdict(summary)
     if stale:
         details["stale_tags"] = list(stale)
-    return max(rc, _print_summary(summary, sink_cfg.name, resolved.config.branch))
+    return max(rc, _print_summary(summary, sink_cfg.name))
 
 
-def _print_summary(summary: SyncSummary, name: str, branch: str | None) -> int:
-    """What one sink's sync did (`name`, its effective `branch` for a wiki's NOTE): the counts
-    line (_summary_line), the finish's lines (_print_finish), the approvals waiting, the
-    warnings, a `FAILED <id>: <reason>` line per failed chat and `FINISH FAILED: <error>`.
-    Returns 2 when a chat, a page, publishing or the finish failed, else 0."""
+def _print_summary(summary: SyncSummary, name: str) -> int:
+    """What one sink's sync did (`name`): the counts line (_summary_line), the finish's lines
+    (_print_finish), the approvals waiting, the warnings, a `FAILED <id>: <reason>` line per
+    failed chat, a `NOT PASSED ON <id>: <reason>` line per chat the sink never takes as it is
+    (`skipped`: no failure) and `FINISH FAILED: <error>`. Returns 2 when a chat, a page,
+    publishing or the finish failed, else 0."""
     print(_summary_line(summary))
     rc = 0
-    if summary.finish and _print_finish(summary.finish, branch):
+    if summary.finish and _print_finish(summary.finish):
         rc = 2                           # a page or publishing failed; the next run retries
     if summary.n_unapproved:
         print(f"  {summary.n_unapproved} conversation(s) await approval: "
@@ -748,6 +778,8 @@ def _print_summary(summary: SyncSummary, name: str, branch: str | None) -> int:
         print(f"  WARNING: {w}")
     for document_id, reason in summary.failed:
         say(coded(f"  FAILED {document_id}: {reason}", reason))
+    for document_id, reason in summary.skipped:
+        say(coded(f"  NOT PASSED ON {document_id}: {reason}", reason))
     if summary.n_failed:
         rc = 2
     if summary.finish_error is not None:
@@ -768,27 +800,49 @@ def _summary_line(summary: SyncSummary) -> str:
     return line
 
 
-def _print_finish(details: dict, branch: str | None = None) -> bool:
+def _print_finish(details: dict) -> bool:
     """Print what a sink's finish returned: a `PAGE FAILED <entry>` line per entry of its
-    `page_failures` (the wiki's pages that failed), then the other values as
-    `finish: key=value …`. Of what the wiki's publish added, `updated` is left out; after a
-    fallback (the push to the protected `branch`, the sink's effective one, refused) a NOTE line
-    names the pull request, opened or updated, and a `publish_error` is a `PUBLISH FAILED:
-    <error>` line instead. True if a page failed or publishing did."""
+    `page_failures` (the wiki's pages that failed), a `FACTS FILE <path>: <reason>` line per [path,
+    reason] of a wiki's `facts_files` (a facts file that cannot be read or written: the maintainer's
+    basket stops for the run), a `FACTS FAILED <page>: <reason>` line per [page, reason] of a wiki's
+    `facts_failed_pages` (the pages whose edits could not be had), a `FACTS DROPPED <page>:
+    <reason>` line per [page, reason] of its `facts_dropped_edits` (an invalid edit left out, the
+    page's other edits kept: no failure), a `FACTS ERROR <reason>` line for a wiki's `facts_error`
+    (the routing call failed) and a `NOT WRITTEN <path>: not spine's` line per path of its `foreign`
+    (a wiki's file a human adopted or whose front matter cannot be read: no failure) and, for a wiki
+    that accepts no chats and left some out (`chats_not_accepted` above 0), one `NOTE:
+    <wiki.chats_not_accepted>` line, then the other values as `finish: key=value …`. A
+    `publish_error` of the wiki's publish is a `PUBLISH FAILED: <error>` line. True if a page
+    failed, a facts file, the facts' routing or publishing did."""
     rest = dict(details)
     failures = rest.pop("page_failures", None) or []
+    facts_files = rest.pop("facts_files", None) or []
+    facts_failures = rest.pop("facts_failed_pages", None) or []
+    facts_dropped = rest.pop("facts_dropped_edits", None) or []
+    facts_error = rest.pop("facts_error", None)
+    foreign = rest.pop("foreign", None) or []
+    not_accepted = rest.pop("chats_not_accepted", None)
     error = rest.pop("publish_error", None)
-    updated = rest.pop("updated", False)
-    url = rest.get("pull_request")
     for entry in failures:
         say(coded(f"  PAGE FAILED {entry}", entry))
+    for path, reason in facts_files:
+        print(f"  FACTS FILE {path}: {reason}")
+    for page, reason in facts_failures:
+        print(f"  FACTS FAILED {page}: {reason}")
+    for page, reason in facts_dropped:
+        print(f"  FACTS DROPPED {page}: {reason}")
+    if facts_error is not None:
+        print(f"  FACTS ERROR {facts_error}")
+    for path in foreign:
+        print(f"  NOT WRITTEN {path}: not spine's")
+    if not_accepted:
+        refused = Message("wiki.chats_not_accepted", {"chats": not_accepted})
+        say(coded(f"  NOTE: {refused.text}", refused))
     print("  finish: " + " ".join(f"{k}={v}" for k, v in rest.items()))
-    if rest.get("fallback") and url:
-        print(f"  NOTE: push to {branch} refused (protected branch); "
-              f"{'updated' if updated else 'opened'} pull request {url}")
     if error is not None:
         print(f"  PUBLISH FAILED: {error}")
-    return bool(failures) or error is not None
+    return (bool(failures) or bool(facts_files) or bool(facts_failures)
+            or facts_error is not None or error is not None)
 
 
 def _cmd_wiki(args) -> int:
@@ -798,19 +852,21 @@ def _cmd_wiki(args) -> int:
     current enrichment (WikiSink.rewrite; --since: only chats enriched at or after that time).
     All then finish the wiki run as sync does (the pages, the derived files, one commit; another
     wiki first makes its copies equal to the home wiki's files). regen and relabel take --sink,
-    else the wiki that maintains pages (wiring.page_wiki: none or several is rc 2), and need
-    maintain_pages; rewrite is always the home wiki (wiring.wiki_sink), maintain_pages or not.
-    The wiki is resolved and checked like a sync's (another wiki with the home wiki's repo), and
-    needs [enrich] (its LLM writes the pages); every check comes before the first LLM call or
-    write, a --since without a time zone or unreadable (rc 2) first of all. With a
-    forge, the forge's branch is pulled first (a failure is `sink '<name>': <reason>`, rc 2)
-    and the run published as sync's is. rewrite prints `--- rewrite ---`, a line per chat file
-    (`[i/n] <chat_id> -> rewritten|unchanged|skipped|FAILED: <reason>`) and then
-    `rewrite: rewritten=… unchanged=… skipped=… failed=…`; a chat that failed is rc 2. A broken
-    wiki (its repo, an invalid topics.toml, a file that cannot be read) is `FINISH FAILED`,
-    rc 2; so is a page that failed and a publish that failed. Recorded as the run's "wiki": the
-    action, the sink (rewrite: and the --since given, or None) and finish's dict (or
-    `finish_error`)."""
+    else the wiki whose pages this instance builds (wiring.page_wiki: none or several is rc 2),
+    and need a wiki whose pages this instance builds (its _meta/wiki.toml); rewrite is always
+    the home wiki (wiring.wiki_sink), pages or not.
+    The wiki is resolved and checked like a sync's (another wiki with the home wiki's repo, its
+    _meta/wiki.toml: without it the wiki does not run), and needs [enrich] (its LLM writes the
+    pages); every check comes before the first LLM call or write, a --since without a time zone
+    or unreadable (rc 2) first of all. With a forge, the forge's branch is pulled first (a
+    failure is `sink '<name>': <reason>`, rc 2) and the run published as sync's is. rewrite
+    prints `--- rewrite ---`, a line per chat file (`[i/n] <chat_id> ->
+    rewritten|unchanged|skipped|not spine's|FAILED: <reason>`; a file a human adopted is never
+    written and counts as skipped) and then `rewrite: rewritten=… unchanged=… skipped=…
+    failed=…`; a chat that failed is rc 2. A broken wiki (its repo, an invalid topics.toml, a
+    file that cannot be read) is `FINISH FAILED`, rc 2; so is a page that failed and a publish
+    that failed. Recorded as the run's "wiki": the action, the sink (rewrite: and the --since
+    given, or None) and finish's dict (or `finish_error`)."""
     action = args.wiki_cmd
     if action == "regen" and bool(args.topics) == args.all:
         return _error(args, "wiki regen: name topics or pass --all")
@@ -830,15 +886,14 @@ def _cmd_wiki(args) -> int:
     if cfg.enrich is None:
         return _error(args, "wiki: needs [enrich] in spine.toml (the pages are written by the "
                             "LLM)")
-    if action != "rewrite" and not sink_cfg.maintain_pages:
-        # A wiki named by --sink: WikiSink's own refusal, before anything is read, pulled or
-        # written.
-        return _error(args, f"wiki {action}: this wiki does not maintain pages "
-                            f"(maintain_pages = false)")
     db = _resolve_db(args)
     with closing(EnrichStore(db)) as enrich_store:
-        resolved, sink = wiring.prepared_sink_for(cfg, sink_cfg, enrich_store=enrich_store)
-        wiring.pull(sink_cfg.name, sink)
+        _, sink = wiring.prepared_sink_for(cfg, sink_cfg, enrich_store=enrich_store)
+        if action != "rewrite" and sink.pages is None:
+            # A wiki named by --sink: WikiSink's own refusal, before anything is pulled or
+            # written.
+            return _error(args, f"wiki {action}: {NO_PAGES}")
+        _pull(args, sink_cfg.name, sink)
         record = {"action": action, "sink": sink_cfg.name}
         try:
             if action == "regen":
@@ -861,7 +916,7 @@ def _cmd_wiki(args) -> int:
             print(f"  FINISH FAILED: {record['finish_error']}")
             return 2
         except ValueError as exc:
-            # A topic without a page or with an own one; a wiki without maintain_pages.
+            # A topic without a page or with an own one.
             return _error(args, f"wiki {action}: {exc}")
     record["finish"] = dict(details)
     args._run_details["wiki"] = record
@@ -877,7 +932,7 @@ def _cmd_wiki(args) -> int:
               f"unchanged={shown['chats_unchanged']} skipped={shown.pop('rewrite_skipped')} "
               f"failed={len(failures)}")
         failed = bool(failures)
-    return 2 if _print_finish(shown, resolved.config.branch) or failed else 0
+    return 2 if _print_finish(shown) or failed else 0
 
 
 def _aware_time(text: str) -> tuple[datetime | None, str | None]:
@@ -901,18 +956,25 @@ def _rewrite_progress(i: int, n: int, chat_id: str, status: str) -> None:
 
 
 def _cmd_wiki_init(args) -> int:
-    """`spine wiki init` clones the forge repository of a wiki (--sink, else the home wiki) into
-    its repo, on its branch (spine.wiki.init.init_wiki); a repo that is a clone of it already is
-    left as it is. A wiki without a forge gets a fresh git repository in its repo
-    (init_local_wiki); a git repository there already is left as it is. Needs no [enrich] and no
-    maintain_pages, and does not check the repo as sync does (that refuses a missing one). rc 2:
-    a token that cannot be read, a clone that fails (one the forge refuses names the token's
-    source, wiring.token_source), a repo that is no clone of it (without a forge: no git
-    repository), each `sink '<name>': <reason>` (a failing file operation `sink '<name>': wiki
-    repo <repo>: <the OS's message>`). Recorded as the run's "wiki": the action, the sink and
-    the result ("cloned", "created" or "present")."""
+    """`spine wiki init` clones the forge repository of a wiki (--sink, else the home wiki;
+    wiring.wiki_sink) into its repo, on its branch (spine.wiki.init.init_wiki); a repo that is a
+    clone of it already is left as it is. A wiki without a forge gets a fresh git repository in its
+    repo (init_local_wiki); a git repository there already is left as it is. Needs no [enrich], and
+    does not check the repo as sync does (that refuses a missing one). Then the wiki gets its
+    settings (_init_settings): those a new _meta/wiki.toml would get (--accepts, _accepts_of, and
+    --pages) are checked first, before anything is cloned. rc 2: settings WikiSettings refuses
+    (`wiki init: <why>`), a token that cannot be read, a clone that fails (one the forge refuses
+    names the token's source, wiring.token_source), a repo that is no clone of it (without a forge:
+    no git repository), each `sink '<name>': <reason>` (a failing file operation `sink '<name>':
+    wiki repo <repo>: <the OS's message>`). Recorded as the run's "wiki": the action, the sink and
+    the result ("cloned", "created" or "present") and `settings` ("written" or "present")."""
     sink_cfg = wiring.wiki_sink(args._config, args.sink)
     name = sink_cfg.name
+    try:
+        new = WikiSettings(args._config.author, _accepts_of(args.accepts),
+                           pages=args.pages == "yes")
+    except WikiSettingsError as exc:
+        return _error(args, f"wiki init: {exc}")
     try:
         if sink_cfg.forge is None:
             result = init_local_wiki(Path(sink_cfg.repo))
@@ -928,14 +990,136 @@ def _cmd_wiki_init(args) -> int:
     except OSError as exc:
         # Making the folders or renaming the clone: the OS's message, with the repo.
         return _error(args, f"sink {name!r}: wiki repo {sink_cfg.repo}: {os_reason(exc)}")
-    args._run_details["wiki"] = {"action": "init", "sink": name, "result": result}
+    record = {"action": "init", "sink": name, "result": result}
+    args._run_details["wiki"] = record
     if result == "cloned":
         print(f"wiki init: cloned {sink_cfg.web_url} into {sink_cfg.repo}")
     elif result == "created":
         print(f"wiki init: created a git repository in {sink_cfg.repo}")
     else:
         print(f"wiki init: {sink_cfg.repo} is already set up")
+    return _init_settings(args, sink_cfg, new, pull=result == "present", record=record)
+
+
+def _accepts_of(text: str | None) -> tuple[str, ...] | None:
+    """What a wiki takes, from a comma-separated --accepts (`chats,facts`; blanks and empty
+    parts dropped, so "" is nothing); None when not given."""
+    if text is None:
+        return None
+    return tuple(part.strip() for part in text.split(",") if part.strip())
+
+
+def _init_settings(args, sink_cfg: SinkConfig, new: WikiSettings, *, pull: bool,
+                   record: dict) -> int:
+    """The settings of the wiki `sink_cfg` that `spine wiki init` has set up, built by
+    wiring.sink_for: a repo that was there already (`pull`) first brings the forge's branch in
+    (wiring.pull), so a settings file there is found. A _meta/wiki.toml that is there stays as
+    it is and counts, whatever `new` says (one that cannot be read or used is
+    wiring.present_settings' SinkSetupError, rc 2); else `new` is written: spine.toml's author as
+    the maintainer, accepts as --accepts gives it (default chats), pages as --pages gives it (yes
+    unless no) and agents = false. Either way it is committed and published (_commit_settings), so a
+    file an earlier call wrote but could not commit gets its commit now. `record` gets `settings`:
+    "present" or "written"."""
+    name = sink_cfg.name
+    resolved, sink = wiring.sink_for(args._config, sink_cfg)
+    if pull:
+        _pull(args, name, sink)
+    repo = Path(sink_cfg.repo)
+    settings = wiring.present_settings(sink_cfg)
+    if settings is not None:
+        record["settings"] = "present"
+        print(f"wiki init: {SETTINGS_FILE} is there (maintainer {settings.maintainer!r}, "
+              f"pages {'yes' if settings.pages else 'no'})")
+        return _commit_settings(args, resolved, sink)
+    settings = new
+    try:
+        write_settings(repo, settings)
+    except OSError as exc:
+        return _error(args, f"sink {name!r}: {SETTINGS_FILE}: {os_reason(exc)}")
+    record["settings"] = "written"
+    print(f"wiki init: wrote {SETTINGS_FILE} (maintainer {settings.maintainer!r}, "
+          f"pages {args.pages})")
+    return _commit_settings(args, resolved, sink)
+
+
+def _commit_settings(args, resolved, sink) -> int:
+    """Commit the wiki's _meta/wiki.toml alone (`spine: wiki settings`, the author spine.toml's)
+    when it differs from HEAD (changed or untracked: also a file an earlier call wrote but could
+    not commit; a sync never commits it), and publish as every change of the wiki is (the
+    sink's `publisher`: pushed; nothing without a publisher or when there is nothing to
+    publish); rc 2 when the commit fails (`sink '<name>': <why>`) or publishing does. The wiki
+    keeps its commit (`sink '<name>': _meta/wiki.toml committed, but publish failed: <why>`: the
+    next run publishes it)."""
+    name = resolved.config.name
+    args._wikis.append(sink)                 # its publish may merge: _facts_kept names that
+    try:
+        commit_file(sink.repo, SETTINGS_FILE, SETTINGS_SUBJECT, author=resolved.commit_author)
+    except WikiRepoError as exc:
+        return _error(args, f"sink {name!r}: {exc}")
+    publisher = sink.publisher
+    try:
+        published = {} if publisher is None else publisher.publish()
+    except WikiRepoError as exc:
+        return _error(args, f"sink {name!r}: {SETTINGS_FILE} committed, but publish "
+                            f"failed: {exc}")
+    if published.get("pushed"):
+        print(f"  pushed to {published['pushed']}")
     return 0
+
+
+def _cmd_wiki_settings(args) -> int:
+    """`spine wiki settings` shows or changes the settings of a wiki (--sink, else the home
+    wiki; wiring.wiki_sink), its _meta/wiki.toml. The wiki is built by wiring.sink_for (as
+    `spine delete` builds it, its repo and forge checked). Without an option it
+    prints the settings as the working copy holds them, one `key = value` line each. With
+    options (--maintainer, --accepts, --pages, --agents) the forge's branch is pulled first, and
+    only the maintainer (spine.toml's author) may change them (`wiki.not_maintainer`); the new
+    settings are checked as a settings file is (WikiSettings), written, committed and published
+    (_commit_settings), and printed after `wiki settings: _meta/wiki.toml written|unchanged`; an
+    unchanged file is committed and published all the same where git does not hold it yet. rc 2
+    without a settings file (`wiki.settings_missing`), with one that cannot be read or used, for
+    a value it refuses, or when the commit or publishing fails. Recorded as the run's "wiki":
+    the action, the sink and the result ("shown", "written" or "unchanged")."""
+    cfg = args._config
+    sink_cfg = wiring.wiki_sink(cfg, args.sink)
+    changes = {key: value for key, value in (
+        ("maintainer", args.maintainer),
+        ("accepts", _accepts_of(args.accepts)),
+        ("pages", None if args.pages is None else args.pages == "yes"),
+        ("agents", None if args.agents is None else args.agents == "yes")) if value is not None}
+    resolved, sink = wiring.sink_for(cfg, sink_cfg)
+    record = {"action": "settings", "sink": sink_cfg.name}
+    args._run_details["wiki"] = record
+    if changes:
+        _pull(args, sink_cfg.name, sink)
+    settings = wiring.wiki_settings(sink_cfg)
+    if not changes:
+        record["result"] = "shown"
+        _print_settings(settings)
+        return 0
+    if cfg.author != settings.maintainer:
+        refused = Message("wiki.not_maintainer", {"maintainer": settings.maintainer,
+                                                  "author": cfg.author})
+        return _error(args, coded(f"wiki settings: {refused.text}", refused))
+    try:
+        new = replace(settings, **changes)
+    except WikiSettingsError as exc:
+        return _error(args, f"wiki settings: {exc}")
+    try:
+        written = write_settings(Path(sink_cfg.repo), new)
+    except OSError as exc:
+        return _error(args, f"sink {sink_cfg.name!r}: {SETTINGS_FILE}: {os_reason(exc)}")
+    record["result"] = "written" if written else "unchanged"
+    print(f"wiki settings: {SETTINGS_FILE} {record['result']}")
+    _print_settings(new)
+    return _commit_settings(args, resolved, sink)
+
+
+def _print_settings(settings: WikiSettings) -> None:
+    """The settings as the file holds them, `key = value` per line (no comment)."""
+    for line in dump_settings(settings).splitlines():
+        if not line.startswith("#"):
+            print(line)
 
 
 def _cmd_wiki_edit(args) -> int:
@@ -1017,19 +1201,18 @@ def _cmd_wiki_edit(args) -> int:
 
 
 def _cmd_delete(args) -> int:
-    """Delete whole chats from the SSOT and from every targeted sink that can delete. Without
-    --yes only a preview is printed (rc 2). Every chat id is checked before anything is touched
-    (an unknown one: rc 2). A wiki is checked as far as deleting needs
-    (wiring._prepare_wiki_forge: the repo, the token, the forge); with --yes, every sink with a
+    """Delete whole chats from the SSOT and from every targeted sink that can delete. Without --yes
+    only a preview is printed (rc 2). Every chat id is checked before anything is touched (an
+    unknown one: rc 2). A wiki is checked as far as deleting needs (wiring._prepare_wiki_forge: the
+    repo, the token, the forge); with --yes, every sink that can delete (a `delete` hook) and has a
     `pull` hook (a wiki) is pulled once before anything is deleted; either failing stops the
-    command before it touches the SSOT or any sink. Then each chat is deleted (delete_document);
-    one whose sink fails does not stop the others. A chat leaves the SSOT only once every
-    configured sink that can delete has deleted it in this run: after a failed sink or a --sink
-    run it stays on the delete list with its events, the run ends with rc 2 and the line
-    `re-run to finish: <ids>`, and a re-run finishes it. Without sinks, --ssot-only deletes
-    from the SSOT alone; it is refused with sinks. The run's "delete" details hold one entry
-    per chat: its id, `purged`, the status per sink and the `pending` deleting sinks (failed or
-    not touched). A pull request that published a deletion is named on the wiki's status line."""
+    command before it touches the SSOT or any sink. Then each chat is deleted (delete_document); one
+    whose sink fails does not stop the others. A chat leaves the SSOT only once every configured
+    sink that can delete has deleted it in this run: after a failed sink or a --sink run it stays on
+    the delete list with its events, the run ends with rc 2 and the line `re-run to finish: <ids>`,
+    and a re-run finishes it. Without sinks, --ssot-only deletes from the SSOT alone; it is refused
+    with sinks. The run's "delete" details hold one entry per chat: its id, `purged`, the status per
+    sink and the `pending` deleting sinks (failed or not touched)."""
     cfg = getattr(args, "_config", None)
     has_sinks = cfg is not None and bool(cfg.sinks)
     if args.ssot_only and has_sinks:
@@ -1061,6 +1244,7 @@ def _cmd_delete(args) -> int:
         log = stack.enter_context(closing(EventLog(db)))
         enrichments = stack.enter_context(closing(EnrichStore(db)))
         approvals = stack.enter_context(closing(ApprovalStore(db)))
+        facts = stack.enter_context(closing(FactStore(db)))
         try:
             # delete_document's own first checks, for every chat before the first is touched
             # and before a pull reaches out to a forge.
@@ -1072,14 +1256,15 @@ def _cmd_delete(args) -> int:
                 return _preview_delete(log, branch_ids, sink_cfgs, dict(sinks), unreachable,
                                        untouched)
             for name, sink in sinks:
-                wiring.pull(name, sink)
+                if getattr(sink, "delete", None) is not None:      # delete writes only there
+                    _pull(args, name, sink)
             deleted_at = datetime.now(UTC).isoformat()
             chats = []
             for document_id in document_ids:
                 report = delete_document(document_id, log=log, sinks=sinks, deleted_at=deleted_at,
                                          enrichments=enrichments, approvals=approvals,
-                                         every_sink=not untouched)
-                chats.append(_deleted_chat(report, sinks, untouched))
+                                         facts=facts, every_sink=not untouched)
+                chats.append(_deleted_chat(report, untouched))
         except (LookupError, RuntimeError) as exc:   # UnknownDocument, V1Database: coded
             return _error(args, coded(f"delete: {exc}", exc))
     args._run_details["delete"] = {"chats": chats}
@@ -1092,18 +1277,14 @@ def _cmd_delete(args) -> int:
     return 0
 
 
-def _deleted_chat(report: DeleteReport, sinks: list[tuple[str, object]],
-                  untouched: list[str]) -> dict:
+def _deleted_chat(report: DeleteReport, untouched: list[str]) -> dict:
     """Print what delete_document did with one chat and return its entry of the run's details:
     the sinks that failed and the deleting sinks this run did not touch are `pending`."""
     kept = "" if report.purged else " (kept on the delete list until every sink has deleted)"
     print(f"{report.document_id}: events_purged={report.n_events_purged} "
           f"branches={len(report.branch_ids)}{kept}")
-    pull_requests = {name: getattr(sink, "last_publish", {}).get("pull_request")
-                     for name, sink in sinks}
     for name, status in report.sinks.items():
-        url = pull_requests.get(name) if status == "deleted" else None
-        print(f"  {name}: {status}" + (f" (pull request: {url})" if url else ""))
+        print(f"  {name}: {status}")
     return {"document_id": report.document_id, "purged": report.purged,
             "sinks": dict(report.sinks), "pending": report.failed + list(untouched)}
 
@@ -1285,7 +1466,7 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     errors = [e for e in (_chat_error("reject", d, log) for d in ids) if e is not None]
     if errors:
         return _error(args, "\n".join(errors))
-    wiring.pull(name, runner.sink)
+    _pull(args, name, runner.sink)
     now = datetime.now(UTC).isoformat()
     delete = getattr(runner.sink, "delete", None)
     failed: list[str] = []
@@ -1305,9 +1486,106 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
             failed.append(document_id)
             print(f"rejected {document_id}: removal failed: {exc_text(exc)}")
         else:
-            print(f"rejected {document_id}: removed from {name}")
+            status = deleted_status(runner.sink)
+            print(f"rejected {document_id}: removed from {name}"
+                  + status.removeprefix("deleted"))
     if failed:
         print("re-run reject to retry the removal (the chat stays rejected)")
+        return 2
+    return 0
+
+
+def _facts_sink(args) -> SinkConfig:
+    """The wiki sink named by --sink whose facts this instance decides (decides_facts_in: facts
+    in its accepts, its maintainer spine.toml's author); SinkSetupError (`facts: …`) when it is
+    unknown or no such wiki (a former maintainer's proposals stay in its SSOT, unseen)."""
+    cfg = args._config
+    [sink_cfg] = wiring.select_sinks(cfg, args.sink, "facts")
+    if sink_cfg.provider != "wiki" or not decides_facts_in(Path(sink_cfg.repo), cfg.author):
+        raise wiring.SinkSetupError(
+            f"facts: {sink_cfg.name} is no wiki whose facts this instance decides (facts in "
+            f"accepts, maintainer = {cfg.author})")
+    return sink_cfg
+
+
+def _cmd_facts_list(args) -> int:
+    """`spine facts list`: one line per open proposal of the wiki, as FactStore.open
+    orders them: `<id>  <page>  <topic key> = <value>[ +N]  <day of the newest chat>`."""
+    sink_cfg = _facts_sink(args)
+    with closing(FactStore(_resolve_db(args), readonly=True)) as store:
+        proposals = store.open(sink_cfg.name)
+    for proposal in proposals:
+        newest = max((e.fact.chat_date for e in proposal.entries), default="")[:10]
+        print(f"{proposal.id}  {proposal.page}  {decide.summary(proposal)}  {newest}")
+    return 0
+
+
+def _cmd_facts_show(args) -> int:
+    """`spine facts show ID`: the proposal's page, its facts (`fact <id>: ` and
+    decide.fact_line, the id for `reject --fact`), the LLM's reason and the edit as a diff with 5
+    lines of context against the page in the clone as it is (nothing pulled), or `the place
+    changed`. rc 2 for an unknown id or a page that cannot be read."""
+    sink_cfg = _facts_sink(args)
+    with closing(FactStore(_resolve_db(args), readonly=True)) as store:
+        try:
+            proposal = decide.get(store, sink_cfg, args.id)
+            lines = decide.diff(sink_cfg, proposal)
+        except decide.FactsError as exc:
+            return _error(args, str(exc))
+    print(f"proposal {proposal.id}: {proposal.page}")
+    for entry in proposal.entries:
+        print(f"fact {entry.id}: {decide.fact_line(entry)}")
+    print(f"reason: {proposal.reason}")
+    if lines is None:
+        print("the place changed")
+    for sign, line in lines or ():
+        print("…" if sign == "@" else sign + line)
+    return 0
+
+
+def _cmd_facts_decide(args) -> int:
+    """`spine facts confirm|reject|release ID…`: decide each proposal in turn (decide.confirm,
+    decide.reject, decide.release), one line each, `<id>: <outcome>[ (<message>)]` or
+    `<id>: <error>`; rc 2 if one failed. `reject ID --fact N [--fact M…]` rejects only those
+    facts of the one proposal ID, its other facts go back to be matched again. Recorded as the
+    run's "facts":
+    the action, the sink, the ids (and `facts`, if given) and those of each outcome and the
+    `failed` ones; the errors are the run's `error`."""
+    sink_cfg = _facts_sink(args)
+    cfg, action = args._config, args.facts_cmd
+    facts = getattr(args, "fact", None) or []
+    if facts and len(set(args.ids)) != 1:
+        return _error(args, "facts: --fact takes one proposal ID")
+    author = author_of(cfg.author, cfg.author_email)
+    ids = list(dict.fromkeys(args.ids))
+    record = {"action": action, "sink": sink_cfg.name, "ids": ids, "confirmed": [],
+              "rejected": [], "changed": [], "released": [], "failed": []}
+    if facts:
+        record["facts"] = facts
+    args._run_details["facts"] = record
+    errors: list[str] = []
+    with closing(FactStore(_resolve_db(args))) as store:
+        for proposal_id in ids:
+            try:
+                if action == "confirm":
+                    decided = decide.confirm(cfg, sink_cfg, store, proposal_id, author=author)
+                elif action == "release":
+                    decided = decide.release(sink_cfg, store, proposal_id)
+                else:
+                    decided = decide.reject(sink_cfg, store, proposal_id, facts=facts)
+            except (decide.FactsError, wiring.SinkSetupError) as exc:
+                # A token that cannot be read (wiring.SinkSetupError) fails this id like any
+                # other error; the others still run.
+                record["failed"].append(proposal_id)
+                text = exc.text if isinstance(exc, wiring.SinkSetupError) else str(exc)
+                errors.append(coded(f"{proposal_id}: {text}", text))
+                say(errors[-1])
+                continue
+            record[decided.outcome].append(proposal_id)
+            note = f" ({decided.message})" if decided.message else ""
+            print(f"{proposal_id}: {decided.outcome}{note}")
+    if errors:
+        args._run_details["error"] = coded("\n".join(errors), *errors)
         return 2
     return 0
 
@@ -1548,11 +1826,38 @@ def _cmd_check(args) -> int:
 def _command(args) -> int:
     """Run the command's args.func. A SinkSetupError it raises (a sink, or the LLM client of
     [enrich], cannot be set up) ends the command as _error does: its text printed (say: with the
-    JSON line of a coded one) and kept as the run's `error`, rc 2."""
+    JSON line of a coded one) and kept as the run's `error`, rc 2. Then, also when it raised,
+    each facts file whose merge conflict took this side is named (_facts_kept): rc 2."""
     try:
-        return args.func(args)
+        rc = args.func(args)
     except wiring.SinkSetupError as exc:
-        return _error(args, exc.text)
+        rc = _error(args, exc.text)
+    finally:
+        kept = _facts_kept(args)
+    return max(rc, 2) if kept else rc
+
+
+def _pull(args, name: str, sink) -> None:
+    """wiring.pull, with the sink kept for _facts_kept: a pull, and a later publish, may merge."""
+    args._wikis.append(sink)
+    wiring.pull(name, sink)
+
+
+def _facts_kept(args) -> bool:
+    """Name each facts file whose merge conflict took this side (Publisher.facts_kept: in a pull
+    or a push retry of the wikis the command pulled or published) once: a `WARNING:
+    <wiki.facts_kept>` line and a warning of the run. Whether there was one."""
+    kept: list[str] = []
+    for sink in args._wikis:
+        publisher = getattr(sink, "publisher", None)
+        if publisher is not None:
+            kept += publisher.facts_kept
+            publisher.facts_kept.clear()
+    for path in sorted(set(kept)):
+        warning = coded_text(Message("wiki.facts_kept", {"path": path}))
+        say(coded(f"WARNING: {warning}", warning))
+        args._run_details.setdefault("warnings", []).append(warning)
+    return bool(kept)
 
 
 def _run_recorded(args, func: Callable[[argparse.Namespace], int]) -> int:
@@ -1732,14 +2037,16 @@ def _build_parser() -> argparse.ArgumentParser:
     pj.add_argument("document_ids", nargs="+", metavar="DOCUMENT_ID")
     add_manual_sink(pj, _cmd_reject)
 
-    pw = command("wiki", help="set up a wiki's repo, rebuild the wiki's topic "
-                              "pages, relabel or rewrite its chat files, or edit a summary in "
-                              "the home wiki (needs a wiki sink; regen, relabel and "
+    pw = command("wiki", help="set up a wiki's repo, show or change its settings, rebuild the "
+                              "wiki's topic pages, relabel or rewrite its chat files, or edit a "
+                              "summary in the home wiki (needs a wiki sink; regen, relabel and "
                               "rewrite need [enrich])")
     wiki_sub = pw.add_subparsers(dest="wiki_cmd", required=True,
-                                 metavar="{init,regen,relabel,rewrite,edit}")
+                                 metavar="{init,settings,regen,relabel,rewrite,edit}")
+    yes_no = ("yes", "no")
 
-    def wiki_command(name, func=_cmd_wiki, sink="the wiki that maintains pages", **kwargs):
+    def wiki_command(name, func=_cmd_wiki, sink="the wiki whose pages this instance builds",
+                     **kwargs):
         sp = wiki_sub.add_parser(name, allow_abbrev=False, **kwargs)
         if sink:
             sp.add_argument("--sink", default=None, metavar="NAME",
@@ -1748,10 +2055,31 @@ def _build_parser() -> argparse.ArgumentParser:
         sp.set_defaults(func=func)
         return sp
 
-    wiki_command("init", func=_cmd_wiki_init, sink="the home wiki",
-                 help="clone the wiki's forge repository (web_url) into its repo, on its branch, "
-                      "with the token in git's environment only; without a forge, git init its "
-                      "repo; a repo already set up is left as it is")
+    pi = wiki_command("init", func=_cmd_wiki_init,
+                      sink="the home wiki",
+                      help="clone the wiki's forge repository (web_url) into its repo, on its "
+                           "branch, with the token in git's environment only; without a forge, "
+                           "git init its repo; a repo already set up is left as it is; a wiki "
+                           "without _meta/wiki.toml gets one (you as its maintainer), committed "
+                           "and pushed")
+    pi.add_argument("--accepts", default="chats", metavar="LIST",
+                    help="a new _meta/wiki.toml: what the wiki takes, comma-separated: chats, "
+                         "facts (default chats; empty: nothing)")
+    pi.add_argument("--pages", choices=yes_no, default="yes",
+                    help="a new _meta/wiki.toml: whether you build the wiki's topic pages "
+                         "(default yes)")
+    ps = wiki_command("settings", func=_cmd_wiki_settings,
+                      sink="the home wiki",
+                      help="show the wiki's settings (_meta/wiki.toml); with options, change "
+                           "them (only their maintainer), commit and push")
+    ps.add_argument("--maintainer", default=None, metavar="NAME",
+                    help="hand the wiki over: who builds its pages and changes its settings")
+    ps.add_argument("--accepts", default=None, metavar="LIST",
+                    help="what the wiki takes, comma-separated: chats, facts (empty: nothing)")
+    ps.add_argument("--pages", choices=yes_no, default=None,
+                    help="whether the maintainer builds topic pages")
+    ps.add_argument("--agents", choices=yes_no, default=None,
+                    help="whether agents may write pages")
 
     pg = wiki_command("regen", help="rebuild topic pages from all their chats through the LLM "
                                     "(edited summaries flow in)")
@@ -1763,7 +2091,7 @@ def _build_parser() -> argparse.ArgumentParser:
                                  "enrichment (splits kept), then run the wiki")
     pr = wiki_command("rewrite", sink=None,
                       help="rewrite every chat file of the home wiki from its current "
-                           "enrichment (the old text committed first, ticks and splits kept), "
+                           "enrichment (the old text committed first, splits kept), "
                            "then run the wiki")
     pr.add_argument("--since", default=None, metavar="WHEN",
                     help="only chats enriched at or after WHEN (ISO 8601 with a time zone)")
@@ -1775,6 +2103,44 @@ def _build_parser() -> argparse.ArgumentParser:
                     help="the new body, UTF-8 (`-`: read it from stdin)")
     pe.add_argument("--fingerprint", default=None, metavar="FP",
                     help="write only if the file's content_fingerprint is FP")
+
+    pf = command("facts", help="decide the facts proposed for a wiki whose facts this instance "
+                               "decides (facts in its accepts, you its maintainer): list and "
+                               "show them, confirm (write the edit into the wiki and push it), "
+                               "reject them or release them to be matched again")
+    facts_sub = pf.add_subparsers(dest="facts_cmd", required=True,
+                                  metavar="{list,show,confirm,reject,release}")
+
+    def facts_command(name, func, **kwargs):
+        sp = facts_sub.add_parser(name, allow_abbrev=False, **kwargs)
+        sp.add_argument("--sink", required=True, metavar="NAME",
+                        help="the wiki sink whose facts this instance decides")
+        add_common(sp)
+        sp.set_defaults(func=func)
+        return sp
+
+    facts_command("list", _cmd_facts_list,
+                  help="the open proposals: id, page, fact, the day of the newest chat")
+    pf_show = facts_command("show", _cmd_facts_show,
+                            help="a proposal: its facts with their chats, the reason and the "
+                                 "edit against the page as the clone has it")
+    pf_show.add_argument("id", type=int, metavar="ID")
+    for name, help_text in (
+            ("confirm", "write each proposal's edit into the wiki: pull, commit the page "
+                        "(needs author in spine.toml), push to the branch (a local wiki: "
+                        "commit only); a clone with work origin lacks is refused: run spine "
+                        "sync first"),
+            ("reject", "drop each proposal; its facts are not proposed again unless a chat "
+                       "changes them; the wiki is not touched"),
+            ("release", "match again: drop each proposal and put its facts back for the next "
+                        "run to match against the page anew; the wiki is not touched")):
+        sp = facts_command(name, _cmd_facts_decide, help=help_text)
+        sp.add_argument("ids", nargs="+", type=int, metavar="ID")
+        if name == "reject":
+            sp.add_argument("--fact", type=int, action="append", metavar="N",
+                            help="reject only the fact N of the one proposal ID (`show` names "
+                                 "its facts; repeat for more); its other facts go back to be "
+                                 "matched again")
 
     pc = command("docs", help="list chats: document_id, source, last ts, events, title")
     pc.add_argument("--match", default=None, metavar="TEXT",
@@ -1800,6 +2166,11 @@ def _build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _only_reads(args) -> bool:
+    """A recorded command that only reads and so writes no run: `spine facts list|show`."""
+    return args.cmd == "facts" and getattr(args, "facts_cmd", None) in ("list", "show")
+
+
 def main(argv=None) -> int:
     """Parse `argv`, load the config and run the command: a recorded one (_RECORDED_COMMANDS)
     inside its run record. A config error and a database the command cannot use end it with
@@ -1815,10 +2186,11 @@ def main(argv=None) -> int:
         # restore says it itself, unless it restores the part config, which replaces it.
         args._config, args._config_error = None, exc
     args._run_details = {}
+    args._wikis = []                     # the wikis pulled or published (_pull, _facts_kept)
     # A database the command cannot use (a folder, not SQLite, read-only, locked, ...) ends it
     # with one line wherever it shows, also while the run log is opened.
     try:
-        if args.cmd in _RECORDED_COMMANDS:
+        if args.cmd in _RECORDED_COMMANDS and not _only_reads(args):
             return _run_recorded(args, _command)
         return _command(args)
     except sqlite3.Error as exc:

@@ -20,7 +20,8 @@ from spine.cli import main                                      # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine.messages import Message                              # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
-from spine.wiki.chatfile import FrontMatterError, replace_body  # noqa: E402
+from spine.wiki.chatfile import replace_body                    # noqa: E402
+from spine.wiki.frontmatter import FrontMatterError             # noqa: E402
 from spine.wiki.git import WikiRepoError                        # noqa: E402
 from spine.wiki.versions import ChatVersion, ChatVersions       # noqa: E402
 from spine_app import actions                                   # noqa: E402
@@ -32,8 +33,8 @@ from spine_app.web import chats as chats_web, filters  # noqa: E402
 from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
                             notes, parse, posts_to)
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
-from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
-from tests.wiki_helpers import git, init_repo                   # noqa: E402
+from tests.helpers import AUTHOR_LINE, ingest_copy, make_event, needs_git  # noqa: E402
+from tests.wiki_helpers import git, init_repo, write_wiki_settings  # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, TIMEOUT, app, body_field,  # noqa: E402,F401
                                client, in_english, runner, secret, wait_until)
 
@@ -44,11 +45,13 @@ LORA_ID = "perplexity:f5d5ca46716c5213da2bded301e96a09"   # "How Creating a LoRA
 BASE_TITLE = "Wie kann ich aus Perplexity meine Chats exportieren?"
 LORA_TITLE = "How Creating a LoRA for Image Generating AI Works"
 
-SOURCE = 'db = "spine.db"\n[[sources]]\npath = "chats"\nformat = "claude-chat"\n'
+# A source, and the author a wiki sink needs.
+SOURCE = ('db = "spine.db"\n' + AUTHOR_LINE
+          + '[[sources]]\npath = "chats"\nformat = "claude-chat"\n')
 AUTO = ('\n[hindsight.main]\nurl = "http://h:1"\n'
         '[sinks.main]\nprovider = "hindsight"\nhindsight = "main"\nbank = "main"\n')
 HOME = ('\n[sinks.home]\nprovider = "wiki"\nrepo = "wikis/home"\n'
-        'home = true\nmaintain_pages = false\n')
+        'home = true\n')
 ENRICH = '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\ntags = "tags.txt"\n'
 SAVED = "Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf."
 HELD = ("Gerade läuft eine andere kurze Aktion, etwa eine Sicherung oder eine Vorschau; bitte "
@@ -80,7 +83,7 @@ def wiki(inst):
         put_enrichment(db, log, BASE_ID, topics=("ai/topic-layer",))
     finally:
         log.close()
-    init_repo(inst.home / "wikis" / "home")
+    write_wiki_settings(init_repo(inst.home / "wikis" / "home"), pages=False)
     (inst.home / "tags.txt").write_text("ai\n", encoding="utf-8")
     _config(inst, HOME, AUTO, ENRICH)
     assert main(["sync", "--sink", "home", "--config", str(inst.config_path)]) == 0

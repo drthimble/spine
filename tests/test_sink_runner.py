@@ -14,6 +14,8 @@ from spine.sink.base import SinkDocument
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
 from spine.sink.runner import Gate, SinkRunner, Verdict, render_items
+from spine.messages import Message, messages_of
+from spine.wiki.chatfile import ChatNotDeliverable
 from spine.schema import compute_document_id
 from spine.schema import finalize, RawEvent
 from tests.enrich_helpers import put_enrichment
@@ -31,7 +33,7 @@ ING = "2026-06-06T00:00:00+00:00"
 
 
 def _runner(db, log, sink, close_after, *, enriched: bool = False, manual: str | None = None,
-            progress=None, async_sources=None, **kw) -> SinkRunner:
+            progress=None, resent=None, async_sources=None, **kw) -> SinkRunner:
     """A SinkRunner (provider "hindsight") over `log` and a CursorStore of `db`, its Gate made
     with the keywords `kw`; `enriched`: the gate waits for a current enrichment and reads the
     tags from an EnrichStore of `db`; `manual`: approval = "manual" for the sink of that name
@@ -44,7 +46,8 @@ def _runner(db, log, sink, close_after, *, enriched: bool = False, manual: str |
     if manual is not None:
         kw = dict(approvals=ApprovalGate(log, close_after(ApprovalStore(db)), manual), **kw)
     return SinkRunner(log, close_after(CursorStore(db)), sink, provider="hindsight",
-                      gate=Gate(log, **kw), progress=progress, async_sources=async_sources)
+                      gate=Gate(log, **kw), progress=progress, resent=resent,
+                      async_sources=async_sources)
 
 
 def test_sync_upserts_one_document_for_linear_chat(tmp_path, close_after):
@@ -1183,9 +1186,13 @@ class _SyncingSink(FakeSink):
         self.compared: list[tuple[str, str]] = []
         self.listing_error: Exception | None = None
         self.broken: str | None = None
+        self.not_spines: set[str] = set()       # chats whose home file a person adopted
 
     def render_chat(self, document_id, events, tags=()):
         self.rendered.append(document_id)
+        if document_id in self.not_spines:
+            raise ChatNotDeliverable(document_id, Message("chat_file.not_spines",
+                                                          {"path": "chats/x.md"}))
         return [SinkDocument(f"{document_id}#summary", self.texts.get(document_id, "v1"), None,
                              None, tuple(tags))]
 
@@ -1227,6 +1234,29 @@ def test_sync_delivered_resends_a_chat_whose_document_differs(tmp_path, close_af
     assert sink.compared == [(doc, _sha("v1"))]          # the stored hash, by chat id
     assert sink.async_by_doc == {f"{doc}#summary": False}
     assert s.finish_error is None
+    log.close()
+
+
+def test_a_chat_not_deliverable_is_named_once_and_not_retried(tmp_path, close_after):
+    """render_chat refuses the chat for good (ChatNotDeliverable: the home wiki's file is a
+    person's): no failure and not on the retry list; the delivery loop names it once in
+    `skipped`, the correction pass never (it would on every run)."""
+    db = tmp_path / "t.db"
+    log, sink = EventLog(db), _SyncingSink()
+    runner = _runner(db, log, sink, close_after)
+    ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    sink.not_spines.add(doc)
+    s = runner.sync()
+    assert (s.n_items, s.n_failed, s.failed) == (0, 0, [])
+    [(skipped, reason)] = s.skipped
+    assert skipped == doc and reason.startswith("the home wiki's chat file chats/x.md is not ")
+    assert [m.code for m in messages_of(reason)] == ["chat_file.not_spines"]
+    assert runner.cursor.pending_get("hindsight", sink.namespace) == set()
+    sink.bank[f"{doc}#summary"] = "an older summary"       # the bank holds one from before
+    s = runner.sync()
+    assert (s.skipped, s.n_failed, s.n_synced) == ([], 0, 0)
+    assert sink.rendered == [doc, doc] and sink.calls == 0
     log.close()
 
 
@@ -1333,6 +1363,41 @@ def test_a_resend_counts_as_pushed_for_the_waiting_warning(tmp_path, close_after
     assert (s.n_items, s.n_deferred, s.n_synced, s.warnings) == (0, 1, 1, [])
     s = runner.sync()                          # nothing re-sent either: the warning is back
     assert (s.n_synced, s.warnings) == (0, ["1 wait for home wiki"])
+    log.close()
+
+
+def test_sync_delivered_reports_a_chat_sent_again(tmp_path, close_after):
+    seen = []
+    log, sink, runner, doc = _delivered_once(tmp_path, close_after,
+                                             resent=lambda *row: seen.append(row))
+    assert runner.sync().n_synced == 0
+    assert seen == []                          # delivered, then compared and equal: no line
+    sink.texts[doc] = "v2"
+    assert runner.sync().n_synced == 1
+    assert seen == [(1, 1, doc, 1)]            # (index, chats to compare, chat, items sent)
+    log.close()
+
+
+def test_sync_delivered_counts_the_chats_it_compares(tmp_path, close_after):
+    """The index is the chat's place among the chats the pass compares, so the lines of a long
+    pass tell how far it is; a chat that needs nothing sent prints none."""
+    db = tmp_path / "t.db"
+    log, sink, seen = _two_docs(db), _SyncingSink(), []          # s:med, s:gar
+    runner = _runner(db, log, sink, close_after, resent=lambda *row: seen.append(row))
+    assert runner.sync().n_items == 2
+    sink.texts["s:med"] = "v2"
+    assert runner.sync().n_synced == 1
+    assert seen == [(2, 2, "s:med", 1)]
+    log.close()
+
+
+def test_sync_delivered_reports_a_failing_chat(tmp_path, close_after):
+    seen = []
+    log, sink, runner, doc = _delivered_once(tmp_path, close_after,
+                                             resent=lambda *row: seen.append(row))
+    sink.broken = "boom"
+    assert runner.sync().n_failed == 1
+    assert seen == [(1, 1, doc, 0)]
     log.close()
 
 

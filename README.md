@@ -1,11 +1,17 @@
 # <img src="spine_app/web/static/spine-day.svg" alt="" width="72" align="absmiddle"> Spine
 
-**Spine** collects your chats with AI tools (ChatGPT, claude.ai, Claude Code, Perplexity, Hermes,
-OpenWebUI) into one append-only SQLite log, the **SSOT**, and passes them on to **sinks**:
-[Hindsight](https://github.com/hindsightai/hindsight) memory banks that an agent recalls from,
-and git [wikis](docs/wiki.md): your home wiki, one on a Forgejo, GitLab or GitHub forge, one
-shared with others. An optional LLM [enrichment](docs/enrichment.md) gives every chat a title,
-tags, topics and a summary; the tags route chats to sinks, and the wikis are built from the summaries.
+**Spine turns your AI chat history into a memory you own.** It imports your chats from ChatGPT,
+claude.ai, Claude Code, Perplexity, Hermes and OpenWebUI into one append-only SQLite log on your
+computer. From there it feeds [Hindsight](https://github.com/hindsightai/hindsight) memory
+banks, which your agents recall from, and git [wikis](docs/wiki.md) in Markdown that an LLM
+writes from your chats.
+
+Claude Code deletes its session logs after about 30 days; Spine keeps them.
+
+The log is the **SSOT**, the banks and wikis are its **sinks**: your home wiki, one on a Forgejo,
+GitLab or GitHub forge, one shared with others. An optional LLM
+[enrichment](docs/enrichment.md) gives every chat a title, tags, topics and a summary; the tags
+route chats to sinks, and the wikis are built from the summaries.
 
 The **local app** `spine-app` runs all of it from the browser, in English or German: it sets up
 `spine.toml` through forms, runs updates, and shows the approvals and the chats.
@@ -24,7 +30,12 @@ See [the app](docs/app.md).
   rebuilds. A forked chat keeps every branch. Ingesting the same export twice adds nothing.
 - **Where an LLM runs.** Ingest and the sync into Hindsight call none (Hindsight extracts
   with its own). The enrichment calls one per chat, and a wiki that maintains topic
-  pages writes them through the same LLM when it syncs.
+  pages writes them through the same LLM when it syncs. In a wiki every page says in its `author`
+  line whose it is (a person, a chat, a topic, an agent); Spine writes only its own files and
+  never moves a page. Pages of people and agents join the topic pages through their tags.
+- **Facts (beta).** Spine can compare the hard facts of your chats (a port, a path, a date) with
+  the wiki pages you wrote and propose exact edits; it writes none without your yes. Off unless
+  a wiki accepts facts ([facts](docs/facts.md)).
 - **The core is standard library only** (Python 3.14 or later; a wiki also needs git). The app
   needs Flask, waitress and tomlkit (the extra `app`).
 
@@ -86,7 +97,7 @@ the file `--config` names; `--db` overrides the database.
 | `stats`, `docs` | counts and the last run; the list of chats |
 | `approvals`, `approve`, `reject` | decide which chats reach a sink with `approval = "manual"` |
 | `delete ID…` | delete whole chats from the SSOT and every sink ([deleting](docs/deleting.md)) |
-| `wiki init` / `regen` / `relabel` / `rewrite` / `edit` | set up a wiki's repo, rebuild topic pages, relabel or rewrite chat files, correct a summary |
+| `wiki init` / `settings` / `regen` / `relabel` / `rewrite` / `edit` | set up a wiki's repo and settings, show or change them (maintainer), rebuild topic pages, relabel or rewrite chat files, correct a summary |
 | `backup FILE`, `restore FILE` | a zip of the SSOT, the home wiki and the config (never a key); restore chosen parts of one ([backup](docs/backup.md)) |
 | `export FILE`, `import FILE` | the events and the delete list as JSONL, for repair and moving (not a backup) |
 
@@ -104,9 +115,10 @@ the file `--config` names; `--db` overrides the database.
   [docs/claude-chat-import.md](docs/claude-chat-import.md): claude.ai step by step.
 - [docs/enrichment.md](docs/enrichment.md): the LLM enrichment, the tag list, the prompts.
 - [docs/sinks.md](docs/sinks.md): Hindsight banks, routing by tag, manual approval, summary
-  banks, `spine check`.
+  banks, `spine check`; [docs/facts.md](docs/facts.md): facts in a wiki that accepts them,
+  proposals for its human pages (beta).
 - [docs/wiki.md](docs/wiki.md): the wikis: setting one up, approval, deleting, the run log;
-  [docs/wiki-files.md](docs/wiki-files.md): the repo, chat files, topics;
+  [docs/wiki-files.md](docs/wiki-files.md): the repo, pages and their authors, chat files, topics;
   [docs/wiki-pages.md](docs/wiki-pages.md): topic pages, templates, languages;
   [docs/wiki-sharing.md](docs/wiki-sharing.md): several wikis, the home wiki, a shared wiki;
   [docs/wiki-forges.md](docs/wiki-forges.md): Forgejo, GitLab and GitHub, Thalamus.

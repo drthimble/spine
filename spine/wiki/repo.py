@@ -8,22 +8,28 @@ from __future__ import annotations
 
 import itertools
 import os
-from collections.abc import Sequence
+import re
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
 from spine.fsio import replace_atomically
 from spine.messages import CodedError
 from spine.wiki import git
+from spine.wiki.authors import owned_by_spine
 from spine.wiki.git import WikiRepoError
 
 # What spine writes and commits, as git pathspecs: the chat files and year lists (only `*.md`
-# below chats/, not a stray .DS_Store or swap file there), the pages and their page data (only
-# `*.md` below pages/, `*.json` below _meta/pages/; write_file's temp files end in `.tmp`) and the
-# generated files; never topics.toml or notes/, even when the user staged them.
+# below chats/, not a stray .DS_Store or swap file there; commit_all leaves out a chat file that
+# is not spine's), the page data (only `*.json` below _meta/pages/; write_file's temp files end in
+# `.tmp`), where the topic pages lie (_meta/paths.toml) and the generated files; never
+# topics.toml or a page of the user's, even when the user staged them. The topic pages lie in
+# free folders: commit_all takes them from its caller.
 WIKI_PATHS = (":(glob)chats/**/*.md", "README.md", "INDEX.md", "_meta/mapping.toml",
-              "_meta/review.md", "_meta/candidates.md", ":(glob)pages/**/*.md",
-              ":(glob)_meta/pages/**/*.json",
-              "SCHEMA.md", "wiki-schema.toml")
+              "_meta/review.md", "_meta/candidates.md", ":(glob)_meta/pages/**/*.json",
+              "_meta/paths.toml", "SCHEMA.md", "wiki-schema.toml")
+# The chat files of WIKI_PATHS, and a year list among them (spine's, without an `author`).
+_CHATS = ":(glob)chats/**/*.md"
+_YEAR_LIST = re.compile(r"chats/[0-9]{4}/README\.md")
 
 
 class MissingWorkingCopy(CodedError, WikiRepoError):
@@ -125,6 +131,18 @@ def write_file(path: Path, text: str, *, repo: Path) -> bool:
     return write_bytes_file(path, text.encode("utf-8"), repo=repo)
 
 
+def may_change(path: Path, *, repo: Path) -> bool:
+    """Whether Spine may write or delete `path` in the working copy `repo`: the file is missing
+    or Spine's own (authors.owned_by_spine). A file that cannot be read (a link, no UTF-8, an
+    OSError) is not Spine's either, so the caller leaves it and names it instead of failing."""
+    if not os.path.lexists(path):
+        return True
+    try:
+        return owned_by_spine(read_wiki_file(repo, path))
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
 def write_bytes_file(path: Path, data: bytes, *, repo: Path) -> bool:
     """Write `data` to `path` in the working copy `repo`, making missing folders: into a temp
     file in the same folder, then `os.replace`, so a reader or an aborted run never sees a
@@ -147,21 +165,63 @@ def write_bytes_file(path: Path, data: bytes, *, repo: Path) -> bool:
     return True
 
 
-def commit_all(repo: Path, message: str, *, author: git.Author | None = None) -> bool:
-    """Stage and commit the WIKI_PATHS present in `repo` (new, changed and deleted files) as one
-    commit with `message`; False, without a commit, when nothing changed. Every git command names
-    these pathspecs, so whatever else the user staged (topics.toml) stays staged and out of the
-    commit. A pathspec is present when the index tracks a file it matches (so files deleted by
-    hand are committed too) or the working tree has an untracked, not ignored one, as one
-    `git ls-files` over all of them finds; one without (an empty folder, chats/ with only ignored
-    files) is left out, since `git commit -- <it>` would fail. Raises WikiRepoError when git
-    fails or a wiki folder or file is in another letter case (check_case), before anything is
-    staged. `author` (git.Author: spine.toml's `author`, `author_email`) is the commit's author,
-    as for every commit helper here; None leaves git's identity."""
-    paths = _present(repo)
+def commit_all(repo: Path, message: str, *, author: git.Author | None = None,
+               pages: Collection[str] = (), own: Collection[str] = ()) -> bool:
+    """Stage and commit the WIKI_PATHS present in `repo` (new, changed and deleted files), the
+    topic pages `pages` (paths relative to `repo`, taken literally: those of _meta/paths.toml,
+    and those deleted or moved away in this run) and spine's own files `own` that are no
+    Markdown (paths relative to `repo`, taken literally: the author's facts file
+    `_facts/<author>.json`, which only the author's instances write) as one commit with `message`;
+    False, without a commit, when nothing changed. Only spine's files: a chat file below chats/
+    (but a year list) or a page of `pages` goes in when it is gone or spine's (may_change), so a
+    file a person adopted (its `author` names them) is never committed, also not while the
+    person's change is uncommitted or staged; a file of `own` has no `author` and always goes
+    in. Every git command names these pathspecs, so whatever else the user
+    staged (topics.toml) stays staged and out of the commit. A pathspec is present when the
+    index tracks a file it matches (so files deleted by hand are committed too) or the working
+    tree has an untracked, not ignored one, as `git ls-files` finds (one call per wiki path, one
+    for all of `pages` and `own`); one without (an empty folder, chats/ with only ignored files or only
+    chat files not spine's) is left out, since `git add -- <it>` would fail. Raises
+    WikiRepoError when git fails or a wiki folder or file is in another letter case
+    (check_case), before anything is staged. `author` (git.Author: spine.toml's `author`,
+    `author_email`) is the commit's author, as for every commit helper here; None leaves git's
+    identity."""
+    check_case(repo)
+    theirs = _theirs(repo)
+    paths = _present(repo, theirs)
+    paths += _known(repo, [*(page for page in sorted(set(pages)) if _spines(repo, page)),
+                           *sorted(set(own) - set(pages))])
     if not paths:
         return False
-    return commit_paths(repo, paths, message, author=author)
+    return commit_paths(repo, [*paths, *theirs], message, author=author)
+
+
+def _spines(repo: Path, name: str) -> bool:
+    """Whether spine may commit the file `name` (relative to `repo`): it is gone, or spine's."""
+    return may_change(Path(repo) / name, repo=Path(repo))
+
+
+def _known(repo: Path, names: Sequence[str]) -> list[str]:
+    """The `names` (relative to `repo`) as literal pathspecs, those git knows: tracked (deleted
+    by hand too) or untracked and not ignored; one `git ls-files` for all of them."""
+    if not names:
+        return []
+    specs = [f":(literal){name}" for name in names]
+    listed = set(git.output(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+                            "--", *specs).split("\0"))
+    return [spec for name, spec in zip(names, specs, strict=True) if name in listed]
+
+
+def _theirs(repo: Path) -> list[str]:
+    """The pathspecs that keep the changed chat files that are not spine's (but a year list) out
+    of a commit: `:(exclude,literal)<path>` for each one `git status` names (changed, staged or
+    untracked) whose file is there and not spine's (may_change)."""
+    entries = git.output(repo, "status", "--porcelain", "-z", "--untracked-files=all",
+                         "--no-renames", "--", _CHATS).split("\0")
+    names = sorted({entry[3:] for entry in entries if len(entry) > 3})
+    return [f":(exclude,literal){name}" for name in names
+            if not _YEAR_LIST.fullmatch(name) and os.path.lexists(Path(repo) / name)
+            and not _spines(repo, name)]
 
 
 def commit_file(repo: Path, name: str, message: str, *,
@@ -201,9 +261,9 @@ def commit_everything(repo: Path, message: str, *, author: git.Author | None = N
     """Stage everything in the working copy `repo` (`git add -A`: new, changed and deleted
     files, ignored ones left out) and commit it as one commit with `message`; False, without a
     commit, when nothing differs from HEAD (or, without commits yet, nothing is there). Unlike
-    commit_all it takes what spine never commits too (topics.toml, notes/): the restore of a
-    backup records the whole state. Raises WikiRepoError when git fails (no committer identity
-    included)."""
+    commit_all it takes what spine never commits too (topics.toml, the user's pages): the
+    restore of a backup records the whole state. Raises WikiRepoError when git fails (no
+    committer identity included)."""
     git.output(repo, "add", "-A")
     done = git.run(repo, "diff", "--cached", "--quiet")
     if done.returncode == 0:
@@ -214,20 +274,19 @@ def commit_everything(repo: Path, message: str, *, author: git.Author | None = N
     return True
 
 
-def _present(repo) -> list[str]:
+def _present(repo, exclude: Sequence[str]) -> list[str]:
     """The WIKI_PATHS, in their order, that match a file the index of `repo` tracks or an
-    untracked one that git does not ignore: a `git ls-files` per path, so git itself decides
-    what a pathspec matches. First check_case: a wiki folder or file in another letter case
-    raises WikiRepoError."""
-    check_case(repo)
+    untracked one that git does not ignore, but those the pathspecs `exclude` (`:(exclude…)`)
+    leave out: a `git ls-files` per path, so git itself decides what a pathspec matches. The
+    caller runs check_case first."""
     return [spec for spec in WIKI_PATHS
             if git.output(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
-                          "--", spec)]
+                          "--", spec, *exclude)]
 
 
 def check_case(repo) -> None:
     """Raise WrongCase `'<found>' differs from '<expected>' only in case; rename it` when a
-    folder or file of the literal start of a wiki path (chats, pages, _meta, _meta/pages and the
+    folder or file of the literal start of a wiki path (chats, _meta, _meta/pages and the
     generated files) is found in `repo` under another letter case. On a case-insensitive file
     system (macOS) a `Chats/` takes the files spine writes below chats/, but `git ls-files`
     reads the wiki paths case-sensitively and would list none of them: they would stay

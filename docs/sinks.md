@@ -2,8 +2,9 @@
 
 A sink is one table `[sinks.<name>]` in `spine.toml`, its name the table's key. Its `provider`
 is `hindsight` (a Hindsight memory bank), `radar` (experimental, see
-[The radar](#the-radar-experimental)) or `wiki` (a git wiki, see [The wiki](wiki.md)). Every
-key, with its default, is in [`spine.toml.example`](../spine.toml.example); how one sync works is in
+[The radar](#the-radar-experimental)) or `wiki` (a git wiki, see [The wiki](wiki.md); a wiki that
+accepts facts gets proposals for its pages, see [Facts](facts.md)). Every key, with its default,
+is in [`spine.toml.example`](../spine.toml.example); how one sync works is in
 [architecture.md](architecture.md#sink-path).
 
 Where a Hindsight server or a wiki's forge repository is stands in a **connection**, a table of
@@ -50,7 +51,8 @@ names the source, never the key.
 
 Each sink keeps its own sync cursor and retry list, keyed by its provider and its target, not by
 its name: a Hindsight sink's connection and bank (`<connection>/<bank>`, so a bank of the same
-name on another server keeps a cursor of its own), a radar's bank, a wiki's repo. So give every
+name on another server keeps a cursor of its own), a radar's bank, a wiki's
+repo. So give every
 sink a bank of its own. Two sinks on the same bank (for Hindsight: the same server address,
 whichever connection names it and however it is spelled: scheme and host in any case, with or
 without the default port and a trailing slash) make `sync` warn: on one connection they share a
@@ -128,8 +130,8 @@ approval    = "manual"        # only approved chats reach this bank
 with_author = true            # context: Conversation between Ada Example ("User") and an AI assistant: <title>
 ```
 
-`with_author = true` needs the top-level `author` and is taken by Hindsight and wiki sinks only.
-Whatever `with_author` says, a wiki's commits name `author` (and `author_email`) as their git
+`with_author = true` needs the top-level `author` and is taken by Hindsight sinks only (on a wiki
+sink it is an error: a wiki's chat files always carry the author as `spine:<name>`). A wiki's commits name `author` (and `author_email`) as their git
 author ([A shared wiki](wiki-sharing.md#a-shared-wiki)).
 On Hindsight it changes only the document's `context`; the transcript keeps `User:` and
 `Assistant:`. A wiki writes the author into each chat file's front matter (see
@@ -221,7 +223,10 @@ how of a long chat), so your own bank keeps `chat`. The trial behind this is in
   chat waits for, and `approve` marks such a chat `(not in the home wiki yet)`.
 - **Corrections.** At the end of every run the sink sends again every delivered chat whose chat
   file in the home wiki changed (a correction by hand), without a new approval; ` synced=<n>` at
-  the end of its summary line counts them. A chat that grew and is not approved again keeps its
+  the end of its summary line counts them. Each one prints a line
+  `[i/n] <document_id> -> <items> items sent again` when Hindsight has answered (`i` of the `n`
+  chats compared; a chat left alone prints none), so a pass that sends many again, after a
+  change to every chat file, shows how far it is. A chat that grew and is not approved again keeps its
   old document. When the bank's documents cannot be listed, the sink ends with
   `FINISH FAILED: cannot sync from the home wiki: <reason>` (rc 2); this run's deliveries stay.
   The comparison takes the text as Hindsight stores it: Hindsight drops control characters (all
@@ -280,11 +285,23 @@ sending again is harmless. `bank` only names the sync cursor. A radar sink canno
 ## Wikis
 
 A sink with `provider = "wiki"` writes one Markdown file per chat into a git repo and, where it
-maintains pages, one page per topic through the `[enrich]` LLM; on a forge (Forgejo, GitLab or GitHub,
-its connection `wiki = "<name>"`) it pulls before every run and publishes after it. It needs
-`[enrich]` and takes `repo` instead of a server and `bank`; `approval = "manual"` and `with_author` work as for a Hindsight
-sink. With several wikis one is the [home wiki](wiki-sharing.md#the-home-wiki), which every other wiki
-and every summary bank copies from. See [The wiki](wiki.md).
+maintains pages, one page per topic through the `[enrich]` LLM; on a forge (Forgejo, GitLab or
+GitHub, its connection `wiki = "<name>"`) it pulls before every run and publishes after it. It
+needs `[enrich]` and takes `repo` instead of a server and `bank`; `approval = "manual"` works as
+for a Hindsight sink. A wiki sink needs the top-level `author`; `with_author` is an error there.
+Who builds the topic pages is a setting in the wiki's `_meta/wiki.toml` (see
+[The wiki](wiki.md#approval-and-the-wikis-settings)). Every wiki has that file with a valid
+maintainer; a wiki without it does not run. With several wikis one is the
+[home wiki](wiki-sharing.md#the-home-wiki), which every other wiki and every summary bank copies
+from. See [The wiki](wiki.md).
+
+### Facts
+
+A wiki whose `_meta/wiki.toml` has `facts` in `accepts` takes the confirmed hard facts of the
+chats it gets: every instance writes its author's facts into `_facts/<author>.json`, and the
+maintainer's instance routes them to the wiki's human pages and asks the `[enrich]` LLM per page
+for exact edits, kept as proposals the maintainer confirms or rejects. The wiki sink takes
+`max_chat_age_days` (default 30) for it. See [Facts](facts.md).
 
 ## Checking the setup: `spine check`
 
@@ -313,8 +330,8 @@ fail  source perplexity knowledge/perplexity: missing
 ok    tags: 7 tags (own 5, wiki 'wiki' 2)
 ok    [enrich]: reachable; model qwen3 listed; answers directly
 warn  sink 'team': bank team does not exist yet: the first delivery creates it with Hindsight's default settings (no missions, entity labels or directives); import its template first, or set create_bank = false
-ok    sink 'wiki': main is protected: changes go as pull requests
-ok    sink 'notes': no token: pushes go with your own git credentials (not checked)
+ok    sink 'wiki': can push to main
+ok    sink 'notes': no token: pushes go with your own git credentials, whose push rights cannot be checked without a token
 1 problem(s)
 ```
 
@@ -335,9 +352,17 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   document listing (while the bank does not exist yet `warn`, or `fail` with
   [`create_bank = false`](#a-bank-that-must-exist-first-create_bank)) or a wiki's forge: whether
   `origin` is exactly its connection's `web_url` + `.git` and whether the token may push to
-  `branch`, or the branch is protected so changes go as pull requests. Without a token git pushes with your own
-  credentials, which the forge's API cannot see (`not checked`). A wiki without a forge is
-  `local repo`; the radar is `skip`.
+  `branch` (`can push to main`). Spine pushes straight to it, so a token that cannot push there
+  fails, protected or not (`main is protected and the token cannot push to it (spine pushes
+  straight to main: give the token push rights there)`). GitHub does not say whether a branch
+  protection takes the push (one without a required pull request does), so a protected branch
+  there is a `warn` (`main is protected: spine cannot tell if this token may push; a rejected
+  push will say so …`); only for an admin does spine read whether the rule leaves admins out
+  (`ok`) or not (`fail`). Without a token git pushes with your own credentials, which the
+  forge's API cannot see (`ok` with `no token: …`; a protected branch is a `warn`). A wiki
+  without a forge is `local repo`; the radar is `skip`. Then a wiki's `_meta/wiki.toml`:
+  missing or invalid fails (the wiki does not run); `pages built by <maintainer>` or `no topic
+  pages (pages = false)` when this instance does not build its pages.
 - **A wiki with a forge whose repo is not cloned yet** fails, since a run fails without it, but
   asks the forge already whether it shows the repository, whether the token may push to it, and
   whether the repository is empty or has `branch`. While all that is in place, cloning is the

@@ -19,7 +19,7 @@ from spine.sink.radar import RadarSink
 from spine.sink.render import render_branch
 from tests.cli_helpers import enrich_beside, enrich_now, hindsight_sink
 from tests.enrich_helpers import put_enrichment
-from tests.helpers import chat_title, ingest_copy
+from tests.helpers import AUTHOR_LINE, chat_title, ingest_copy
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -63,10 +63,11 @@ def _ssot(tmp_path, sinks=_SINKS, extra=""):
 
 
 def _config(tmp_path, db, sinks, extra="", name="spine.toml"):
-    """The Config of the spine.toml `name` in tmp_path: db `db`, then `sinks` and `extra`."""
+    """The Config of the spine.toml `name` in tmp_path: db `db`, the author (a wiki needs it),
+    then `sinks` and `extra`."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     path = tmp_path / name
-    path.write_text(f'db = "{db}"\n' + sinks + extra, encoding="utf-8")
+    path.write_text(f'db = "{db}"\n' + AUTHOR_LINE + sinks + extra, encoding="utf-8")
     return load_config(path)
 
 

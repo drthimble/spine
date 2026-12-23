@@ -18,6 +18,7 @@ from spine.config import Config, cursor_namespace
 from spine.delete import V1Database, refuse_v1_database
 from spine.enrich.store import EnrichStore
 from spine.export import write_output
+from spine.facts.store import FactStore
 from spine.log import DeletedDocument, EventLog, connect
 from spine.messages import CodedError, Message
 from spine.tables import DDL
@@ -275,12 +276,14 @@ def _catch_up_deletions(copy: Path, current: _Current) -> None:
         log = stack.enter_context(closing(EventLog(copy)))
         enrichments = stack.enter_context(closing(EnrichStore(copy)))
         approvals = stack.enter_context(closing(ApprovalStore(copy)))
+        facts = stack.enter_context(closing(FactStore(copy)))
         for deleted in current.deleted:
             log.mark_deleted(deleted.document_id, list(deleted.branch_ids), deleted.deleted_at)
             if deleted.document_id not in current.document_ids:
                 log.purge_document(deleted.document_id)
                 enrichments.forget(deleted.document_id)
                 approvals.forget(deleted.document_id)
+                facts.forget(deleted.document_id)
     with closing(sqlite3.connect(copy)) as con:
         con.execute("PRAGMA journal_mode=DELETE")
 
