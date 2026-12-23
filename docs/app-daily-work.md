@@ -62,8 +62,8 @@ The overview shows the instance at a glance:
   second. The buttons do not change the switch: it decides whether Thalamus starts with Spine. A
   start or stop that fails shows Thalamus' output in its row ("no output, see logs/thalamus.log"
   when it printed nothing). Without Thalamus (a development install) the row says it is not
-  installed. Quitting Spine never ends Thalamus. On Windows this is built
-  but not yet tried out, as Thalamus itself.
+  installed. Quitting Spine never ends Thalamus. On Windows only the
+  tests have done this so far.
 
 The overview also says when a wiki has no working copy yet (create it in the settings, see
 [Sinks](app-settings.md#sinks)) and when the home wiki is missing.
