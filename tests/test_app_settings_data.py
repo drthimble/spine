@@ -12,7 +12,7 @@ from spine_app import thalamus                                  # noqa: E402
 from spine_app.app_table import read_app_settings               # noqa: E402
 from spine_app.thalamus import LOG_NAME, running_url            # noqa: E402
 from tests.app_helpers import (BASE, OWN, app, client, fake_thalamus, in_english,  # noqa: E402,F401
-                               runner, secret, thalamus_scenario)
+                               runner, secret, thalamus_handovers, thalamus_scenario)
 from tests.app_html import Node, disabled, english_page, form, is_open  # noqa: E402
 from tests.app_settings_helpers import (NOT_INSTALLED, SOURCE, _card, _fold,  # noqa: E402,F401
                                         _followed, _help, _infos, inst, _no_thalamus, _ok, _opened,
@@ -72,8 +72,7 @@ def test_thalamus_switch_on_writes_and_starts(client, inst, fake_thalamus, monke
     assert _switch(client, True).status_code == 303
     assert running_url(fake_thalamus) == url
     assert len((fake_thalamus.parent / "starts.log").read_text(encoding="utf-8").splitlines()) == 1
-    handovers = (fake_thalamus.parent / "handovers.log").read_text(encoding="utf-8").splitlines()
-    assert [json.loads(line) for line in handovers] == [
+    assert thalamus_handovers(fake_thalamus, 1) == [
         ["app", "--include", str(inst.config_path), "--no-browser"]]
 
 
