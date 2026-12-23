@@ -11,6 +11,21 @@ does not read.
 
 - The wiki format is `base = 2` (`[frontmatter]` and `[kinds.*]` in `wiki-schema.toml`, the
   `author` line of each page); the next wiki run writes it into every wiki Spine keeps.
+- Every page of a wiki names its `author`: a person, a chat file (`spine:<name>`), a topic page
+  (`spine`) or an agent (`agent:<client>`). Spine writes only its own. Put your name into the
+  `author` line of a topic page or a chat file, and it is yours.
+- Pages of people and agents are sources of the topic pages of their `tags`. A topic page ranks
+  person over chat over agent and lists where they disagree; topic pages lie in free folders, and
+  you may move them.
+- A wiki's settings are in the wiki itself, in `_meta/wiki.toml` (`maintainer`, `accepts`,
+  `pages`, `agents`); `spine wiki init` writes the file, `spine wiki settings` changes it. A wiki
+  without it does not run.
+- Every wiki needs the top-level `author`.
+- Gone from a wiki's `[sinks.<name>]`, where each is now an error: `maintain_pages` (now `pages`
+  in `_meta/wiki.toml`), `with_author` (a chat file always names its author) and `mode`. Spine
+  opens no pull requests any more: it pushes to the branch, so the token needs that right.
+- Chat files no longer list the hard facts of a chat.
+- On Windows a topic page's path with a backslash or a drive is refused.
 
 ## 2.0.0 (2026-12-23)
 
