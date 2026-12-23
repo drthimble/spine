@@ -82,7 +82,11 @@ Thalamus.
 
 ## Quick start
 
-In the app, start on its settings page **Sources** and follow the pages. From the command line
+In the app, start on its settings page **Sources** and follow the pages:
+
+![A tour of Spine's settings: sources, tags and language model, wikis and Hindsight banks, backup](docs/images/spine-settings.gif)
+
+Every setting is explained in [the app's settings](docs/app-settings.md). From the command line
 (drop `uv run` where Dr.Thimble installed the commands):
 
 ```bash
