@@ -64,7 +64,8 @@ def test_dump_order_and_comment():
 
 @pytest.mark.parametrize("text, message", [
     ("maintainer = [", "invalid TOML"),
-    ('maintainer = "anna"\nfoo = 1\n', "unknown key"),
+    ('maintainer = "anna"\nfoo = 1\n',
+     "unknown key foo; valid: accepts, agents, maintainer, pages"),
     ("pages = true\n", "maintainer"),
     ('maintainer = ""\n', "empty"),
     ('maintainer = "a:b"\n', "colon"),

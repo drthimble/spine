@@ -15,6 +15,7 @@ SETTINGS_FILE = "_meta/wiki.toml"
 # The message of the commit of a settings file Spine wrote (`spine wiki init`, `spine wiki
 # settings`).
 SETTINGS_SUBJECT = "spine: wiki settings"
+KEYS = frozenset({"maintainer", "accepts", "pages", "agents"})
 ACCEPTS = ("chats", "facts")
 
 
@@ -66,9 +67,9 @@ def read_settings(repo: Path) -> WikiSettings | None:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         raise _fail(f"invalid TOML: {error}") from error
-    unknown = sorted(set(data) - {"maintainer", "accepts", "pages", "agents"})
+    unknown = sorted(set(data) - KEYS)
     if unknown:
-        raise _fail(f"unknown key {', '.join(unknown)}")
+        raise _fail(f"unknown key {', '.join(unknown)}; valid: {', '.join(sorted(KEYS))}")
     if "maintainer" not in data:
         raise _fail("maintainer is missing")
     accepts = data.get("accepts", ["chats"])
