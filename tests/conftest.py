@@ -1,5 +1,6 @@
 """Fixtures for the tests of several modules."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -7,6 +8,8 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 
 import pytest
+
+from tests.posix_only import POSIX_ONLY
 
 # The global git configuration of the test session, in place of the user's: a commit needs no
 # identity of his and is never signed. init.defaultBranch is git's own default, set only so
@@ -116,3 +119,36 @@ def close_after():
     close(): EventLog, CursorStore, EnrichStore, ApprovalStore, RunLog), last opened first."""
     with ExitStack() as stack:
         yield lambda store: stack.enter_context(closing(store))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def posix_like_test_files():
+    """On Windows: the files the tests write get LF, as on the other systems, and a .toml a test
+    writes holds its paths with / instead of \\, which TOML reads as an escape. The tests build
+    their spine.toml with f'db = "{db}"'; a user writes such a path in single quotes, and the app
+    escapes it. The core writes no file with Path.write_text."""
+    if sys.platform != "win32":
+        yield
+        return
+    write_text = Path.write_text
+
+    def posix_like(self, data, encoding=None, errors=None, newline="\n"):
+        if self.suffix == ".toml":
+            data = re.sub(r'"[A-Za-z]:\\(?!\\)[^"\n]*"',
+                          lambda path: path[0].replace("\\", "/"), data)
+        return write_text(self, data, encoding=encoding, errors=errors, newline=newline)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Path, "write_text", posix_like)
+        yield
+
+
+def pytest_collection_modifyitems(items):
+    """Skips on Windows the tests of what Windows has not (tests/posix_only.py)."""
+    if sys.platform != "win32":
+        return
+    for item in items:
+        name = item.nodeid.removeprefix("tests/")
+        reason = POSIX_ONLY.get(name) or POSIX_ONLY.get(name.partition("[")[0])
+        if reason is not None:
+            item.add_marker(pytest.mark.skip(reason=reason))

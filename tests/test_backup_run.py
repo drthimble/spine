@@ -11,6 +11,7 @@ import pytest
 
 from spine.backup_zip import open_backup
 from spine.cli import main
+from spine.fsio import remove_tree
 from spine.log import EventLog
 from spine.messages import MESSAGES_ENV
 from spine.runlog import RunLog
@@ -151,8 +152,7 @@ def test_cli_backup_without_home_wiki_says_why(instance_without_wiki, capsys):
 
 
 def test_cli_backup_without_working_copy_says_why(instance, capsys):
-    import shutil
-    shutil.rmtree(instance / "wikis")
+    remove_tree(instance / "wikis")
     out = instance / "b" / "x.zip"
     rc, lines = _run(capsys, str(out), "--only", "wiki,db")
     assert rc == 0, lines
@@ -161,8 +161,7 @@ def test_cli_backup_without_working_copy_says_why(instance, capsys):
 
 
 def test_cli_backup_of_an_empty_home_wiki_says_why(instance, capsys):
-    import shutil
-    shutil.rmtree(instance / "wikis" / "home")
+    remove_tree(instance / "wikis" / "home")
     (instance / "wikis" / "home").mkdir()
     git.output(instance / "wikis" / "home", "init", "-q")
     out = instance / "b" / "x.zip"
@@ -270,7 +269,7 @@ def test_backup_names_config_files_it_leaves_out(instance, capsys, tmp_path_fact
     rc, lines = _run(capsys, str(out))
     assert rc == 0, lines
     assert lines[2:] == ["config: 2 files (spine.toml, tags.txt)",
-                         f"config: not saved (outside the folder): {elsewhere.as_posix()}",
+                         f"config: not saved (outside the folder): {elsewhere}",
                          "config: not saved (in wiki home): wikis/home/_meta/page.md"]
     with open_backup(out) as z:
         assert "_meta/page.md" in z.names("wiki")           # it comes with the wiki part

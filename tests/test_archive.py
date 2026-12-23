@@ -318,7 +318,7 @@ def test_dated_name_already_taken_gets_a_counter(tmp_path):         # rule 5, na
         s1.write_bytes(content)
         os.utime(s1, ns=(fixed, fixed))                   # every version carries the same date
         arc.mirror("claude-code", root)
-        fixed += 1                                        # rule 1 must not hide the rewrite
+        fixed += 1000              # rule 1 must not hide the rewrite (NTFS counts in 100 ns)
     stamp = datetime.fromtimestamp(1_800_000_000, UTC).strftime("%Y%m%dT%H%M%S")
     assert _versions(out) == [f"s1.jsonl.{stamp}-2.xz", f"s1.jsonl.{stamp}.xz", "s1.jsonl.xz"]
     assert _unpacked(out / f"s1.jsonl.{stamp}.xz") == b"one\n"

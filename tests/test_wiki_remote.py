@@ -911,7 +911,7 @@ def test_differs_ignores_the_users_diff_tools(tmp_path):
     same = tmp_path / "same.sh"
     same.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     same.chmod(0o755)
-    git(b, "config", "diff.external", str(same))
+    git(b, "config", "diff.external", same.as_posix())
     git(b, "config", "diff.trustExitCode", "true")
     assert git(b, "diff", "--quiet", "origin/main", "HEAD", "--", check=False).returncode == 0
     assert differs(b, "main") is True
