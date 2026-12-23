@@ -158,7 +158,7 @@ Every other member runs a spine of their own (their own SSOT, enrichment and app
   human page: spine never writes, moves or deletes it. An adopted chat file counts through its
   `tags` as a page of that person (`_meta/review.md` lists only a page without `author`, under
   "Without author").
-- **Their own `accepts` and `agents` choice is not theirs**: both are settings of the wiki, in
+- **Nothing for `accepts` and `agents`**: both are settings of the wiki, in
   `_meta/wiki.toml`, which only the maintainer changes (`spine wiki settings --sink team_ada
   --accepts chats,facts --agents yes`). A wiki whose `accepts` lacks `chats` takes no chat files
   (a NOTE says so); turning them back on needs `spine sync --replay`.

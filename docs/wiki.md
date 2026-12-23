@@ -1,8 +1,8 @@
 # The wiki
 
 The wiki sink writes your chats into a git repo as Markdown: one chat file per chat, made from
-its [enrichment](enrichment.md) (title, summary, decisions, facts), and, in a wiki that maintains
-pages, the chats' topic labels mapped onto topics, one page per topic that the LLM writes as a
+its [enrichment](enrichment.md) (title, summary, decisions, state changes, rejected options,
+open questions), and, in a wiki that maintains pages, the chats' topic labels mapped onto topics, one page per topic that the LLM writes as a
 summary of the chats' summaries, an entry page, an index and a review view, all in one commit
 per run, in the [language](wiki-pages.md#languages) you choose for it. With a
 [forge](wiki-forges.md#a-forge-forgejo-gitlab-github) it pulls the forge's branch before every run and publishes after
