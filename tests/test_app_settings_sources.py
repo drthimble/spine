@@ -79,8 +79,8 @@ def test_the_add_source_form_offers_every_format(client, inst):
     older = select.one('optgroup[label="Ältere Formate"]')
     assert [value for value, _, _ in options(older)] == list(OLDER_FORMATS)
     assert [(value, text) for value, text, _ in options(select)] == [
-        ("claude-chat-export", "claude.ai – offizieller Export"),
-        ("claude-chat", "claude.ai – Konsole (mit Anhängen)"), ("claude-code", "Claude Code"),
+        ("claude-chat-export", "Claude"),
+        ("claude-chat", "Claude – Konsole (mit Anhängen)"), ("claude-code", "Claude Code"),
         ("hermes", "Hermes"), ("openwebui", "OpenWebUI"), ("chatgpt", "ChatGPT"),
         ("perplexity", "Perplexity"), ("hermes-legacy", "Hermes – altes Format")]
     assert select.closest("label").text.startswith("Quelle ")         # the field's name
@@ -595,8 +595,8 @@ def test_help_names_the_ways_in_order(client, inst):
             "nächste Lauf liest sie ein und löscht sie danach. Die Verläufe von Claude Code liest "
             "Spine dort, wo Claude Code sie ablegt.") in first
     # Each way's paragraph starts with its name, in this order.
-    heads = ["claude.ai – offizieller Export: Den Export",
-             "claude.ai – Konsole (mit Anhängen), der zweite Weg", "Claude Code: Spine liest",
+    heads = ["Claude: Den Export",
+             "Claude – Konsole (mit Anhängen), der zweite Weg", "Claude Code: Spine liest",
              "Ältere Formate (fallen"]
     places = [more.index(head) for head in heads]
     assert places == sorted(places)
@@ -627,7 +627,7 @@ def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
     assert code.resolved == str(tmp_path / "home" / ".claude" / "projects")
     rows = _source_rows(_page(client))
     assert [row["data-source"] for row in rows] == ["knowledge/claude-chat", projects]
-    assert "claude.ai – Konsole (mit Anhängen)" in rows[0].text and projects in rows[1].text
+    assert "Claude – Konsole (mit Anhängen)" in rows[0].text and projects in rows[1].text
     response = client.post(f"{BASE}/settings/sources/0/remove",
                            data={"path": "knowledge/claude-chat"}, headers=OWN)
     assert response.status_code == 303
@@ -880,7 +880,7 @@ def test_only_an_export_source_offers_the_manifest(client, chat_folder):
 
 def test_the_help_names_the_export_format_and_that_both_chat_formats_delete(client):
     help_ = _help(_card(_page(client), "sources")).text
-    assert "claude.ai – offizieller Export: Den Export" in help_
+    assert "Claude: Den Export" in help_
     # Said once for every source but Claude Code, both claude.ai ways among them.
     assert help_.count("der nächste Lauf liest sie ein und löscht sie danach") == 1
 

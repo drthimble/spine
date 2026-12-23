@@ -499,7 +499,7 @@ def test_the_app_table_s_error_shows_in_the_page_language(client, inst, app_tabl
 
 # --- collapsible cards ------------------------------------------------------------------------
 
-CHAT = "claude.ai – Konsole (mit Anhängen)"           # claude-chat by its name
+CHAT = "Claude – Konsole (mit Anhängen)"           # claude-chat by its name
 BACKUP_STATE = "Datenbank, Home-Wiki und Konfiguration"        # the card "Sicherung" has no setup
 
 
@@ -1045,7 +1045,7 @@ def test_sources_renders_in_english(client, inst, monkeypatch):
     card = _card(page, "sources")
     assert card.one("h3").text == "Sources" and card.one("[data-state]").text == "none"
     adds = form(card, "/settings/sources/add")
-    assert adds.all("label")[0].text.startswith("Source claude.ai")
+    assert adds.all("label")[0].text.startswith("Source Claude")
     assert adds.one("optgroup")["label"] == "Older formats"
     assert adds.one("details summary").text == "Other folder…"
     assert "Claude Code folder" in adds.one("details").text
@@ -1058,8 +1058,8 @@ def test_sources_renders_in_english(client, inst, monkeypatch):
         "Every source except Claude Code gets its files through “Add files”; the next run "
         "imports them and then deletes them.")
     more = help_.one("summary", text="More").closest("details").text
-    for text in ("claude.ai – official export: Request the export on claude.ai, under Settings ›",
-                 "claude.ai – console (with attachments), the second way: fetches the same",
+    for text in ("Claude: Request the export on claude.ai, under Settings ›",
+                 "Claude – console (with attachments), the second way: fetches the same",
                  "downloads claude-export-<date>.json;",
                  "Claude Code: Spine reads ~/.claude/projects (on Windows "
                  "%USERPROFILE%\\.claude\\projects; if CLAUDE_CONFIG_DIR is set, its projects "

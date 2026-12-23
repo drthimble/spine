@@ -43,8 +43,8 @@ time = "{day}. {month} {year}, {hhmm}"
 # Der Name eines Quellformats, das kein Eigenname ist, nach seinem [[sources]]-format
 # (spine_app.queries.settings.FORMAT_NAMES).
 [format.names]
-claude-chat-export = "claude.ai – offizieller Export"
-claude-chat = "claude.ai – Konsole (mit Anhängen)"
+claude-chat-export = "Claude"
+claude-chat = "Claude – Konsole (mit Anhängen)"
 hermes-legacy = "Hermes – altes Format"
 
 # Die Bausteine, die alle Seiten teilen (_ui.html).

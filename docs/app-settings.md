@@ -51,7 +51,7 @@ with a name of its own shows the name before it (`home · OpenWebUI`), here and 
 
 | Name | Format |
 |---|---|
-| claude.ai – official export | `claude-chat-export` |
+| Claude | `claude-chat-export` |
 | Claude Code | `claude-code` |
 | Hermes | `hermes` |
 | OpenWebUI | `openwebui` |
@@ -80,7 +80,7 @@ with a name of its own shows the name before it (`home · OpenWebUI`), here and 
   key that is set, a key typed in replaces one from an environment variable, and an empty URL
   makes it a source of uploads only again (its key file stays). What the instance must allow:
   [OpenWebUI](sources.md#openwebui-upload-or-fetch).
-- **claude.ai – official export** also has **Upload manifest**: see
+- **Claude** also has **Upload manifest**: see
   [Fetching the claude.ai export](#fetching-the-claudeai-export).
 - **Claude Code** is read where Claude Code keeps its transcripts (`~/.claude/projects`, on
   Windows `%USERPROFILE%\.claude\projects`, or the `projects` folder of `CLAUDE_CONFIG_DIR`
