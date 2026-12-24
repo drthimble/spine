@@ -11,7 +11,7 @@ Nachricht je Quelle ins Skript. Damit braucht jedes Konto eine eigene Quelle, un
 der falschen Quelle lässt später still Chats aus.
 
 **Ziel:** Ein Nutzer trägt je Anbieter eine Quelle ein, gleich wie viele Konten er dort hat, und
-muss sich keinen Namen ausdenken. Kein Browser, kein Rechner und keine Verwechslung führt dazu,
+muss sich dafür keinen Namen ausdenken. Kein Browser, kein Rechner und keine Verwechslung führt dazu,
 dass still Chats fehlen.
 
 ## Grundsatz für alle Quellen
@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS chat_versions (
 ```
 
 - Das Skript schreibt in jeden geladenen Chat ein eigenes Feld `spine` mit dem `updated_at` **der
-  Liste** und der Organisation. Nur dieses Feld füllt die Tabelle. Der offizielle Export hat es
+  Liste**, dem Konto und der Organisation. Nur dieses Feld füllt die Tabelle. Der offizielle Export hat es
   nicht, also gilt ein Chat von dort nie als vollständig geladen (Anhänge fehlen ihm).
 - Ein Normalizer nennt die Stände über das optionale Mitglied `versions(text)`. `ingest_path`
   schreibt sie, nachdem die Events festgeschrieben sind und bevor die Datei archiviert und
@@ -86,13 +86,18 @@ CREATE TABLE IF NOT EXISTS chat_versions (
 
 ## Teil 3: Namen und Herkunft
 
-- Das Formular fragt nur noch dort nach einem Namen, wo es ihn braucht: OpenWebUI und ein weiterer
-  Claude-Code-Ordner. Ein Upload-Format, das schon eingetragen ist, wird nicht noch einmal
-  angeboten.
-- `name` in der `spine.toml` bleibt für jede Quelle erlaubt; vorhandene Einträge laufen weiter.
-- Jedes neue Event behält die Herkunft in `meta`, wo die Datei sie nennt: `account_uuid`
-  (offizieller Export), `organization_uuid` (Skript). Nichts wertet sie heute aus. ChatGPT und
-  Perplexity nennen keine; wer dort trennen will, trägt zwei benannte Quellen ein.
+- Das Namensfeld bleibt, freiwillig wie heute, und eine zweite Quelle desselben Formats bleibt
+  möglich. Nötig ist sie nur noch beim Abruf aus einer zweiten OpenWebUI-Instanz und bei einem
+  weiteren Claude-Code-Ordner. Der Hilfetext sagt, dass eine Quelle für mehrere Konten reicht.
+  Grund: ChatGPT und Perplexity nennen kein Konto; dort sind zwei benannte Quellen der einzige Weg,
+  Konten auseinanderzuhalten.
+- Jedes neue Event behält die Herkunft in `meta`, wo die Datei sie nennt: `account_uuid` aus beiden
+  Claude-Wegen, dazu `organization_uuid` aus dem Skript. Das Skript fragt das Konto mit
+  `GET /api/account` ab (`uuid`). Geprüft am 2026-12-24 an einem echten Konto: Die ersten 8 Zeichen
+  stimmen mit `account.uuid` des offiziellen Exports überein. Wer zwischen beiden Wegen wechselt,
+  hat so in einem Chat nur einen Vermerk.
+- Antwortet `/api/account` nicht wie erwartet, warnt das Skript und lädt ohne Vermerk weiter.
+- Nichts wertet die Herkunft heute aus. Sie hält offen, später Ziele nach Herkunft zu wählen.
 
 ## Nicht-Ziele
 
@@ -112,5 +117,6 @@ Drei Commits in einem Pull Request, jeder für sich lauffähig: Teil 1, Teil 2, 
   offizieller Export nicht; ältere Datei nach neuerer; Abbruch zwischen Events und Ständen.
 - Claude-Eintrag: Zip, entpackte JSON, Skript-Datei; ChatGPT-Datei abgelehnt und umgekehrt; eine
   `spine.toml` mit den alten Formatnamen.
-- Formular: Name nur bei OpenWebUI und zweitem Claude Code.
+- Herkunft: dasselbe Konto aus beiden Wegen; fehlendes Konto hält den Lauf nicht auf; beide Wege im
+  Wechsel ergeben keine doppelten Events, und das Skript holt Chats des Exports einmal nach.
 - Seite: `KNOWN` gefüllt, kaputte Datenbank ergibt `{}`, fremde Werte brechen das Skript nicht.
