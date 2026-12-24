@@ -201,6 +201,7 @@ log = "Der Lauf ist nicht gestartet: Die Logdatei unter logs/ lässt sich nicht 
 [run.hints]
 wiki_init = "Die Arbeitskopie des Wikis fehlt noch: in den Einstellungen beim Wiki „Arbeitskopie anlegen“."
 cut_off = "Das Sprachmodell hat Antworten abgeschnitten, vermutlich denkt es erst. Beim Sprachmodell auf „Prüfen“ drücken: Das schaltet den Denkmodus ab oder erhöht die Ausgabegrenze."
+cut_off_loop = "Das Sprachmodell hat eine Antwort nicht zu Ende gebracht, vermutlich hat es sich in einer Wiederholung verfangen. Der nächste Lauf versucht es noch einmal. Trifft es immer wieder denselben Chat oder dieselbe Seite, nennt die Hilfe beim Sprachmodell (unter „Mehr dazu“), was bleibt."
 thinking_off = "Der Denkmodus ist abgeschaltet; die Einstellung steht in der spine.toml unter [enrich] extra_body."
 raised = "Der Denkmodus lässt sich nicht abschalten; max_output_tokens steht jetzt auf {raise_to}."
 model_changed = "Nicht eingetragen: Das Modell oder seine Adresse wurde inzwischen geändert; noch einmal prüfen."

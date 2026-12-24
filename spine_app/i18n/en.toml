@@ -199,6 +199,7 @@ log = "The run did not start: the log file under logs/ cannot be created."
 [run.hints]
 wiki_init = "The wiki has no working copy yet. In the settings, click “Create working copy” for the wiki."
 cut_off = "The language model cut off answers, probably because it thinks first. Click “Check” under Language model: that turns its thinking off or raises the output limit."
+cut_off_loop = "The language model did not finish an answer, probably because it got stuck repeating itself. The next run tries again. If it keeps hitting the same chat or page, see the Language model help (under “More”)."
 thinking_off = "Thinking is turned off; the setting is in spine.toml under [enrich] extra_body."
 raised = "Thinking cannot be turned off; max_output_tokens is now {raise_to}."
 model_changed = "Not written: the model or its address has changed since the check; check again."

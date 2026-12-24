@@ -1832,6 +1832,10 @@ WIKI_HINT = ("Die Arbeitskopie des Wikis fehlt noch: in den Einstellungen beim W
 TOKENS_HINT = ("Das Sprachmodell hat Antworten abgeschnitten, vermutlich denkt es erst. Beim "
                "Sprachmodell auf „Prüfen“ drücken: Das schaltet den Denkmodus ab oder erhöht die "
                "Ausgabegrenze.")
+LOOP_HINT = ("Das Sprachmodell hat eine Antwort nicht zu Ende gebracht, vermutlich hat es sich in "
+             "einer Wiederholung verfangen. Der nächste Lauf versucht es noch einmal. Trifft es "
+             "immer wieder denselben Chat oder dieselbe Seite, nennt die Hilfe beim "
+             "Sprachmodell (unter „Mehr dazu“), was bleibt.")
 
 
 def test_run_hints_name_each_known_message_once(german):
@@ -1843,6 +1847,16 @@ def test_run_hints_name_each_known_message_once(german):
     no_copy = Message("tags.sink.no_copy", {"name": "home"})
     assert run_hints(_job([no_copy])) == [WIKI_HINT]
     assert run_hints(_job([TOKENS_MESSAGE, no_copy, WIKI_MESSAGE])) == [WIKI_HINT, TOKENS_HINT]
+
+
+@pytest.mark.parametrize("enrich, hint", [
+    ("extra_body = { chat_template_kwargs = { enable_thinking = false } }", LOOP_HINT),
+    ("extra_body = { chat_template_kwargs = { enable_thinking = true } }", TOKENS_HINT),
+    ("extra_body = 1", TOKENS_HINT), ("", TOKENS_HINT), ("not toml", TOKENS_HINT)])
+def test_a_cut_off_answer_with_thinking_off_is_no_thinking(german, inst, enrich, hint):
+    # "Prüfen" finds nothing to turn off then: the hint says what it is instead, a loop.
+    inst.config_path.write_text(f'[enrich]\nmodel = "m"\n{enrich}\n', encoding="utf-8")
+    assert run_hints(_job([TOKENS_MESSAGE, WIKI_MESSAGE])) == [WIKI_HINT, hint]
 
 
 @pytest.mark.parametrize("code, hint", [

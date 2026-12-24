@@ -548,6 +548,16 @@ def _thinking_off(enrich: dict, config_dir: Path) -> bool:
         return False
 
 
+def thinking_off(config_path: Path) -> bool:
+    """Whether [enrich] of the spine.toml at `config_path` turns the model's thinking off
+    (_thinking_off); False when the file cannot be read."""
+    try:
+        enrich = tomllib.loads(config_path.read_text(encoding="utf-8")).get("enrich")
+    except (OSError, ValueError):           # no UTF-8 text and no TOML are ValueErrors
+        return False
+    return isinstance(enrich, dict) and _thinking_off(enrich, config_path.parent)
+
+
 def _tags_text(config_dir: Path) -> str:
     """The text of the form's tag file; "" without one, or when it cannot be read as UTF-8.
     It is read whether [enrich] names it or not: the tags come first when setting up."""

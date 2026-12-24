@@ -15,6 +15,7 @@ from spine.enrich.thinking import RAISE_TO
 from spine_app.actions import Busy, Held, Job, Plan, update_progress
 from spine_app.i18n import text_key
 from spine_app.queries.overview import chat_titles, run_outcome
+from spine_app.queries.settings import thinking_off
 from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED, NOTE_NOT_WRITTEN, NOTE_OFF,
                                 NOTE_RAISED)
 from spine_app.web.language import t
@@ -57,6 +58,10 @@ RUN_HINTS = {
     "check.thinking.direct": text_key("run.hints.direct"),
     "check.thinking.forced": text_key("run.hints.stuck"),
 }
+# The hint of "enrich.answer_cut" while spine.toml turns the model's thinking off already: then
+# the check finds nothing to do, and the model most likely repeated itself up to the limit.
+CUT_OFF = RUN_HINTS["enrich.answer_cut"]
+CUT_OFF_LOOP = text_key("run.hints.cut_off_loop")
 
 # The labels of the core's sections (`--- enrich ---`, `--- sync ---`, `--- archive ---`,
 # `--- rewrite ---`) in a run panel's bar (run_bar), by the keys of their texts: the user reads
@@ -124,9 +129,12 @@ def run_hints(job: Job) -> list[str]:
     """The hints of RUN_HINTS whose code is one of `job`'s messages or whose note one of its
     notes, in the table's order, each once, in the request's language. A code the table does not
     have (one of a newer core, say) gives none: its line shows as the core printed it. RAISE_TO
-    is the parameter of the hint of NOTE_RAISED; the others have none."""
+    is the parameter of the hint of NOTE_RAISED; the others have none. Cut-off answers have
+    CUT_OFF_LOOP instead while thinking is off (thinking_off, spine.toml as it is now)."""
     given = {message.code for message in list(job.messages)} | set(job.notes)
     keys = dict.fromkeys(key for name, key in RUN_HINTS.items() if name in given)
+    if CUT_OFF in keys and thinking_off(app_state().config_path):
+        keys = [CUT_OFF_LOOP if key == CUT_OFF else key for key in keys]
     return [t(key, raise_to=RAISE_TO) for key in keys]
 
 
