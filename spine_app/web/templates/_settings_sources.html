@@ -45,10 +45,10 @@
       {% endif %}
       {% endif %}
       {% if source.format == console_format %}
-      {# The console script, as the app ships it: "Copy" copies the field (app.js); where it
+      {# The console script, with the time up to which this source has its chats: "Copy" copies the field (app.js); where it
          cannot, app.js leaves the text selected to copy by hand, as one does without JavaScript. #}
       <details class="script"><summary>{{ t("settings.sources.script") }}</summary>
-        <textarea readonly id="console-script-{{ source.index }}" rows="8" aria-label="{{ t('settings.sources.script_label') }}">{{ console_script }}</textarea>
+        <textarea readonly id="console-script-{{ source.index }}" rows="8" aria-label="{{ t('settings.sources.script_label') }}">{{ console_scripts[source.index] }}</textarea>
         {{ copy_button("console-script-" ~ source.index, small=false) }}
       </details>
       {% endif %}

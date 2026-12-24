@@ -8,6 +8,10 @@ in Dr.Thimble's docs); each entry says which Thalamus it works with.
 
 - The app calls the source of claude.ai's export **Claude**, and so the source of its chats (they
   were listed as fetched through the browser console).
+- The console script for claude.ai no longer keeps in the browser what it has fetched, which a
+  browser could lose, so that it fetched every chat again. Spine writes the time of the newest
+  message each source has imported into its script (`SINCE`, at the top; `null` fetches all): copy
+  the script anew for each download.
 
 ## 2.1.0 (2026-12-23)
 

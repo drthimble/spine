@@ -253,6 +253,15 @@ class EventLog:
         for row in cur:
             yield row[0], self._row_to_event(row)
 
+    def newest_ts(self, source: str, source_name: str, file_glob: str) -> str | None:
+        """The time of the newest event of `source` that the source named `source_name` first
+        brought in, from a file whose name fits `file_glob` (SQLite's GLOB); None without one."""
+        return self._con.execute(
+            "SELECT MAX(ts) FROM events WHERE source = ? AND ts_source = 'original'"
+            " AND json_extract(meta, '$.source_name') = ?"
+            " AND json_extract(meta, '$.source_file') GLOB ?",
+            (source, source_name, file_glob)).fetchone()[0]
+
     def max_offset(self) -> int:
         """The offset of the last event, 0 without any."""
         return self._con.execute("SELECT COALESCE(MAX(offset), 0) FROM events").fetchone()[0]
