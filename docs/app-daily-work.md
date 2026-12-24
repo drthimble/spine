@@ -9,8 +9,9 @@ The overview shows the instance at a glance:
 
 - **Chats in the database**: how many, and how many of them have new messages in the last 7 days
   (today and the six days before: chats with activity, not new chats). While a sink takes
-  approvals and some are open, a line says how many ("3 approvals open"). The numbers link to
-  **Chats** and **Approvals**.
+  approvals and some are open, a line says how many ("3 approvals open"), and another while facts
+  wait for your decision ("3 facts open"). The numbers link to **Chats**, **Approvals** and
+  **Unconfirmed facts**.
 - **Topic pages in the wiki "<name>"**: the topic pages of the first wiki that maintains pages
   (the home wiki keeps none). A "–" says why there is no number: "no wiki maintains topic pages",
   or "no topic page made yet".

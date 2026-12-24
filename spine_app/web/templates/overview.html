@@ -28,8 +28,10 @@
 {{ db_state_note(ov.db_missing, ov.db_error, ov.db_path, here=true) }}
 {% set run = ov.last_run %}
 {# The tile "Chats" links to the chats, and while chats are open for approval to them
-   (approvals_nav, as the navigation counts them; none open, no line). #}
+   (approvals_nav, as the navigation counts them; none open, no line), likewise while facts wait
+   for a decision here to those (facts_nav). #}
 {% set open_approvals = approvals_nav() %}
+{% set open_facts = facts_nav() %}
 <div class="stats">
   <div class="stat" data-card="chats">
     <div class="k">{{ t("overview.chats") }}</div>
@@ -40,6 +42,7 @@
     <div class="s">{{ t("overview.this_week", n=ov.chats_this_week) }}</div>
     {% endif %}
     {% if open_approvals %}<div class="s"><a href="{{ url_for('approvals.page') }}">{{ t("overview.approvals_open", count=open_approvals) }}</a></div>{% endif %}
+    {% if open_facts %}<div class="s"><a href="{{ url_for('facts.page') }}">{{ t("base.nav.facts_open", count=open_facts) }}</a></div>{% endif %}
   </div>
   {# The topic pages of the wiki whose pages this instance builds, by its name; "–" says why: no
      wiki builds its pages here, or it has none yet. #}
