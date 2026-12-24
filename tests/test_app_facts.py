@@ -275,8 +275,22 @@ def test_nav_shows_count(client, inst):
     assert _page(client, "/").one("nav").one('a[href="/facts"]').chips == []
 
 
+def test_the_overview_links_the_open_facts_like_the_navigation(client, inst):
+    # The tile's line and the navigation's badge say the same; with none open there is neither.
+    tile = _page(client, "/").one("[data-card=chats]")
+    assert tile.one("a", text="3 Fakten offen")["href"] == "/facts"
+    with closing(FactStore(inst.home / "spine.db")) as store:
+        first, *rest = store.open("facts")
+        for p in rest:
+            store.resolve("facts", p.id, "rejected")
+        assert _page(client, "/").one("[data-card=chats]").one("a", text="1 Fakt offen")
+        store.resolve("facts", first.id, "rejected")
+    assert _page(client, "/").one("[data-card=chats]").all('a[href="/facts"]') == []
+
+
 def test_no_wiki_whose_facts_are_decided_here_no_nav_entry(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _page(client, "/").one("[data-card=chats]").all('a[href="/facts"]') == []
     assert _page(client, "/").one("nav").all('a[href="/facts"]') == []
     inst.config_path.write_text(SOURCE + "aproval = 1\n", encoding="utf-8")      # rejected
     assert _page(client, "/settings/sinks").one("nav").all('a[href="/facts"]') == []
