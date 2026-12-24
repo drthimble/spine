@@ -214,6 +214,20 @@ class ClaudeChatNormalizer:
         for conv, order in walks:
             yield from self._parse_conversation(conv, order, file_name)
 
+    def versions(self, text: str) -> dict[str, str]:
+        """The chats of a file the console script made, each with its state at claude.ai as the
+        script listed it: the field `spine` the script adds to each. A chat without it counts as
+        not fetched, so the script fetches it once more: claude.ai's official export may lack
+        attachments, and only this field tells the two apart for sure."""
+        data = json.loads(text)
+        versions = {}
+        for conv in [data] if isinstance(data, dict) else data:
+            mark = conv.get("spine")
+            version = mark.get("version") if isinstance(mark, dict) else None
+            if isinstance(version, str) and version:
+                versions[conv["uuid"]] = version
+        return versions
+
     def _parse_conversation(self, conv: dict, order: list[dict],
                             file_name: str) -> Iterator[RawEvent]:
         conv_uuid = conv["uuid"]                 # `_check` made sure it is a non-empty string

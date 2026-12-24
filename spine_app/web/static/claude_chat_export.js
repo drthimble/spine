@@ -1,21 +1,19 @@
 // spine_app/web/static/claude_chat_export.js
 (async () => {
-  // Only chats changed after this time are fetched. Spine fills in the time of the newest message
-  // it has imported from this source. To download ALL chats, set it to null:
-  //   const SINCE = null;
-  const SINCE = null;
-  // The source in Spine this script is for; the downloaded file carries its name. Add the file to
-  // that source only: in another one its time would make later downloads leave out chats.
-  const SOURCE = "";
+  // To download ALL chats, set this to true.
+  const ALL = false;
+  // The chats Spine has fetched, each with its state at claude.ai then. Filled in by Spine.
+  const KNOWN = {};
 
-  // Paste into the DevTools Console on a logged-in claude.ai tab. Downloads a dated file
-  // claude-export-<SOURCE>-<YYYY-MM-DD>.json (an array of the fetched conversations). Runs in the
-  // browser context, so it passes Cloudflare + auth + any corporate TLS proxy. No sessionKey, no
-  // extension. It calls claude.ai's internal API; it does not scrape the page.
+  // Paste into the DevTools Console on a logged-in claude.ai tab. Fetches the chats that are new
+  // or changed since Spine imported them, from every organization of the account, and downloads
+  // them as claude-export-<YYYY-MM-DD>.json. Runs in the browser context, so it passes
+  // Cloudflare + auth + any corporate TLS proxy. No sessionKey, no extension. It calls claude.ai's
+  // internal API with GET requests only; it does not scrape the page.
   //
   // Nothing is remembered in the browser: copy the script anew from Spine each time, once the
   // last download is imported. An older copy fetches more than needed, never less. A download
-  // that never reached Spine is simply fetched again.
+  // that never reached Spine is simply fetched again. One script serves any number of accounts.
   //
   // Each conversation is fetched with rendering_mode=messages&render_all_tools=true: its messages
   // come with a `content` array of typed blocks (text, thinking, tool_use, tool_result), so the
@@ -23,15 +21,13 @@
   // flat `text` per message with thinking and "not supported on your device" placeholders mixed
   // in; the claude-chat normalizer now rejects such files ("old console format").
   //
-  // One source in Spine per account and organization, as SINCE is the source's. Multiple orgs:
-  // set window.CLAUDE_EXPORT_ORG to the right uuid first.
-  //
   // Rate-limiting is conservative ON PURPOSE: the API has rate limits + security monitoring, and
   // bulk reads are not its intended use. A slower export is fine. Err slow.
   const DELAY_MS = 3000;          // base pause between conversation fetches
   const JITTER_MS = 1500;         // + random 0..JITTER added to each pause
   const MAX_RETRIES = 6;          // retries on 429 / 5xx
   const BACKOFF_BASE_MS = 5000;   // exponential backoff base when no Retry-After
+  const MAX_FAILED = 3;           // chats failing in a row that end the run (claude.ai blocks)
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const pause = () => DELAY_MS + Math.floor(Math.random() * JITTER_MS);
@@ -51,60 +47,59 @@
     }
   }
 
-  console.log("Fetching organizations…");
+  // Spine notes the account with each chat, the same id claude.ai's official export carries.
+  let account = null;
+  try { account = (await getJSON("/api/account")).uuid || null; } catch (e) { console.warn(e.message); }
+  if (!account) console.warn("claude.ai did not name the account; the chats go without it.");
+
   const orgs = await getJSON("/api/organizations");
   if (!Array.isArray(orgs) || !orgs.length) throw new Error("no organizations");
-  const ORG = window.CLAUDE_EXPORT_ORG || orgs[0].uuid;
-  console.log("orgs:", orgs.map((o) => `${o.name} (${o.uuid})`).join(", "), "-> using", ORG);
 
-  const since = SINCE === null ? null : new Date(SINCE);
-  if (since && isNaN(since)) throw new Error(`SINCE is no time: ${SINCE}`);
-  console.log(since ? `fetching chats changed after ${SINCE}` : "fetching ALL chats (SINCE is null)");
-
-  console.log("Listing conversations…");
-  // Assumes this endpoint returns ALL conversations in one un-paginated response. If claude.ai
-  // ever caps/pages it, conversations beyond the cap are never listed -> never fetched. Eyeball
-  // the printed count on the first run (spec §7) and add pagination here if it looks truncated.
-  const list = await getJSON(`/api/organizations/${ORG}/chat_conversations`);
-  const metas = Array.isArray(list) ? list : list.data || list.conversations || [];
-  console.log(`conversations: ${metas.length}`);
-
-  // Oldest first, ending at the first failure: the next SINCE is the newest message of this file,
-  // so nothing older than it may be missing.
-  const changed = metas.filter((c) => !since || !(new Date(c.updated_at) <= since))
-    .sort((a, b) => new Date(a.updated_at) - new Date(b.updated_at));
-  const listedUntil = Math.max(...changed.map((c) => +new Date(c.updated_at)));
-  console.log(`to fetch: ${changed.length}, unchanged: ${metas.length - changed.length}`);
+  const changed = [];
+  let listed = 0;
+  for (const org of orgs) {
+    // Assumes this endpoint returns ALL conversations in one un-paginated response. If claude.ai
+    // ever caps/pages it, conversations beyond the cap are never listed -> never fetched. Eyeball
+    // the printed count on the first run and add pagination here if it looks truncated.
+    try {
+      const list = await getJSON(`/api/organizations/${org.uuid}/chat_conversations`);
+      const metas = Array.isArray(list) ? list : list.data || list.conversations || [];
+      const wanted = metas.filter((c) => ALL || !c.updated_at || KNOWN[c.uuid] !== c.updated_at);
+      listed += metas.length;
+      changed.push(...wanted.map((c) => ({ ...c, org: org.uuid })));
+      console.log(`${org.name}: ${metas.length} chats, to fetch: ${wanted.length}`);
+    } catch (e) {
+      console.warn(`${org.name}: its chats cannot be listed, left out (${e.message})`);
+    }
+  }
+  console.log(`to fetch: ${changed.length}, unchanged: ${listed - changed.length}`);
 
   const out = [];
-  let stopped = false;
-  for (let i = 0; i < changed.length; i++) {
+  let failed = 0, inARow = 0;
+  for (let i = 0; i < changed.length && inARow < MAX_FAILED; i++) {
     const c = changed[i];
     if (i) await sleep(pause());
-    let conv;
     try {
-      conv = await getJSON(`/api/organizations/${ORG}/chat_conversations/${c.uuid}?tree=True&rendering_mode=messages&render_all_tools=true`);
+      const conv = await getJSON(`/api/organizations/${c.org}/chat_conversations/${c.uuid}?tree=True&rendering_mode=messages&render_all_tools=true`);
+      if (c.project_uuid && conv.project_uuid === undefined) conv.project_uuid = c.project_uuid;
+      // What Spine keeps for the next KNOWN: the state as LISTED. A chat that changes between
+      // the listing and this fetch is then fetched once more next time, never missed.
+      conv.spine = { version: c.updated_at, account, organization: c.org };
+      out.push(conv);
+      inARow = 0;
+      console.log(`  [${i + 1}/${changed.length}] ${c.uuid} (${(conv.chat_messages || []).length} msgs)`);
     } catch (e) {
       if (e.status === 404) { console.warn(`  ${c.uuid} is gone (deleted meanwhile?), left out`); continue; }
+      failed++;
+      inARow++;
       console.error(`  ${c.uuid} FAILED: ${e.message}`);
-      stopped = true;
-      break;
     }
-    // A chat that went on since the listing waits for the next run: its new message would move
-    // the next SINCE past other chats changed meanwhile. (1 s: updated_at lags a little.)
-    if ((conv.chat_messages || []).some((m) => new Date(m.created_at) > listedUntil + 1000)) {
-      console.log(`  ${c.uuid} has a message newer than the listing, left for the next run`);
-      continue;
-    }
-    if (c.project_uuid && conv.project_uuid === undefined) conv.project_uuid = c.project_uuid;
-    out.push(conv);
-    console.log(`  [${i + 1}/${changed.length}] ${c.uuid} (${(conv.chat_messages || []).length} msgs)`);
   }
+  if (inARow >= MAX_FAILED) console.error(`STOPPED: ${MAX_FAILED} chats in a row failed. Import what was downloaded, then try again later with the script copied anew from Spine.`);
+  else if (failed) console.warn(`${failed} chat${failed === 1 ? "" : "s"} failed and will be fetched next time.`);
 
-  if (stopped) console.error("STOPPED at the failed chat. Import what was downloaded, then copy the script anew from Spine to go on from there.");
   if (!out.length) { console.log("Nothing to download."); return; }
-
-  const fname = `claude-export-${SOURCE && SOURCE + "-"}${new Date().toISOString().slice(0, 10)}.json`;
+  const fname = `claude-export-${new Date().toISOString().slice(0, 10)}.json`;
   const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);

@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -253,14 +253,18 @@ class EventLog:
         for row in cur:
             yield row[0], self._row_to_event(row)
 
-    def newest_ts(self, source: str, source_name: str, file_glob: str) -> str | None:
-        """The time of the newest event of `source` that the source named `source_name` first
-        brought in, from a file whose name fits `file_glob` (SQLite's GLOB); None without one."""
-        return self._con.execute(
-            "SELECT MAX(ts) FROM events WHERE source = ? AND ts_source = 'original'"
-            " AND json_extract(meta, '$.source_name') = ?"
-            " AND json_extract(meta, '$.source_file') GLOB ?",
-            (source, source_name, file_glob)).fetchone()[0]
+    def note_fetched(self, source: str, versions: Mapping[str, str]) -> None:
+        """Note the state (`versions`: the provider's chat id -> its state there) in which a file
+        of `source` brought its chats, over what was noted before: a fetch that chooses its
+        chats (claude.ai's console script) leaves out those in the same state."""
+        self._con.executemany("INSERT OR REPLACE INTO fetched_chats (source, chat_id, version)"
+                              " VALUES (?,?,?)", [(source, *chat) for chat in versions.items()])
+        self._con.commit()
+
+    def fetched(self, source: str) -> dict[str, str]:
+        """The state of each chat of `source` as note_fetched noted it last, by chat id."""
+        return dict(self._con.execute("SELECT chat_id, version FROM fetched_chats"
+                                      " WHERE source = ? ORDER BY chat_id", (source,)))
 
     def max_offset(self) -> int:
         """The offset of the last event, 0 without any."""

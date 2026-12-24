@@ -19,7 +19,6 @@ pytest.importorskip("tomlkit")
 from spine.config import load_config                            # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine.normalizer import NORMALIZERS                        # noqa: E402
-from spine.schema import Event                                  # noqa: E402
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS,  # noqa: E402
                                         OLDER_FORMATS, read_settings)
 from tests.app_helpers import BASE, OWN, app, client, runner, secret  # noqa: E402,F401
@@ -188,8 +187,7 @@ def test_console_source_offers_the_script(client, inst):
     field = fold.one("textarea")
     assert field.has("readonly")
     shipped = (STATIC / "claude_chat_export.js").read_text(encoding="utf-8")
-    assert field.raw_text == shipped.replace('\n  const SOURCE = "";\n',
-                                             '\n  const SOURCE = "claude-chat";\n') != shipped
+    assert field.raw_text == shipped                       # nothing fetched yet
     copy = fold.one("button", text="Kopieren")              # copies the field (app.js)
     assert copy["type"] == "button" and copy["data-copy"] == field["id"]
 
@@ -200,57 +198,26 @@ def _shown_script(client) -> str:
     return fold.one("textarea").raw_text
 
 
-def _message(n: int, ts: str, file: str, source: str = "claude-chat",
-             name: str = "claude-chat") -> Event:
-    return Event(id=f"e{n}", source=source, document_id=f"d{n}", prev_id=None, role="user",
-                 content="x", ts=ts, ts_source="original", ingested_at="2026-12-24T00:00:00Z",
-                 meta={"source_file": file, "source_name": name}, schema_version=1)
-
-
-def test_the_script_starts_after_the_newest_message_it_brought(client, inst):
-    # Not after one of the official export (it has no attachments) or of another source.
-    assert _add(client, "claude-chat").status_code == 303
-    with closing(EventLog(load_config(inst.config_path).db)) as log:
-        log.append([_message(1, "2026-12-01T15:26:50.461778Z", "claude-export-2026-12-08.json"),
-                    _message(2, "2026-11-01T00:00:00Z", "claude-export-2026-11-05.json"),
-                    _message(3, "2026-12-20T00:00:00Z", "conversations-000.zip"),
-                    _message(4, "2026-12-21T00:00:00Z", "claude-export-x.json", "chatgpt")])
-    shipped = (STATIC / "claude_chat_export.js").read_text(encoding="utf-8")
-    assert _shown_script(client) == shipped.replace(
-        "\n  const SINCE = null;\n", '\n  const SINCE = "2026-12-01T15:26:50.461778+00:00";\n').replace(
-        '\n  const SOURCE = "";\n', '\n  const SOURCE = "claude-chat";\n')
-
-
-def test_each_console_source_has_the_time_of_its_own_chats(client, inst):
-    # Two accounts: the newer chats of one must not hide what the other still has to fetch.
-    for name in ("work", "home", "fresh"):
+def test_the_script_knows_the_chats_spine_has(client, inst):
+    # Whatever source they came by: two sources of the format show the same script.
+    for name in ("work", "home"):
         assert _add(client, "claude-chat", name=name).status_code == 303
+    known = {"b": "2026-12-02T00:00:00Z", 'a"</textarea>\u2028': 'x";alert(1)//'}
     with closing(EventLog(load_config(inst.config_path).db)) as log:
-        log.append([_message(1, "2026-12-01T00:00:00Z", "claude-export-1.json", name="work"),
-                    _message(2, "2026-12-09T00:00:00Z", "claude-export-1.json", name="home")])
-    lines = [next(line.strip() for line in row.one("textarea").raw_text.splitlines()
-                  if line.startswith("  const SINCE"))
-             for row in _source_rows(_page(client))]
-    assert lines == ['const SINCE = "2026-12-01T00:00:00+00:00";',
-                     'const SINCE = "2026-12-09T00:00:00+00:00";', "const SINCE = null;"]
-    # Its file says which source it is for.
-    assert [f'\n  const SOURCE = "{name}";\n' in row.one("textarea").raw_text
-            for name, row in zip(("work", "home", "fresh"), _source_rows(_page(client)))
-            ] == [True] * 3
-
-
-@pytest.mark.parametrize("ts", ["zzz", '";alert(1)//'])
-def test_a_time_that_is_none_leaves_the_script_fetching_all(client, inst, ts):
-    assert _add(client, "claude-chat").status_code == 303
-    with closing(EventLog(load_config(inst.config_path).db)) as log:
-        log.append([_message(1, ts, "claude-export-1.json")])
-    assert "\n  const SINCE = null;\n" in _shown_script(client)
+        log.note_fetched("claude-chat", known)
+        log.note_fetched("openwebui", {"c": "1"})
+    first, second = (row.one("textarea").raw_text for row in _source_rows(_page(client)))
+    assert first == second
+    [line] = [x for x in first.split("\n") if x.startswith("  const KNOWN = ")]
+    assert json.loads(line.removeprefix("  const KNOWN = ").removesuffix(";")) == known
+    shipped = (STATIC / "claude_chat_export.js").read_text(encoding="utf-8")
+    assert first.replace(line, "  const KNOWN = {};") == shipped
 
 
 def test_a_broken_database_leaves_the_script_fetching_all(client, inst):
     assert _add(client, "claude-chat").status_code == 303
     Path(load_config(inst.config_path).db).write_bytes(b"no database" * 100)
-    assert "const SINCE = null;" in _shown_script(client)
+    assert "\n  const KNOWN = {};\n" in _shown_script(client)
 
 
 @pytest.mark.parametrize("fmt", ["claude-chat-export", "claude-code"])
