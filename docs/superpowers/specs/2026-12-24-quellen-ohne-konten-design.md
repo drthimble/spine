@@ -1,6 +1,6 @@
 # Eine Quelle je Anbieter, egal wie viele Konten
 
-Status: Entwurf (2026-12-24), kritisch geprüft, noch nicht freigegeben.
+Status: vom Nutzer freigegeben (2026-12-25), nach kritischer Prüfung.
 
 ## Anlass und Ziel
 
