@@ -3,9 +3,11 @@
 
 - the console fetch: the console script (the app's settings, Sources › Script to copy; in the
   package `spine_app/web/static/claude_chat_export.js`) in the browser writes `claude-export*.json`,
-  a JSON array of conversations whose messages carry `attachments`, `files` and `index`;
+  a JSON array of conversations whose messages carry `attachments`, `files` and `index`, each
+  with the script's own field `spine` (`version`, `account`, `organization`);
 - the official export: claude.ai's data export, zips with a `conversations.json` of the same
-  conversations, without `attachments`, `files` and `index` but with `injected_prompt_block`s.
+  conversations, or that file alone, with `account` and `injected_prompt_block`s. Up to November
+  2026 it had no `attachments` and `files`; since then it has the fields.
 
 A message's content comes only from its `content` blocks of type `text`, joined with a blank line
 and stripped. Its `text` field is never read: it mixes thinking and "This block is not supported
@@ -15,10 +17,10 @@ too (`_CITE`): the official export keeps it in the text, the console fetch does 
 equal text gives equal events both ways. A message without text gives no main event; its
 children hang on the nearest kept ancestor.
 
-Each text attachment (console only) becomes a user event of its own, a leaf under the message's
+Each text attachment becomes a user event of its own, a leaf under the message's
 main event (or, without one, under the nearest kept ancestor). Children never hang on an
 attachment, so the main chain is the same both ways and a user can switch between them without
-duplicates: the console adds only the leaves. `enumerate_branches` folds the leaves in right after
+duplicates: what brings attachments adds only the leaves. `enumerate_branches` folds the leaves in right after
 their parent.
 
 `detect` only asks for JSON. Before the first event, `parse` checks the whole file, its shape
@@ -99,6 +101,8 @@ def _check_shape(convs: list) -> None:
     no_dict = sum(1 for c in convs if not isinstance(c, dict))
     if no_dict:
         raise NormalizationError(f"{no_dict} conversations are not JSON objects{_UNKNOWN_SHAPE}")
+    if any("mapping" in c for c in convs):
+        raise NormalizationError("this is a ChatGPT export: add it to a ChatGPT source")
     no_uuid = sum(1 for c in convs if not (isinstance(c.get("uuid"), str) and c["uuid"]))
     if no_uuid:
         raise NormalizationError(f"{no_uuid} conversations have no uuid{_UNKNOWN_SHAPE}")
@@ -118,7 +122,12 @@ def _check_shape(convs: list) -> None:
         raise NormalizationError(f"{no_uuid} messages have no uuid{_UNKNOWN_SHAPE}")
 
 
-def _check(convs: list, require_attachments_field: bool) -> None:
+def _scripted(conv: dict) -> bool:
+    """Whether the console script fetched the chat: it adds the field `spine` to each."""
+    return isinstance(conv.get("spine"), dict)
+
+
+def _check(convs: list) -> None:
     """Reject a file that does not fit, over all its conversations, before any event exists.
     The checks run in this order, the first that fails names its count:
     0. the shape (`_check_shape`): conversations and messages the normalizer cannot read;
@@ -129,7 +138,7 @@ def _check(convs: list, require_attachments_field: bool) -> None:
     4. a parent that is neither the sentinel nor a message of the same chat: messages are
        missing (an export of a time range, or a chat split across files), which would else give
        a second, duplicate branch;
-    5. with `require_attachments_field` (the console fetch), no message carrying `attachments`
+    5. in the console script's chats (`_scripted`) no message carrying `attachments`
        at all: the fetch changed and attachments would be lost silently.
     What only the walk sees comes after, from `_walk` (`walk_tree`), still before any event: a
     uuid two messages share, and messages no root reaches (their parents form a cycle)."""
@@ -175,19 +184,42 @@ def _check(convs: list, require_attachments_field: bool) -> None:
             f"{orphans} messages miss their parent in the conversation: messages are missing"
             f' (an export of a time range, or a chat split across files?); export "all" instead')
 
-    if require_attachments_field and msgs and not any("attachments" in m for m in msgs):
+    fetched = [m for conv in convs if _scripted(conv) for m in _messages(conv)]
+    if fetched and not any("attachments" in m for m in fetched):
         raise NormalizationError(
             "no message carries an attachments field: the console fetch has changed and"
             " attachments would be lost")
 
 
 class ClaudeChatNormalizer:
+    """Both ways in one format: what a file is, its content says (`_scripted`), never its name. A
+    browser may have unpacked the export's zip (Safari does), which leaves the
+    `conversations.json` that was in it, under that name or a numbered one."""
     source = SOURCE
-    # the console fetch's files, claude-export-<source>-<date>.json
-    files_glob = "claude-export*.json"
-    # the console fetch always carries `attachments`; the official export never does
-    require_attachments_field = True
+    files_glob = ("claude-export*.json", "conversations*.zip", "conversations*.json")
     consume = True  # ingest removes a file once its events are in the log
+
+    def read(self, path: Path) -> str:
+        """The file as UTF-8 text; of a zip, the text of its one entry named exactly
+        `conversations.json` (at the top, not in a folder). NormalizationError when a `.zip` is
+        none, holds no such entry or more than one, or the entry is not UTF-8; an OSError passes
+        (ingest says it cannot read the file)."""
+        if path.suffix.lower() != ".zip":
+            return path.read_text(encoding="utf-8")
+        try:
+            with zipfile.ZipFile(path) as zf:
+                entries = [i for i in zf.infolist() if i.filename == "conversations.json"]
+                if not entries:
+                    raise NormalizationError("the zip holds no conversations.json")
+                if len(entries) > 1:
+                    raise NormalizationError("the zip holds more than one conversations.json")
+                data = zf.read(entries[0])
+        except zipfile.BadZipFile as exc:
+            raise NormalizationError("not a zip file") from exc
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise NormalizationError("conversations.json is not UTF-8") from exc
 
     def detect(self, path: Path | None, text: str) -> bool:
         """True for any JSON text. Whether its shape fits is `parse`'s question, which rejects
@@ -208,7 +240,7 @@ class ClaudeChatNormalizer:
             raise NormalizationError(
                 f"the file is not a list of conversations but a JSON {type(data).__name__}"
                 f"{_UNKNOWN_SHAPE}")
-        _check(convs, self.require_attachments_field)
+        _check(convs)
         walks = [(conv, _walk(conv)) for conv in convs]  # a parent cycle rejects before any event
         file_name = source_file(path)
         for conv, order in walks:
@@ -222,8 +254,7 @@ class ClaudeChatNormalizer:
         data = json.loads(text)
         versions = {}
         for conv in [data] if isinstance(data, dict) else data:
-            mark = conv.get("spine")
-            version = mark.get("version") if isinstance(mark, dict) else None
+            version = conv["spine"].get("version") if _scripted(conv) else None
             if isinstance(version, str) and version:
                 versions[conv["uuid"]] = version
         return versions
@@ -236,6 +267,7 @@ class ClaudeChatNormalizer:
         project_uuid = conv.get("project_uuid")
         by_uuid = {m["uuid"]: m for m in order}  # `_walk` made sure each has its own uuid
         anchors: dict[str, str] = {}  # message_uuid -> key of its main event
+        origin = _origin(conv)
 
         for m in order:
             muid = m["uuid"]
@@ -243,7 +275,7 @@ class ClaudeChatNormalizer:
             base = {"conversation_uuid": conv_uuid, "message_uuid": muid,
                     "parent_message_uuid": m.get("parent_message_uuid"),
                     "sender": m.get("sender"), "title": title,
-                    "project_uuid": project_uuid, "source_file": file_name}
+                    "project_uuid": project_uuid, "source_file": file_name, **origin}
 
             def event(key, role, content, parent_key, extra=None):
                 return RawEvent(
@@ -270,6 +302,17 @@ class ClaudeChatNormalizer:
                                  "file_type": file_type, "attachment_id": att.get("id")})
 
 
+def _origin(conv: dict) -> dict[str, str]:
+    """Where the chat is from, for its events' meta, as far as the file says: `account_uuid`
+    (the same id from both ways) and, from the console script, `organization_uuid`. Nothing
+    uses them yet; a stored event's meta never changes, so they are kept from the start."""
+    mark = conv["spine"] if _scripted(conv) else {}
+    account = conv.get("account")
+    account = account.get("uuid") if isinstance(account, dict) else mark.get("account")
+    found = {"account_uuid": account, "organization_uuid": mark.get("organization")}
+    return {key: value for key, value in found.items() if isinstance(value, str) and value}
+
+
 def _walk(conv: dict) -> list[dict]:
     """The conversation's messages in walk order (`walk_tree`, which rejects a repeated uuid and
     a parent cycle); the sentinel parent (`_check` allows no other unknown parent) means a root.
@@ -286,30 +329,3 @@ def _walk(conv: dict) -> list[dict]:
                      lambda m: None if m.get("parent_message_uuid") == ROOT_SENTINEL
                      else m.get("parent_message_uuid"), sort_key)
 
-
-class ClaudeChatExportNormalizer(ClaudeChatNormalizer):
-    """The official export: its zips (`conversations-000.zip`, more parts as
-    `conversations-001.zip` …) each hold one `conversations.json`, which `read` gives to
-    `detect` and `parse` as the text of the file. Its messages carry no `attachments`."""
-    files_glob = "conversations-*.zip"
-    require_attachments_field = False
-
-    def read(self, path: Path) -> str:
-        """The UTF-8 text of the zip's one entry named exactly `conversations.json` (at the top,
-        not in a folder). NormalizationError when `path` is not a zip, holds no such entry or
-        more than one, or the entry is not UTF-8; an OSError passes (ingest says it cannot read
-        the file)."""
-        try:
-            with zipfile.ZipFile(path) as zf:
-                entries = [i for i in zf.infolist() if i.filename == "conversations.json"]
-                if not entries:
-                    raise NormalizationError("the zip holds no conversations.json")
-                if len(entries) > 1:
-                    raise NormalizationError("the zip holds more than one conversations.json")
-                data = zf.read(entries[0])
-        except zipfile.BadZipFile as exc:
-            raise NormalizationError("not a zip file") from exc
-        try:
-            return data.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise NormalizationError("conversations.json is not UTF-8") from exc

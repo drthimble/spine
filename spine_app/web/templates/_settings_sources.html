@@ -28,7 +28,7 @@
     <div class="grow">
       {{ source_line(source, files=true) }}
       {{ form_note(refusal, at) }}
-      {% if source.format == export_format %}
+      {% if source.format in claude_formats %}
       {# The official export: its manifest gives the links of the chat files (read, never stored;
          only links to claude.ai/export/, escaped like any text), the zips go in below. #}
       <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('sources.read_manifest', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
@@ -44,7 +44,7 @@
       </div>
       {% endif %}
       {% endif %}
-      {% if source.format == console_format %}
+      {% if console_script and source.format in claude_formats %}
       {# The console script, with the chats it has fetched: "Copy" copies the field (app.js); where it
          cannot, app.js leaves the text selected to copy by hand, as one does without JavaScript. #}
       <details class="script"><summary>{{ t("settings.sources.script") }}</summary>
@@ -115,8 +115,8 @@
     <p>{{ t("settings.sources.sources_help") }}</p>
     <p>{{ t("settings.sources.name_help") }}</p>
     {% call more() %}
-    <p>{{ t("settings.sources.more_export_html", name="claude-chat-export"|format_name) }}</p>
-    {% if "claude-chat" in main_formats %}<p>{{ t("settings.sources.more_console_html", name="claude-chat"|format_name) }}</p>{% endif %}
+    <p>{{ t("settings.sources.more_export_html", name="claude-chat"|format_name) }}</p>
+    {% if console_unlocked %}<p>{{ t("settings.sources.more_console_html", name="claude-chat"|format_name) }}</p>{% endif %}
     <p>{% if claude_code.config_dir %}{{ t("settings.sources.more_code_config_dir_html", name="claude-code"|format_name, path=claude_code.projects) }}{% else %}{{ t("settings.sources.more_code_html", name="claude-code"|format_name, path=claude_code.projects) }}{% endif %} {{ t("settings.sources.more_code_cleanup_html", settings=claude_code.settings) }}</p>
     <p>{{ t("settings.sources.more_hermes_html", name="hermes"|format_name) }}</p>
     <p>{{ t("settings.sources.more_openwebui_html", name="openwebui"|format_name) }}</p>

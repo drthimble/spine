@@ -22,13 +22,13 @@ db = "knowledge/spine.db"
 # --- Sources: [[sources]] ----------------------------------------------------------------------
 # The folders to import, each with its format. A folder is searched by the format's pattern:
 # perplexity *.md, chatgpt conversations.json, claude-code **/*.jsonl, claude-chat
-# claude-export*.json, claude-chat-export conversations-*.zip, hermes session_export*.jsonl,
+# conversations*.zip, conversations*.json and claude-export*.json, hermes session_export*.jsonl,
 # hermes-legacy (the old Hermes export) session_export*.jsonl, openwebui chat-export-*.json.
 # Every format but claude-code deletes a file once its chats are in the SSOT, so point those at a
 # folder of their own, not at a single file. Where each export comes from: docs/sources.md.
 # Every source has a name: its `name`, else its format. A name is a lowercase letter, then up to
 # 39 lowercase letters, digits, `_` or `-`, and unique over all sources, so two sources of one
-# format need a `name` each. It marks the source's lines in the output and is carried by its
+# format need a `name` each. One source per service is enough for any number of accounts. It marks the source's lines in the output and is carried by its
 # events as `source_name`; the source an event records (what sinks compare) stays the format's.
 [[sources]]
 name   = "perplexity"                     # optional: the format's name is the default
@@ -43,9 +43,8 @@ format = "chatgpt"
 path   = "knowledge/claude-code"          # or ~/.claude/projects: claude-code only reads
 format = "claude-code"
 
-# claude.ai chats: "claude-chat" reads the browser-console fetch (with text attachments),
-# "claude-chat-export" the official export (no attachments). Both import as source claude-chat,
-# so a chat that comes both ways is not doubled.
+# claude.ai chats: the official export, zipped or unpacked. ("claude-chat-export", its name up to
+# 2.1.0, still works.)
 [[sources]]
 path   = "knowledge/claude-chat"
 format = "claude-chat"

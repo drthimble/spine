@@ -14,7 +14,7 @@ from spine.archive import Archive, MirrorResult
 from spine.errtext import typed_text
 from spine.log import EventLog
 from spine.normalizer import NORMALIZERS, Normalizer
-from spine.normalizer.base import FetchError
+from spine.normalizer.base import FetchError, file_patterns
 from spine.schema import Event, NormalizationError, RawEvent, finalize, validate_event
 from spine.secret import read_secret
 
@@ -75,14 +75,16 @@ def iter_files(path: Path,
     except OSError as exc:
         return [], [(path, exc)]
     unreadable: list[tuple[Path, OSError]] = []
-    pattern = normalizer.files_glob
-    if "**" in pattern:
+    patterns = file_patterns(normalizer)
+    if any("**" in pattern for pattern in patterns):
         # The folders Path.glob would search; like it, os.walk follows no symlink to a folder.
         for _ in os.walk(path, onerror=lambda exc: unreadable.append((Path(exc.filename), exc))):
             pass
     # A pattern without wildcards names one file (chatgpt's `conversations.json`): Path.glob
     # checks it with `lstat` and drops the error with the file, so the name is the match here.
-    matches = path.glob(pattern) if any(c in pattern for c in "*?[") else [path / pattern]
+    matches = {match for pattern in patterns
+               for match in (path.glob(pattern) if any(c in pattern for c in "*?[")
+                             else [path / pattern])}
     files = []
     for match in sorted(matches):
         try:

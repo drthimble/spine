@@ -9,12 +9,17 @@ in Dr.Thimble's docs); each entry says which Thalamus it works with.
 - When the language model cuts off an answer although its thinking is turned off, the run's hint no
   longer sends you to **Check**: it says that the model probably repeated itself and that the next
   run tries again.
-- The app calls the source of claude.ai's export **Claude**, and so the source of its chats (they
-  were listed as fetched through the browser console).
+- One source per service is enough, however many accounts you have there. The format `claude-chat`
+  ("Claude") takes every file of claude.ai: the official export as a zip or as the
+  `conversations.json` Safari unpacks from it, and the console script's. `claude-chat-export` still
+  works. A ChatGPT export added to a Claude source, or the other way round, is rejected with the
+  reason.
 - The console script for claude.ai no longer keeps in the browser what it has fetched, which a
-  browser could lose, so that it fetched every chat again. Spine writes the time of the newest
-  message each source has imported into its script (`SINCE`, at the top; `null` fetches all): copy
-  the script anew for each download. The downloaded file carries the name of its source.
+  browser could lose, so that it fetched every chat again. Spine notes the state of each chat the
+  script brought and writes these into it: it fetches what is new or changed, from every
+  organization of any account. Copy it anew for each download; the first one fetches all.
+- Events from claude.ai keep the account they are from (`account_uuid` in their meta), where the
+  file names it. No sink gets it.
 - The raw-file archive keeps uploads per source, in `<archive>/<format>/<source name>/`, so the
   files of two accounts stay apart. What it already holds stays where it is.
 - The overview's **Last run** shows an update as running right after **Update now**, instead of the

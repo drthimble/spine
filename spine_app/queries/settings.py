@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import tomllib
 from dataclasses import dataclass
-from fnmatch import fnmatch
+from fnmatch import fnmatch, fnmatchcase
 from pathlib import Path
 
 from spine.config import (CONNECTIONS, PAGE_RULE_KEYS, SAMPLING_KEYS,
@@ -17,6 +17,7 @@ from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.errtext import os_reason
 from spine.messages import Message, coded_text
 from spine.normalizer import NORMALIZERS
+from spine.normalizer.base import file_patterns
 from spine.wiki.forge import DEFAULT_BRANCH
 from spine.wiki.language import DEFAULT_LANGUAGE, LANGUAGES_DIR, list_packs
 from spine.wiki import settings as wiki_settings
@@ -33,19 +34,22 @@ READ_IN_PLACE = frozenset({"claude-code"})
 # normalizer without a name fails the tests rather than missing from the form. The form offers
 # MAIN_FORMATS in this order, the first one chosen, then OLDER_FORMATS in a group of their own
 # ("Older formats", likely to go).
-FORMAT_NAMES: dict[str, str | None] = {"claude-chat-export": None,
-                                       "claude-chat": None,
+FORMAT_NAMES: dict[str, str | None] = {"claude-chat": None,
+                                       "claude-chat-export": None,
                                        "claude-code": "Claude Code",
                                        "chatgpt": "ChatGPT",
                                        "perplexity": "Perplexity",
                                        "hermes": "Hermes",
                                        "hermes-legacy": None,
                                        "openwebui": "OpenWebUI"}
-MAIN_FORMATS = ("claude-chat-export", "claude-chat", "claude-code", "hermes", "openwebui")
+MAIN_FORMATS = ("claude-chat", "claude-code", "hermes", "openwebui")
 OLDER_FORMATS = ("chatgpt", "perplexity", "hermes-legacy")
+# Both names of claude.ai's format. The form offers the first; a source of the second, the
+# official export's up to 2.1.0, works as ever.
+CLAUDE_FORMATS = ("claude-chat", "claude-chat-export")
 # The formats the form offers only once [app] unlock names their option (spine_app.app_table
 # UNLOCKS); left out, they still read, and a source of one keeps its row.
-FORMAT_UNLOCKS = {"claude-chat": "unsupported", "hermes-legacy": "unsupported"}
+FORMAT_UNLOCKS = {"hermes-legacy": "unsupported"}
 
 
 def offered_formats(formats: tuple[str, ...], unlock: frozenset[str],
@@ -112,7 +116,7 @@ class SourceForm:
     files_more: bool        # there are more than `files` (COUNT_LIMIT) files
     upload_dir: bool        # whether `resolved` is a folder files can be added to (not one of
                             # a READ_IN_PLACE format)
-    pattern: str            # the format's files_glob; "" for a format the core does not know
+    patterns: tuple[str, ...]   # the format's file_patterns; () for one the core does not know
     in_instance: bool       # in_instance_folder: the page shows no folder for it
     consumes: bool = False  # its format's `consume`: each run removes the files it read, so an
                             # empty folder is how a run leaves it; False for an unknown format
@@ -122,6 +126,15 @@ class SourceForm:
     url: str = ""
     key_set: bool = False
     key_env: str | None = None
+
+    @property
+    def pattern(self) -> str:
+        """The patterns as the page names them, one after the other; "" without one."""
+        return ", ".join(self.patterns)
+
+    def takes(self, name: str) -> bool:
+        """Whether a file `name` directly in the source's folder is one of the source's."""
+        return any(fnmatchcase(name, pattern.rsplit("/", 1)[-1]) for pattern in self.patterns)
 
 
 @dataclass(frozen=True)
@@ -430,7 +443,7 @@ def _source(index: int, entry: object, instance: Instance) -> SourceForm:
     is_dir = _is_dir(resolved)
     files, more = None, False
     if is_dir and normalizer is not None:
-        files, more = _count_files(resolved, normalizer.files_glob)
+        files, more = _count_files(resolved, file_patterns(normalizer))
     elif resolved is not None and os.path.isfile(resolved):
         files = 1
     key_set, key_env = _secret(entry, "api_key", source_key_name(name), instance)
@@ -438,22 +451,22 @@ def _source(index: int, entry: object, instance: Instance) -> SourceForm:
                       exists=resolved is not None and os.path.exists(resolved), files=files,
                       files_more=more,
                       upload_dir=is_dir and fmt not in READ_IN_PLACE,
-                      pattern=normalizer.files_glob if normalizer else "",
+                      patterns=file_patterns(normalizer) if normalizer else (),
                       in_instance=in_instance_folder(name, fmt, path),
                       consumes=getattr(normalizer, "consume", False),
                       url=_url(entry, "url"), key_set=key_set, key_env=key_env)
 
 
-def _count_files(folder: Path, pattern: str) -> tuple[int | None, bool]:
-    """(n, more): the regular files below `folder` that the files_glob `pattern` finds, as the
+def _count_files(folder: Path, patterns: tuple[str, ...]) -> tuple[int | None, bool]:
+    """(n, more): the regular files below `folder` that the format's `patterns` find, as the
     core's ingest finds them (a flat name pattern, or `**/<name pattern>`, which searches every
     folder below and follows no symlink to a folder), but never more than COUNT_LIMIT: (COUNT_LIMIT,
     True) when there are more. (None, False) once a recursive search has passed WALK_LIMIT
     folders, and for a pattern of another shape. Folders and entries that cannot be read are
     passed over (`spine check --sources` names them)."""
-    recursive = pattern.startswith("**/")
-    names = pattern.removeprefix("**/")
-    if "/" in names:
+    recursive = any(pattern.startswith("**/") for pattern in patterns)
+    names = [pattern.removeprefix("**/") for pattern in patterns]
+    if any("/" in name for name in names):
         return None, False
     n, folders, pending = 0, 0, [folder]
     while pending:
@@ -466,7 +479,7 @@ def _count_files(folder: Path, pattern: str) -> tuple[int | None, bool]:
                     try:
                         if recursive and entry.is_dir(follow_symlinks=False):
                             pending.append(entry.path)
-                        elif fnmatch(entry.name, names) and entry.is_file():
+                        elif any(fnmatch(entry.name, name) for name in names) and entry.is_file():
                             n += 1
                             if n > COUNT_LIMIT:
                                 return COUNT_LIMIT, True

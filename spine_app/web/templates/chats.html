@@ -29,7 +29,7 @@
     {% for row in view.rows %}
     <tr data-chat="{{ row.document_id }}"><td><input type="checkbox" name="id" value="{{ row.document_id }}" aria-label="{{ t('chat.select_one', title=row.title) }}"></td>
       {%- call chat_title_cell(row.document_id, row.title, row.enrich_title, url_for('chats.chat', id=row.document_id)) %}{% if row.pending is not none %}<span class="sub red" data-state>{{ t("chats.incomplete_in", sinks=row.pending|join(", ")) if row.pending else t("chats.incomplete") }}</span>{% endif %}{% endcall -%}
-      <td class="minor">{{ row.source|chat_source }}</td><td class="minor">{{ row.last_ts|local_time }}</td><td>{{ t("chats.has_summary") if row.has_summary else t("chats.no_summary") }}</td><td><a href="{{ url_for('chats.chat', id=row.document_id) }}">{{ t("chat.view") }}</a></td></tr>
+      <td class="minor">{{ row.source|format_name }}</td><td class="minor">{{ row.last_ts|local_time }}</td><td>{{ t("chats.has_summary") if row.has_summary else t("chats.no_summary") }}</td><td><a href="{{ url_for('chats.chat', id=row.document_id) }}">{{ t("chat.view") }}</a></td></tr>
     {% endfor %}
     </tbody>
   </table></div>

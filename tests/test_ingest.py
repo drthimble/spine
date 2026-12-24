@@ -127,7 +127,7 @@ def test_a_recognized_export_of_the_wrong_shape_is_a_rejection(tmp_path):
     assert log.stats()["count"] == 0                 # nothing of the file, not even its first chat
     log.close()
     assert (s.n_new, s.n_rejected) == (0, 1)
-    assert s.rejected[0][1] == "AttributeError: 'int' object has no attribute 'get'"
+    assert s.rejected[0][1].startswith("the file is no list of conversations")
 
 
 def test_an_unexpected_error_in_one_session_rejects_only_that_file(tmp_path):

@@ -51,7 +51,7 @@ with a name of its own shows the name before it (`home · OpenWebUI`), here and 
 
 | Name | Format |
 |---|---|
-| Claude | `claude-chat-export` |
+| Claude | `claude-chat` |
 | Claude Code | `claude-code` |
 | Hermes | `hermes` |
 | OpenWebUI | `openwebui` |
@@ -108,16 +108,17 @@ What these names mean, and how to remove junk archived before:
 ### Fetching the claude.ai export
 
 1. Request the export in your settings at claude.ai. Its e-mail brings a manifest file
-   (`member-manifest-*.json`).
+   (`manifest-*.json`).
 2. **Upload manifest** at the source. The page lists a link per chat file
    (`conversations-000.zip`, …); the rest of the export, and any link that is not claude.ai's,
    is left out.
 3. Click the links one by one, signed in to claude.ai. They are valid for 24 hours and often
    only once: let each download finish; if one fails, request a new export.
-4. **Add files** takes the downloaded zips.
+4. **Add files** takes the downloaded zips, or the `conversations.json` a browser unpacked from
+   one (Safari does).
 5. **Update now** reads them in and deletes them.
 
-This export holds no attachments.
+Attachments may be missing from this export. One source takes the exports of all your accounts.
 
 ## Processing
 

@@ -5,7 +5,7 @@
 | **Perplexity** | Export **per chat**: each chat saves as one Markdown file. Collect them in a folder. The files carry **no timestamp**, so a one-off `spine ingest` can backdate them with `--ingested-at YYYY-MM-DD`. | `perplexity`: the folder of `*.md` |
 | **ChatGPT** | Settings → **Data controls → Export data**; the emailed zip holds one `conversations.json` with *all* chats. A file in which a message's parent is missing (an incomplete export) or parents form a cycle is rejected as a whole. In answers from a web search, the citation markers are removed and the sources are appended as a list of links. | `chatgpt`: the folder holding `conversations.json` |
 | **Claude Code** | The session logs in `~/.claude/projects/<encoded-path>/<session-id>.jsonl`. Claude Code **deletes them after about 30 days**: import promptly; Spine then keeps them. | `claude-code`: one project folder or the whole `~/.claude/projects` |
-| **claude.ai** | The **official export** (`conversations-*.zip`, no attachments; in the app a guided flow), recorded as source `claude-chat`. Step by step: [claude-chat-import.md](claude-chat-import.md). | `claude-chat-export`: the folder of `conversations-*.zip` |
+| **claude.ai** | The **official export** (`conversations-*.zip`, or the `conversations.json` a browser unpacked; attachments may be missing; in the app a guided flow). Step by step: [claude-chat-import.md](claude-chat-import.md). | `claude-chat` (up to 2.1.0 `claude-chat-export`, which still works): the folder of these files |
 | **Hermes** | The official session export (`hermes sessions export --format jsonl`, see [the export job](#hermes-the-export-job)), named `session_export*.jsonl`: **one flat JSON session per line**. Spine reads the full history, compacted turns included, each turn once without its repeats; cron and subagent sessions and runtime messages (tool output, Hermes' own notices, compaction summaries) are left out. A file with a line Spine cannot read as a session (a truncated export, a session without an id, a kept message without an id or `message_uid`) is rejected as a whole. | `hermes`: the folder of `session_export*.jsonl` |
 | **OpenWebUI** | Two ways, freely mixed in one source, both recording the source `openwebui`, so a chat that comes both ways is not doubled: the **browser export** (Settings → Chats → Export Chats, a `chat-export-<number>.json`, no attachment texts) and the **fetch**: with the instance's `url` and an API key, each `ingest` and `run` of the config's sources fetches all your chats, with the text of their attached files. Step by step: [OpenWebUI](#openwebui-upload-or-fetch). | `openwebui`: the folder of `chat-export-*.json` |
 
@@ -13,6 +13,15 @@ Each row is either a one-off `spine ingest <path> --source <format>` or a `[[sou
 in `spine.toml` with that `format`. A relative `path` in `spine.toml` lies below the config
 file's folder, and `~` is expanded (`~/.claude/projects`); a one-off path is relative to the
 current folder.
+
+**One source per service is enough**, however many accounts you have there. Spine knows a chat by
+the id the service gives it, never by the account or the source, so files of several accounts go
+into the same source and nothing is doubled. Two cases need a source each: a second OpenWebUI
+instance or account to **fetch** from (one URL and key per source) and a second Claude Code folder.
+A second, named source is also the way to keep accounts apart (its name is in each event's meta
+and its uploads lie apart in the archive). Perplexity's files hold no id: a chat is known by its
+first prompt there, so two chats that begin with the same prompt become branches of one, and
+deleting it keeps out every later chat with that prompt.
 
 **Every source has a name**: its `name`, else its format (`format = "hermes"` is named
 `hermes`). A name is a lowercase letter, then up to 39 lowercase letters, digits, `_` or `-`,

@@ -26,9 +26,16 @@ class Normalizer(Protocol):
     for a format whose every file holds the whole account, which the archive asks whether a new
     download still holds everything of the old one (spine.archive.Archive.keep_latest)."""
     source: str
-    files_glob: str  # glob used to discover this source's files inside a directory
+    # The glob, or globs, used to discover this source's files inside a directory.
+    files_glob: str | tuple[str, ...]
     def detect(self, path: Path | None, text: str) -> bool: ...
     def parse(self, path: Path | None, text: str) -> Iterator: ...
+
+
+def file_patterns(normalizer: Normalizer) -> tuple[str, ...]:
+    """The globs of `normalizer`'s files (`files_glob`), also of a format with only one."""
+    globs = normalizer.files_glob
+    return (globs,) if isinstance(globs, str) else globs
 
 
 class FetchError(Exception):

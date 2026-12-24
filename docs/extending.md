@@ -18,15 +18,16 @@ A normalizer turns a source file into ordered `RawEvent`s; the ingest engine add
 ```python
 class Normalizer(Protocol):
     source: str
-    files_glob: str
+    files_glob: str | tuple[str, ...]
     def detect(self, path: Path | None, text: str) -> bool: ...
     def parse(self, path: Path | None, text: str) -> Iterator: ...   # of RawEvent
 ```
 
-- `source` is what its events record; two formats may share one (both claude.ai formats record
-  `claude-chat`).
+- `source` is what its events record; two formats may share one (`claude-chat` and its
+  older name `claude-chat-export` do).
 - `files_glob` finds the format's files in a folder: an exact name (`conversations.json`) keeps
-  foreign files out, a pattern (`*.md`, `**/*.jsonl`) takes every match. `detect` still guards
+  foreign files out, a pattern (`*.md`, `**/*.jsonl`) takes every match, a tuple the matches of
+  each (`file_patterns` gives a format's patterns as a tuple). `detect` still guards
   each file found.
 - `detect` is a cheap signature check that must reject other formats. In a folder, a file
   `detect` turns down is skipped quietly, so a format whose files only its own `files_glob`
@@ -45,11 +46,14 @@ class Normalizer(Protocol):
   `ts_fields`, `source_file`, `json_lines` (what to do with a bad line is the format's choice:
   claude-code skips it, hermes and hermes-legacy reject the file).
 
-Four members are optional, so not in the Protocol (ingest asks with `getattr` or `hasattr`):
+Five members are optional, so not in the Protocol (ingest asks with `getattr` or `hasattr`):
 
 - `read(path) -> str`: the text `detect` and `parse` get, for a file that is not the text itself
   (the official claude.ai export reads the `conversations.json` inside its zip). Without it ingest
   reads the file as UTF-8.
+- `versions(text) -> dict[str, str]`: for a way in that fetches only what changed, the chats of a
+  file by the provider's id, each with its state there. Ingest notes them once the events are in
+  (`EventLog.note_fetched`), and what chooses the chats leaves out those in the same state.
 - `consume = True`: ingest deletes each file once its events are in (also when all were known
   already); a rejected file stays, one that cannot be deleted is a `NOT REMOVED` warning. Every
   format but claude-code sets it; a source whose files are the user's only copy (Claude Code's
