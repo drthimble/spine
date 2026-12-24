@@ -39,7 +39,7 @@ from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED,  # noqa: E402
                                 NOTE_NOT_WRITTEN, NOTE_OFF, NOTE_RAISED)
 from spine_app.web import create_app                            # noqa: E402
 from spine_app.web.filters import local_time                    # noqa: E402
-from spine_app.web.overview import runs_now                     # noqa: E402
+from spine_app.web.overview import run_starts, runs_now                     # noqa: E402
 from spine_app.web.run_panel import (RUN_LINES, run_bar, run_context,  # noqa: E402
                                      run_hints)
 from spine_app.web.security import cookie_name                  # noqa: E402
@@ -2190,12 +2190,14 @@ def test_the_last_run_says_it_runs_while_the_app_runs_a_job(run_client, runner, 
                   "(läuft im Terminal oder wurde abgebrochen)")
     assert _last_run(_page(run_client)).text == unfinished
     # The next `spine run` of the app, before its child recorded its run: the cancelled run of
-    # the same command is still the last one, and it started before this job.
+    # the same command is still the last one in the run log, but the card shows this job's: the
+    # page is not loaded again before the job ends.
     job = _start(run_client, runner)
     assert job.step_argv == ("run",)
     page = _page(run_client)
     assert page.one("[data-card=run]")["hx-trigger"] == "every 1s"      # the job runs
-    assert _last_run(page).text == unfinished
+    started = local_time(job.started_at, "de")
+    assert _last_run(page).text == f"Letzter Lauf Aktualisierung gestartet {started} läuft"
     (inst.home / "go2").touch()
     assert job.wait(TIMEOUT)
     # A run that started during a job but is not its step's command (a terminal's `spine sync`
@@ -2230,6 +2232,24 @@ def test_runs_now_compares_the_starts_as_times():
     assert not runs_now(run("gestern"), job)
     assert not runs_now(run("2026-11-15T21:00:06"), job)            # no zone: not comparable
     assert not runs_now(None, job) and not runs_now(run("2026-11-15T21:00:06+00:00"), None)
+
+
+def test_run_starts_until_the_run_log_has_the_jobs_run():
+    before, at, after = (f"2026-11-15T21:00:0{s}+00:00" for s in (4, 5, 6))
+
+    def job(argv=("run",), steps=(), state="running"):
+        return SimpleNamespace(state=state, step_argv=argv, steps=list(steps), started_at=at)
+
+    def run(started_at):
+        return RunInfo(command="run", started_at=started_at, finished_at=None, rc=None,
+                       error=None)
+    assert run_starts(None, job()) and run_starts(run(before), job())
+    assert run_starts(run(before), job(argv=None))             # its first step has not begun
+    assert not run_starts(run(after), job())                   # recorded: the card shows it
+    assert not run_starts(run(before), job(argv=("check",)))   # records no run
+    assert not run_starts(run(before), job(argv=None, steps=["done"]))
+    assert not run_starts(run(before), job(state="done"))
+    assert not run_starts(run(before), None)
 
 
 def test_the_stylesheets_are_served(client):

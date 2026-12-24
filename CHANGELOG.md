@@ -17,6 +17,8 @@ in Dr.Thimble's docs); each entry says which Thalamus it works with.
   the script anew for each download. The downloaded file carries the name of its source.
 - The raw-file archive keeps uploads per source, in `<archive>/<format>/<source name>/`, so the
   files of two accounts stay apart. What it already holds stays where it is.
+- The overview's **Last run** shows an update as running right after **Update now**, instead of the
+  run before it until the update ends.
 
 ## 2.1.0 (2026-12-23)
 
