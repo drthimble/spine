@@ -74,7 +74,8 @@ def _overview(thalamus_error: str = ""):
         settings_error=settings_error, command=command, locked=locked_reason is not None,
         locked_reason=locked_reason, batch=batch,
         command_labels=COMMAND_LABELS, held_keys=HELD_KEYS,
-        last_run_runs=runs_now(ov.last_run, run["job"]), error=job_error(error),
+        last_run_runs=runs_now(ov.last_run, run["job"]),
+        starting_job=run["job"] if run_starts(ov.last_run, run["job"]) else None, error=job_error(error),
         thalamus=_thalamus_card(state.config_path), thalamus_error=thalamus_error)
     return (html, 422) if thalamus_error else html
 
@@ -198,6 +199,21 @@ def runs_now(run: RunInfo | None, job: Job | None) -> bool:
     if (run is None or run.state != "unfinished" or job is None or job.state != "running"
             or (job.step_argv or ())[:1] != (run.command,)):
         return False
+    return _started_since(run, job)
+
+
+def run_starts(run: RunInfo | None, job: Job | None) -> bool:
+    """Whether `job` is an update (`spine run`) whose run is not in the run log yet, so that `run`
+    (the overview's last run) is one of before: "Update now" loads the overview at once, faster
+    than the job's child records its run, and the page then stays until the job ends. The card
+    shows the job instead. A job that has not begun its first step yet counts too."""
+    return (job is not None and job.state == "running" and not job.steps
+            and (job.step_argv is None or job.step_argv[:1] == ("run",))
+            and (run is None or not _started_since(run, job)))
+
+
+def _started_since(run: RunInfo, job: Job) -> bool:
+    """Whether `run` started when `job` did, or later."""
     try:
         return datetime.fromisoformat(run.started_at) >= datetime.fromisoformat(job.started_at)
     except (ValueError, TypeError):         # no ISO time; one without a zone (TypeError)

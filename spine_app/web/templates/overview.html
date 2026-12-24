@@ -54,7 +54,13 @@
   </div>
   <div class="stat" data-card="last-run">
     <div class="k">{{ t("overview.last_run") }}</div>
-    {% if run %}
+    {% if starting_job %}
+    {# An update whose run is not in the run log yet (overview.run_starts): the job itself, not
+       the run before it. #}
+    <div class="v">{{ starting_job.title }}</div>
+    <div class="s">{{ t("run.started", time=starting_job.started_at|local_time) }}</div>
+    <div class="s" data-state>{{ state_text("running") }}</div>
+    {% elif run %}
     {# What the run did (its command in words, command_labels: a command without a word as it
        is), when it started and how long it took (a time that does not add up, none), its state
        (the run panel's words, state_text), its warnings and its error. #}
