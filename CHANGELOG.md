@@ -18,6 +18,7 @@ in Dr.Thimble's docs); each entry says which Thalamus it works with.
   browser could lose, so that it fetched every chat again. Spine notes the state of each chat the
   script brought and writes these into it: it fetches what is new or changed, from every
   organization of any account. Copy it anew for each download; the first one fetches all.
+  The script now shows only while `[app] unlock` in `spine.toml` names `"unsupported"`.
 - Events from claude.ai keep the account they are from (`account_uuid` in their meta), where the
   file names it. No sink gets it.
 - The raw-file archive keeps uploads per source, in `<archive>/<format>/<source name>/`, so the

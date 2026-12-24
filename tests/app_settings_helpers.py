@@ -165,7 +165,7 @@ def _entry(category: str, filename: str, url: str, part: int = 0) -> dict:
 def _send_manifest(client, index, content: bytes, path=EXPORT):
     return client.post(f"{BASE}/settings/sources/{index}/manifest",
                        data={"path": path,
-                             "manifest": (io.BytesIO(content), "member-manifest-1.json")},
+                             "manifest": (io.BytesIO(content), "manifest-1.json")},
                        content_type="multipart/form-data", headers=OWN)
 
 

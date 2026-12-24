@@ -290,9 +290,9 @@ Spine never deletes anything in the archive, not with `spine delete` either
 read while it is off are not archived. The archive is plain folders and `.xz` files: get a file
 back with `xz -dk <file>.xz` (any unpacker does). To read an upload in again, rename the unpacked
 `<sha12>-<name>` back to `<name>` and put it into its source's folder for the next run: a run
-reads only the names its format's pattern matches (`conversations.json`, `conversations-*.zip`,
-`session_export*.jsonl`, `chat-export-*.json`, `*.md`), and passes over
-any other file without a word. Or give the file itself to a one-off
+reads only the names its format's pattern matches (`conversations*.json`, `conversations*.zip`,
+`claude-export*.json`, `session_export*.jsonl`, `chat-export-*.json`, `*.md`), and passes over any
+other file without a word. Or give the file itself to a one-off
 `spine ingest <file> --source <format> --name <source name>`, which reads it whatever its name.
 An OpenWebUI download unpacks to `chat-export.json` (a backup to `chat-export.json.<YYYYMMDDTHHMMSS>`), which the
 folder's pattern does not match: read it in with

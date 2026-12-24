@@ -140,6 +140,9 @@ def _check(convs: list) -> None:
        a second, duplicate branch;
     5. in the console script's chats (`_scripted`) no message carrying `attachments`
        at all: the fetch changed and attachments would be lost silently.
+    6. also there, a message whose `text` says something while its `content` is empty or has
+       only `text` blocks without a text: the format changed, and a chat taken as empty would
+       count as fetched for good.
     What only the walk sees comes after, from `_walk` (`walk_tree`), still before any event: a
     uuid two messages share, and messages no root reaches (their parents form a cycle)."""
     _check_shape(convs)
@@ -185,6 +188,12 @@ def _check(convs: list) -> None:
             f' (an export of a time range, or a chat split across files?); export "all" instead')
 
     fetched = [m for conv in convs if _scripted(conv) for m in _messages(conv)]
+    # `text` is no source of content (above), but it tells that there is some; not beside a tool
+    # call or thinking, for which it holds a placeholder.
+    unread = sum(1 for m in fetched if str(m.get("text") or "").strip() and not _content(m)
+                 and all(b["type"] == "text" for b in m["content"]))
+    if unread:
+        raise NormalizationError(f"{unread} messages have a text but no text block{_UNKNOWN_SHAPE}")
     if fetched and not any("attachments" in m for m in fetched):
         raise NormalizationError(
             "no message carries an attachments field: the console fetch has changed and"

@@ -32,7 +32,7 @@ def test_detect_false_for_perplexity_markdown():
 
 @pytest.mark.parametrize("data, reason", [
     ({"foo": "bar"}, "no list of conversations"), (["x"], "no list of conversations"),
-    ([{"no": "mapping"}], "1 conversations have no mapping"),
+    ([{"no": "mapping"}], "no conversation has a mapping"),
     ([{"uuid": "a", "chat_messages": []}], "claude.ai export: add it to a Claude source")])
 def test_another_json_is_rejected_with_its_reason(data, reason):
     # claude.ai's export has a conversations.json too: passed over, it would lie there in silence.

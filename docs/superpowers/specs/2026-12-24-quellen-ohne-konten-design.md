@@ -47,7 +47,7 @@ Vorschlag: **B**.
 ## Teil 1: das Skript und sein Gedächtnis
 
 ```sql
-CREATE TABLE IF NOT EXISTS chat_versions (
+CREATE TABLE IF NOT EXISTS fetched_chats (   -- im Entwurf chat_versions; der Name war vergeben
   source   TEXT NOT NULL,   -- die Quelle der Events: claude-chat
   chat_id  TEXT NOT NULL,   -- die Kennung des Anbieters
   version  TEXT NOT NULL,   -- sein Stand dort, wie das Skript ihn aufgelistet hat
@@ -67,8 +67,12 @@ CREATE TABLE IF NOT EXISTS chat_versions (
   wird, was unbekannt ist oder einen anderen Stand hat. `SINCE` und `SOURCE` entfallen.
 - Das Skript geht alle Organisationen des angemeldeten Kontos durch; eine, die sich nicht auflisten
   lässt, gibt eine Warnung. `window.CLAUDE_EXPORT_ORG` entfällt.
-- Ein Chat, der scheitert, wird übersprungen; nach drei in Folge endet der Lauf. Das bis dahin
-  Geladene wird immer gespeichert.
+- Ein Chat, der scheitert, wird übersprungen. Nach drei in Folge fragt das Skript die Liste noch
+  einmal ab und endet nur, wenn auch das scheitert, spätestens nach zehn in Folge: Sonst hielten
+  drei dauerhaft kaputte Chats alle dahinter auf (Befund des Reviews). Das bis dahin Geladene wird
+  immer gespeichert, je 500 Chats in einer Datei.
+- Hat eine Nachricht im Feld `text` etwas stehen, aber keinen lesbaren Block, wird die Datei
+  abgelehnt: Bei einem Formatwechsel gälte der Chat sonst für immer als geladen (Befund des Reviews).
 - **Übergang:** einmal alles laden (etwa 18 Minuten bei 294 Chats). Alte Downloads tragen das Feld
   nicht und können die Tabelle nicht füllen.
 - Größe: 21 KB bei 294 Chats, 71 KB je 1.000. Nur Kennungen und Zeiten, keine Titel.
