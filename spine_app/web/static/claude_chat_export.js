@@ -1,25 +1,33 @@
 // spine_app/web/static/claude_chat_export.js
-// Paste into the DevTools Console on a logged-in claude.ai tab. INCREMENTAL: keeps a small
-// {conversation_uuid: updated_at} manifest in localStorage (per org) and only full-fetches
-// conversations that are NEW or whose updated_at changed since the last run. Downloads a dated
-// delta file claude-export-<YYYY-MM-DD>.json (an array of the changed conversations). Runs in the
-// browser context, so it passes Cloudflare + auth + any corporate TLS proxy. No sessionKey, no
-// extension. It calls claude.ai's internal API; it does not scrape the page.
-//
-// Each conversation is fetched with rendering_mode=messages&render_all_tools=true: its messages
-// come with a `content` array of typed blocks (text, thinking, tool_use, tool_result), so the
-// pipeline takes the answer from the text blocks alone. The older rendering_mode=raw gave one
-// flat `text` per message with thinking and "not supported on your device" placeholders mixed
-// in; the claude-chat normalizer now rejects such files ("old console format").
-//
-// State lives in localStorage, NOT in this pasted code — paste the SAME snippet every week, no
-// date or other input to supply. Lost/cleared manifest -> automatic full baseline (idempotent
-// ingest dedups, so never data loss). Force a full re-baseline: set window.CLAUDE_EXPORT_FULL =
-// true before running. Multiple orgs: set window.CLAUDE_EXPORT_ORG to the right uuid first.
-//
-// Rate-limiting is conservative ON PURPOSE: the API has rate limits + security monitoring, and
-// bulk reads are not its intended use. A slower export is fine. Err slow.
 (async () => {
+  // Only chats changed after this time are fetched. Spine fills in the time of the newest message
+  // it has imported from this source. To download ALL chats, set it to null:
+  //   const SINCE = null;
+  const SINCE = null;
+  // The source in Spine this script is for; the downloaded file carries its name. Add the file to
+  // that source only: in another one its time would make later downloads leave out chats.
+  const SOURCE = "";
+
+  // Paste into the DevTools Console on a logged-in claude.ai tab. Downloads a dated file
+  // claude-export-<SOURCE>-<YYYY-MM-DD>.json (an array of the fetched conversations). Runs in the
+  // browser context, so it passes Cloudflare + auth + any corporate TLS proxy. No sessionKey, no
+  // extension. It calls claude.ai's internal API; it does not scrape the page.
+  //
+  // Nothing is remembered in the browser: copy the script anew from Spine each time, once the
+  // last download is imported. An older copy fetches more than needed, never less. A download
+  // that never reached Spine is simply fetched again.
+  //
+  // Each conversation is fetched with rendering_mode=messages&render_all_tools=true: its messages
+  // come with a `content` array of typed blocks (text, thinking, tool_use, tool_result), so the
+  // pipeline takes the answer from the text blocks alone. The older rendering_mode=raw gave one
+  // flat `text` per message with thinking and "not supported on your device" placeholders mixed
+  // in; the claude-chat normalizer now rejects such files ("old console format").
+  //
+  // One source in Spine per account and organization, as SINCE is the source's. Multiple orgs:
+  // set window.CLAUDE_EXPORT_ORG to the right uuid first.
+  //
+  // Rate-limiting is conservative ON PURPOSE: the API has rate limits + security monitoring, and
+  // bulk reads are not its intended use. A slower export is fine. Err slow.
   const DELAY_MS = 3000;          // base pause between conversation fetches
   const JITTER_MS = 1500;         // + random 0..JITTER added to each pause
   const MAX_RETRIES = 6;          // retries on 429 / 5xx
@@ -39,7 +47,7 @@
         await sleep(wait);
         continue;
       }
-      throw new Error(`GET ${path} -> ${r.status}`);
+      throw Object.assign(new Error(`GET ${path} -> ${r.status}`), { status: r.status });
     }
   }
 
@@ -49,19 +57,9 @@
   const ORG = window.CLAUDE_EXPORT_ORG || orgs[0].uuid;
   console.log("orgs:", orgs.map((o) => `${o.name} (${o.uuid})`).join(", "), "-> using", ORG);
 
-  // The _v2 key belongs to the content-block fetch: a browser that ran the old raw fetch has
-  // no entry under it, so the first run here fetches every conversation again. The old key is
-  // left as it is.
-  const MANIFEST_KEY = "claude_export_manifest_v2_" + ORG;
-  const FULL = window.CLAUDE_EXPORT_FULL === true;
-  let manifest = {};
-  if (!FULL) {
-    try { manifest = JSON.parse(localStorage.getItem(MANIFEST_KEY) || "{}"); }
-    catch (e) { console.warn("manifest unreadable — full baseline:", e.message); manifest = {}; }
-  }
-  console.log(FULL
-    ? "FULL re-baseline (window.CLAUDE_EXPORT_FULL)"
-    : `manifest: ${Object.keys(manifest).length} known conversations`);
+  const since = SINCE === null ? null : new Date(SINCE);
+  if (since && isNaN(since)) throw new Error(`SINCE is no time: ${SINCE}`);
+  console.log(since ? `fetching chats changed after ${SINCE}` : "fetching ALL chats (SINCE is null)");
 
   console.log("Listing conversations…");
   // Assumes this endpoint returns ALL conversations in one un-paginated response. If claude.ai
@@ -71,38 +69,42 @@
   const metas = Array.isArray(list) ? list : list.data || list.conversations || [];
   console.log(`conversations: ${metas.length}`);
 
+  // Oldest first, ending at the first failure: the next SINCE is the newest message of this file,
+  // so nothing older than it may be missing.
+  const changed = metas.filter((c) => !since || !(new Date(c.updated_at) <= since))
+    .sort((a, b) => new Date(a.updated_at) - new Date(b.updated_at));
+  const listedUntil = Math.max(...changed.map((c) => +new Date(c.updated_at)));
+  console.log(`to fetch: ${changed.length}, unchanged: ${metas.length - changed.length}`);
+
   const out = [];
-  const newManifest = {};
-  let fetched = 0, skipped = 0;
-  for (let i = 0; i < metas.length; i++) {
-    const c = metas[i];
-    const changed = FULL || !(c.uuid in manifest) || manifest[c.uuid] !== c.updated_at;
-    if (!changed) {
-      newManifest[c.uuid] = c.updated_at;            // carry forward unchanged
-      skipped++;
+  let stopped = false;
+  for (let i = 0; i < changed.length; i++) {
+    const c = changed[i];
+    if (i) await sleep(pause());
+    let conv;
+    try {
+      conv = await getJSON(`/api/organizations/${ORG}/chat_conversations/${c.uuid}?tree=True&rendering_mode=messages&render_all_tools=true`);
+    } catch (e) {
+      if (e.status === 404) { console.warn(`  ${c.uuid} is gone (deleted meanwhile?), left out`); continue; }
+      console.error(`  ${c.uuid} FAILED: ${e.message}`);
+      stopped = true;
+      break;
+    }
+    // A chat that went on since the listing waits for the next run: its new message would move
+    // the next SINCE past other chats changed meanwhile. (1 s: updated_at lags a little.)
+    if ((conv.chat_messages || []).some((m) => new Date(m.created_at) > listedUntil + 1000)) {
+      console.log(`  ${c.uuid} has a message newer than the listing, left for the next run`);
       continue;
     }
-    try {
-      const conv = await getJSON(`/api/organizations/${ORG}/chat_conversations/${c.uuid}?tree=True&rendering_mode=messages&render_all_tools=true`);
-      if (c.project_uuid && conv && conv.project_uuid === undefined) conv.project_uuid = c.project_uuid;
-      out.push(conv);
-      newManifest[c.uuid] = c.updated_at;            // advance manifest only on success
-      fetched++;
-      console.log(`  [${fetched}] changed ${c.uuid} (${(conv.chat_messages || []).length} msgs)`);
-    } catch (e) {
-      if (c.uuid in manifest) newManifest[c.uuid] = manifest[c.uuid];  // keep old -> retry next run
-      console.error(`  changed ${c.uuid} FAILED: ${e.message} (will retry next run)`);
-    }
-    if (i < metas.length - 1) await sleep(pause());
+    if (c.project_uuid && conv.project_uuid === undefined) conv.project_uuid = c.project_uuid;
+    out.push(conv);
+    console.log(`  [${i + 1}/${changed.length}] ${c.uuid} (${(conv.chat_messages || []).length} msgs)`);
   }
 
-  try { localStorage.setItem(MANIFEST_KEY, JSON.stringify(newManifest)); }
-  catch (e) { console.warn("could not persist manifest (next run will re-fetch everything):", e.message); }
+  if (stopped) console.error("STOPPED at the failed chat. Import what was downloaded, then copy the script anew from Spine to go on from there.");
+  if (!out.length) { console.log("Nothing to download."); return; }
 
-  console.log(`fetched ${fetched} changed, skipped ${skipped} unchanged.`);
-  if (!out.length) { console.log("No changes since last run — nothing to download."); return; }
-
-  const fname = `claude-export-${new Date().toISOString().slice(0, 10)}.json`;
+  const fname = `claude-export-${SOURCE && SOURCE + "-"}${new Date().toISOString().slice(0, 10)}.json`;
   const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);

@@ -25,8 +25,8 @@ def _file(tmp_path, rel, data):
 def test_keep_writes_packed_copy_named_by_hash(tmp_path):
     src = tmp_path / "in" / "claude-export-2026-11-17.json"; src.parent.mkdir()
     src.write_bytes(b'[{"uuid": "a"}]')
-    Archive(tmp_path / "arc").keep("claude-chat", src)
-    [kept] = (tmp_path / "arc" / "claude-chat").iterdir()
+    Archive(tmp_path / "arc").keep("claude-chat", "mine", src)
+    [kept] = (tmp_path / "arc" / "claude-chat" / "mine").iterdir()
     sha12 = hashlib.sha256(src.read_bytes()).hexdigest()[:12]
     assert kept.name == f"{sha12}-claude-export-2026-11-17.json.xz"
     assert lzma.decompress(kept.read_bytes()) == src.read_bytes()
@@ -37,24 +37,34 @@ def test_keep_same_content_twice_writes_once(tmp_path):
     a = _file(tmp_path, "a/conversations-000.zip", b"same")
     b = _file(tmp_path, "b/other-name.zip", b"same")
     arc = Archive(tmp_path / "arc")
-    arc.keep("claude-chat-export", a)
-    arc.keep("claude-chat-export", b)
-    [kept] = (tmp_path / "arc" / "claude-chat-export").iterdir()
+    arc.keep("claude-chat-export", "mine", a)
+    arc.keep("claude-chat-export", "mine", b)
+    [kept] = (tmp_path / "arc" / "claude-chat-export" / "mine").iterdir()
     assert kept.name.endswith("-conversations-000.zip.xz")      # the first name stays
 
 
 def test_keep_same_name_other_content_keeps_both(tmp_path):
     arc = Archive(tmp_path / "arc")
-    arc.keep("claude-chat-export", _file(tmp_path, "a/conversations-000.zip", b"one"))
-    arc.keep("claude-chat-export", _file(tmp_path, "b/conversations-000.zip", b"two"))
-    assert len(list((tmp_path / "arc" / "claude-chat-export").glob("*-conversations-000.zip.xz"))) == 2
+    arc.keep("claude-chat-export", "mine", _file(tmp_path, "a/conversations-000.zip", b"one"))
+    arc.keep("claude-chat-export", "mine", _file(tmp_path, "b/conversations-000.zip", b"two"))
+    assert len(list((tmp_path / "arc" / "claude-chat-export" / "mine").glob("*-conversations-000.zip.xz"))) == 2
+
+
+def test_keep_gives_each_source_its_own_folder(tmp_path):
+    # Two accounts of one format: each file lies under its source, the same content under both.
+    arc = Archive(tmp_path / "arc")
+    src = _file(tmp_path, "in/claude-export-1.json", b"same")
+    arc.keep("claude-chat", "work", src)
+    arc.keep("claude-chat", "home", src)
+    assert [len(list((tmp_path / "arc/claude-chat" / name).iterdir()))
+            for name in ("work", "home")] == [1, 1]
 
 
 def test_keep_leaves_no_temp_file_when_writing_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "fsync", raising(OSError(28, "No space left on device")))
     with pytest.raises(OSError):
-        Archive(tmp_path / "arc").keep("hermes", _file(tmp_path, "in/session_export_1.jsonl", b"x"))
-    assert list((tmp_path / "arc" / "hermes").iterdir()) == []
+        Archive(tmp_path / "arc").keep("hermes", "mine", _file(tmp_path, "in/session_export_1.jsonl", b"x"))
+    assert list((tmp_path / "arc" / "hermes" / "mine").iterdir()) == []
 
 
 def test_keep_fsyncs_the_folder_after_the_rename(tmp_path, monkeypatch):
@@ -63,7 +73,7 @@ def test_keep_fsyncs_the_folder_after_the_rename(tmp_path, monkeypatch):
         synced.append(stat.S_ISDIR(os.fstat(fd).st_mode))
         real_fsync(fd)
     monkeypatch.setattr(os, "fsync", recording_fsync)
-    Archive(tmp_path / "arc").keep("hermes", _file(tmp_path, "in/session_export_1.jsonl", b"x"))
+    Archive(tmp_path / "arc").keep("hermes", "mine", _file(tmp_path, "in/session_export_1.jsonl", b"x"))
     assert synced == [False, True]                        # the packed file, then its folder
 
 
@@ -74,8 +84,8 @@ def test_keep_skips_the_folder_fsync_where_a_folder_cannot_be_opened(tmp_path, m
             raise PermissionError(13, "Permission denied")  # what Windows does for a folder
         return real_open(path, flags, *args, **kwargs)
     monkeypatch.setattr(os, "open", open_refusing_folders)
-    Archive(tmp_path / "arc").keep("hermes", _file(tmp_path, "in/a.jsonl", b"x"))
-    assert len(list((tmp_path / "arc" / "hermes").glob("*-a.jsonl.xz"))) == 1
+    Archive(tmp_path / "arc").keep("hermes", "mine", _file(tmp_path, "in/a.jsonl", b"x"))
+    assert len(list((tmp_path / "arc" / "hermes" / "mine").glob("*-a.jsonl.xz"))) == 1
 
 
 # --- mirror: a folder read in place (Claude Code) ---------------------------------------------
@@ -200,8 +210,8 @@ def test_mirror_ignore_keeps_what_the_archive_has(tmp_path):
 def test_keep_ignores_nothing(tmp_path):
     # An upload is archived whatever its name: the list is for folders read in place.
     src = _file(tmp_path / "in", "conversations.json~", b"[]")
-    Archive(tmp_path / "arc", ignore=("*~",)).keep("chatgpt", src)
-    assert len(list((tmp_path / "arc" / "chatgpt").iterdir())) == 1
+    Archive(tmp_path / "arc", ignore=("*~",)).keep("chatgpt", "mine", src)
+    assert len(list((tmp_path / "arc" / "chatgpt" / "mine").iterdir())) == 1
 
 
 def test_mirror_of_a_project_folder_anchors_at_its_parent(tmp_path):
@@ -418,7 +428,7 @@ def test_archive_files_follow_the_umask(tmp_path, umask, mode):
     old = os.umask(umask)
     try:
         arc = Archive(tmp_path / "arc")
-        arc.keep("hermes", _file(tmp_path, "in/a.jsonl", b"x"))
+        arc.keep("hermes", "mine", _file(tmp_path, "in/a.jsonl", b"x"))
         arc.mirror("claude-code", _projects(tmp_path))
     finally:
         os.umask(old)

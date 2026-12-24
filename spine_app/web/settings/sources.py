@@ -46,6 +46,7 @@ from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMAT
                                         SourceForm, anchored, instance_folder, masked_url,
                                         non_empty_file, offered_formats, read_settings,
                                         source_key_name)
+from spine_app.queries.sources import console_since
 from spine_app.i18n import text_key
 from spine_app.web.filters import format_name
 from spine_app.web.language import t
@@ -112,6 +113,9 @@ ARCHIVE_IGNORE = (".DS_Store", "._*", ".AppleDouble", ".Spotlight-V100", ".Trash
 # folder; a missing file fails the page, as the wheel would lack it.
 CONSOLE_FORMAT = "claude-chat"
 CONSOLE_SCRIPT = "claude_chat_export.js"
+# Its lines that a render fills in (_console_scripts).
+CONSOLE_SINCE = "\n  const SINCE = null;\n"
+CONSOLE_SOURCE = '\n  const SOURCE = "";\n'
 
 
 class _NameTaken(Exception):
@@ -135,8 +139,8 @@ def page_context(view, refusal: Refusal | None, export: ExportLinks | None) -> d
     """What settings.html needs of this part: the formats, the form that adds a source (its
     values, a refused one's inputs: form_values), the URL forms of the sources that fetch their
     exports (by index, as new_source), the archive card's form (its names never archived),
-    Claude Code's folders, the console script, the upload limit, and `export` (None without a
-    manifest just read). The form offers a hidden format (FORMAT_UNLOCKS) only once [app] unlock
+    Claude Code's folders, the console script of each such source, the upload limit, and `export`
+    (None without a manifest just read). The form offers a hidden format (FORMAT_UNLOCKS) only once [app] unlock
     names its option; its help then says how to use it too."""
     new_source = form_values(refusal, "sources", "source-new",
                              dict(format="", path="", name="", url=""))
@@ -156,7 +160,7 @@ def page_context(view, refusal: Refusal | None, export: ExportLinks | None) -> d
                 export_format=EXPORT_FORMAT, export_index=export.index if export else None,
                 export_links=export.links if export else [],
                 export_dropped=export.dropped if export else 0,
-                console_format=CONSOLE_FORMAT, console_script=_console_script(),
+                console_format=CONSOLE_FORMAT, console_scripts=_console_scripts(view.sources),
                 upload_limit=upload_limit())
 
 
@@ -172,9 +176,26 @@ def claude_code_files() -> dict[str, str]:
             "settings": os.path.join(config_dir, "settings.json")}
 
 
-def _console_script() -> str:
-    """The console script as the app ships it (CONSOLE_SCRIPT in its static folder)."""
-    return Path(flask.current_app.static_folder, CONSOLE_SCRIPT).read_text(encoding="utf-8")
+def _console_scripts(sources) -> dict[int, str]:
+    """The console script of each claude-chat source, by its index: as the app ships it
+    (CONSOLE_SCRIPT in its static folder), with the time of the newest message that source has
+    brought (console_since) as its SINCE, null (all chats) without one, and the source's name as
+    its SOURCE (left empty for a name the core refuses)."""
+    shown = [source for source in sources if source.format == CONSOLE_FORMAT]
+    if not shown:
+        return {}
+    script = Path(flask.current_app.static_folder, CONSOLE_SCRIPT).read_text(encoding="utf-8")
+    config_path = app_state().config_path
+    scripts = {}
+    for source in shown:
+        text = script
+        if SOURCE_NAME.fullmatch(source.name):
+            text = text.replace(CONSOLE_SOURCE, f'\n  const SOURCE = "{source.name}";\n')
+        since = console_since(config_path, source.name)
+        if since is not None:
+            text = text.replace(CONSOLE_SINCE, f'\n  const SINCE = "{since}";\n')
+        scripts[source.index] = text
+    return scripts
 
 
 @bp.post("/settings/sources/add")
