@@ -8,6 +8,9 @@ in Dr.Thimble's docs); each entry says which Thalamus it works with.
 
 - The app calls the source of claude.ai's export **Claude**, and so the source of its chats (they
   were listed as fetched through the browser console).
+- When the language model cuts off an answer although its thinking is turned off, the run's hint no
+  longer sends you to **Check**: it says that the model probably repeated itself and that the next
+  run tries again.
 
 ## 2.1.0 (2026-12-23)
 
