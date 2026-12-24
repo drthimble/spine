@@ -393,11 +393,12 @@ def _upload(tmp_path) -> Path:
 def test_consumed_file_is_archived_before_it_is_removed(tmp_path):
     src = _upload(tmp_path)
     log = EventLog(tmp_path / "db")
-    s = ingest_path(src, source="perplexity", log=log, now=NOW, archive=Archive(tmp_path / "arc"))
+    s = ingest_path(src, source="perplexity", name="mine", log=log, now=NOW,
+                    archive=Archive(tmp_path / "arc"))
     log.close()
     assert (s.n_archived, s.n_removed, s.unarchived) == (1, 1, [])
     assert not src.exists()
-    [kept] = (tmp_path / "arc" / "perplexity").iterdir()
+    [kept] = (tmp_path / "arc" / "perplexity" / "mine").iterdir()
     assert lzma.decompress(kept.read_bytes()) == BASE.read_bytes()
     assert s.counts_line().endswith(" n_removed=1 n_archived=1")
 
@@ -411,7 +412,7 @@ def test_a_file_whose_content_is_archived_already_counts_as_archived(tmp_path):
     log.close()
     assert (s.n_duplicate, s.n_archived, s.n_removed) == (4, 1, 1)
     assert not again.exists()
-    assert len(list((tmp_path / "arc" / "perplexity").iterdir())) == 1
+    assert len(list((tmp_path / "arc" / "perplexity" / "perplexity").iterdir())) == 1
 
 
 @pytest.mark.parametrize("exc, reason", [
@@ -436,10 +437,10 @@ def test_an_unarchived_file_does_not_stop_the_next_one(tmp_path, monkeypatch):
     first, second = copy_to(folder, BASE, "a.md"), copy_to(folder, LORA, "b.md")
     keep = Archive.keep
 
-    def keep_all_but_a(self, fmt, file):
+    def keep_all_but_a(self, fmt, name, file):
         if file.name == "a.md":
             raise OSError(5, "Input/output error")
-        return keep(self, fmt, file)
+        return keep(self, fmt, name, file)
 
     monkeypatch.setattr(Archive, "keep", keep_all_but_a)
     log = EventLog(tmp_path / "db")

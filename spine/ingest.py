@@ -171,7 +171,7 @@ def ingest_path(path, *, source: str, name: str | None = None, log: EventLog,
     events are appended (`n_removed`), even when all were known or dropped; a rejected file
     stays, and so does every file when the append raises. A file that cannot be removed is no
     rejection: `(str(file), reason)` goes into `unremoved`. With an `archive`, such a file is
-    first kept in it (`Archive.keep`, under `source`) and counts in `n_archived`, also when the
+    first kept in it (`Archive.keep`, under `source`/`name`) and counts in `n_archived`, also when the
     same content lay there already; a format whose normalizer has `covers` (each download holds
     the whole account) is kept as the newest download of the source name instead
     (`Archive.keep_latest`, under `source`/`name`), with a backup of the one before when the new
@@ -231,7 +231,7 @@ def ingest_path(path, *, source: str, name: str | None = None, log: EventLog,
                     if hasattr(normalizer, "covers"):    # each download holds it all
                         archive.keep_latest(source, name, file, normalizer.covers)
                     else:
-                        archive.keep(source, file)
+                        archive.keep(source, name, file)
                 except (OSError, lzma.LZMAError) as exc:    # never remove what is not kept
                     summary.unarchived.append((str(file), _rejection_reason(exc)))
                     continue

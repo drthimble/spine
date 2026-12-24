@@ -187,7 +187,9 @@ def test_console_source_offers_the_script(client, inst):
     [fold] = _script_fold(row)
     field = fold.one("textarea")
     assert field.has("readonly")
-    assert field.raw_text == (STATIC / "claude_chat_export.js").read_text(encoding="utf-8")
+    shipped = (STATIC / "claude_chat_export.js").read_text(encoding="utf-8")
+    assert field.raw_text == shipped.replace('\n  const SOURCE = "";\n',
+                                             '\n  const SOURCE = "claude-chat";\n') != shipped
     copy = fold.one("button", text="Kopieren")              # copies the field (app.js)
     assert copy["type"] == "button" and copy["data-copy"] == field["id"]
 
@@ -215,7 +217,8 @@ def test_the_script_starts_after_the_newest_message_it_brought(client, inst):
                     _message(4, "2026-12-21T00:00:00Z", "claude-export-x.json", "chatgpt")])
     shipped = (STATIC / "claude_chat_export.js").read_text(encoding="utf-8")
     assert _shown_script(client) == shipped.replace(
-        "\n  const SINCE = null;\n", '\n  const SINCE = "2026-12-01T15:26:50.461778+00:00";\n')
+        "\n  const SINCE = null;\n", '\n  const SINCE = "2026-12-01T15:26:50.461778+00:00";\n').replace(
+        '\n  const SOURCE = "";\n', '\n  const SOURCE = "claude-chat";\n')
 
 
 def test_each_console_source_has_the_time_of_its_own_chats(client, inst):
@@ -230,6 +233,10 @@ def test_each_console_source_has_the_time_of_its_own_chats(client, inst):
              for row in _source_rows(_page(client))]
     assert lines == ['const SINCE = "2026-12-01T00:00:00+00:00";',
                      'const SINCE = "2026-12-09T00:00:00+00:00";', "const SINCE = null;"]
+    # Its file says which source it is for.
+    assert [f'\n  const SOURCE = "{name}";\n' in row.one("textarea").raw_text
+            for name, row in zip(("work", "home", "fresh"), _source_rows(_page(client)))
+            ] == [True] * 3
 
 
 @pytest.mark.parametrize("ts", ["zzz", '";alert(1)//'])

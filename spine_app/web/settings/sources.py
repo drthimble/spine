@@ -113,7 +113,9 @@ ARCHIVE_IGNORE = (".DS_Store", "._*", ".AppleDouble", ".Spotlight-V100", ".Trash
 # folder; a missing file fails the page, as the wheel would lack it.
 CONSOLE_FORMAT = "claude-chat"
 CONSOLE_SCRIPT = "claude_chat_export.js"
-CONSOLE_SINCE = "const SINCE = null;"     # its line that a render fills in (_console_scripts)
+# Its lines that a render fills in (_console_scripts).
+CONSOLE_SINCE = "\n  const SINCE = null;\n"
+CONSOLE_SOURCE = '\n  const SOURCE = "";\n'
 
 
 class _NameTaken(Exception):
@@ -177,7 +179,8 @@ def claude_code_files() -> dict[str, str]:
 def _console_scripts(sources) -> dict[int, str]:
     """The console script of each claude-chat source, by its index: as the app ships it
     (CONSOLE_SCRIPT in its static folder), with the time of the newest message that source has
-    brought (console_since) as its SINCE. Without one it stays as shipped and fetches all."""
+    brought (console_since) as its SINCE, null (all chats) without one, and the source's name as
+    its SOURCE (left empty for a name the core refuses)."""
     shown = [source for source in sources if source.format == CONSOLE_FORMAT]
     if not shown:
         return {}
@@ -185,9 +188,13 @@ def _console_scripts(sources) -> dict[int, str]:
     config_path = app_state().config_path
     scripts = {}
     for source in shown:
+        text = script
+        if SOURCE_NAME.fullmatch(source.name):
+            text = text.replace(CONSOLE_SOURCE, f'\n  const SOURCE = "{source.name}";\n')
         since = console_since(config_path, source.name)
-        scripts[source.index] = script if since is None else script.replace(
-            f"\n  {CONSOLE_SINCE}\n", f'\n  const SINCE = "{since}";\n')
+        if since is not None:
+            text = text.replace(CONSOLE_SINCE, f'\n  const SINCE = "{since}";\n')
+        scripts[source.index] = text
     return scripts
 
 

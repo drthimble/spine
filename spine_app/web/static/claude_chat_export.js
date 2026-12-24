@@ -4,10 +4,13 @@
   // it has imported from this source. To download ALL chats, set it to null:
   //   const SINCE = null;
   const SINCE = null;
+  // The source in Spine this script is for; the downloaded file carries its name. Add the file to
+  // that source only: in another one its time would make later downloads leave out chats.
+  const SOURCE = "";
 
   // Paste into the DevTools Console on a logged-in claude.ai tab. Downloads a dated file
-  // claude-export-<YYYY-MM-DD>.json (an array of the fetched conversations). Runs in the browser
-  // context, so it passes Cloudflare + auth + any corporate TLS proxy. No sessionKey, no
+  // claude-export-<SOURCE>-<YYYY-MM-DD>.json (an array of the fetched conversations). Runs in the
+  // browser context, so it passes Cloudflare + auth + any corporate TLS proxy. No sessionKey, no
   // extension. It calls claude.ai's internal API; it does not scrape the page.
   //
   // Nothing is remembered in the browser: copy the script anew from Spine each time, once the
@@ -101,7 +104,7 @@
   if (stopped) console.error("STOPPED at the failed chat. Import what was downloaded, then copy the script anew from Spine to go on from there.");
   if (!out.length) { console.log("Nothing to download."); return; }
 
-  const fname = `claude-export-${new Date().toISOString().slice(0, 10)}.json`;
+  const fname = `claude-export-${SOURCE && SOURCE + "-"}${new Date().toISOString().slice(0, 10)}.json`;
   const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);

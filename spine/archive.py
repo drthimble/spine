@@ -6,23 +6,24 @@ afterwards. The archive keeps the raw input so it can be read again later — by
 re-ingest) or by hand: it is only folders and `.xz` files (lzma FORMAT_XZ), any unpacker opens
 them, no index or database belongs to it.
 
-Layout, one folder per format under the archive root:
+Layout, one folder per format under the archive root, in it one per source name for uploads:
 
-    <root>/<format>/<sha12>-<file name>.xz      an upload, kept by `Archive.keep`
+    <root>/<format>/<source name>/<sha12>-<file name>.xz   an upload, kept by `Archive.keep`
     <root>/<format>/<anchor path>.xz             a file of a folder read in place, `Archive.mirror`
     <root>/<format>/<anchor path>.<YYYYMMDDTHHMMSS>.xz   an older, different version of it
     <root>/<format>/<source name>/chat-export.json.xz   the newest download, `Archive.keep_latest`
     <root>/<format>/<source name>/chat-export.json.<YYYYMMDDTHHMMSS>.xz   one it did not cover
 
 `<sha12>` is the first 12 hex characters of the SHA-256 of the file's content, so the same content
-lies there once whatever its name, and two uploads with the same name but different content both
-stay. A folder read in place (Claude Code: Spine reads it, Claude Code keeps writing it) is
-mirrored file by file under its anchor path (see `anchor`), so the same session has the same
-archive path under every configured entry; versions keep what a rewrite would otherwise lose (see
-`Archive.mirror`). A format whose every download holds the whole account (OpenWebUI) keeps only
-the newest per source name, and a dated backup of the one before when the new download lost
-something of it (see `Archive.keep_latest`). Every archive file ends in `.xz`, also already
-packed inputs (zip, images): one uniform format matters more than the few percent saved.
+lies there once per source whatever its name, and two uploads with the same name but different
+content both stay. (Up to Spine 2.1.0 uploads lay in the format's folder itself; those stay.)
+A folder read in place (Claude Code: Spine reads it, Claude Code keeps writing it) is mirrored file
+by file under its anchor path (see `anchor`), so the same session has the same archive path under
+every configured entry; versions keep what a rewrite would otherwise lose (see `Archive.mirror`). A
+format whose every download holds the whole account (OpenWebUI) keeps only the newest per source
+name, and a dated backup of the one before when the new download lost something of it (see
+`Archive.keep_latest`). Every archive file ends in `.xz`, also already packed inputs (zip, images):
+one uniform format matters more than the few percent saved.
 
 Spine never deletes a file in the archive. Writing is atomic (a temporary file in the target
 folder, fsync, rename), so a crash or a full disk leaves either the whole archive file or none.
@@ -88,14 +89,15 @@ class Archive:
         self.level = level
         self.ignore = tuple(pattern.casefold() for pattern in ignore)
 
-    def keep(self, fmt: str, file: Path) -> None:
-        """Pack `file` into `<root>/<fmt>/<sha12>-<file.name>.xz`; write nothing when a file
+    def keep(self, fmt: str, name: str, file: Path) -> None:
+        """Pack `file` into `<root>/<fmt>/<name>/<sha12>-<file.name>.xz` (`name` the source
+        name, so the files of two accounts of one format stay apart); write nothing when a file
         `<sha12>-*.xz` already lies in that folder (the same content is archived already, under
         whatever name). The source is never removed: deleting the
         upload stays with the caller, and only after this returned. Raises OSError or
         lzma.LZMAError on failure, with no temporary file left behind."""
         sha12 = _sha256(file)[:12]
-        folder = self.root / fmt
+        folder = self.root / fmt / name
         folder.mkdir(parents=True, exist_ok=True)
         if not any(folder.glob(f"{sha12}-*.xz")):
             _write_xz(file, folder / f"{sha12}-{file.name}.xz", self.level, None)

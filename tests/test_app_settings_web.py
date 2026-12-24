@@ -1060,7 +1060,7 @@ def test_sources_renders_in_english(client, inst, monkeypatch):
     more = help_.one("summary", text="More").closest("details").text
     for text in ("Claude: Request the export on claude.ai, under Settings ›",
                  "Claude – console (with attachments), the second way: fetches the same",
-                 "downloads claude-export-<date>.json;",
+                 "downloads claude-export-<source>-<date>.json;",
                  "Claude Code: Spine reads ~/.claude/projects (on Windows "
                  "%USERPROFILE%\\.claude\\projects; if CLAUDE_CONFIG_DIR is set, its projects "
                  "folder) directly, without copying anything. Claude Code deletes transcripts "

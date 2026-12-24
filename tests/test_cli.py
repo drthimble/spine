@@ -2975,7 +2975,7 @@ def test_one_off_upload_is_archived_when_config_has_archive(tmp_path, capsys):
     assert main(["ingest", str(src), "--source", "perplexity", "--config", str(cfg),
                  "--db", str(tmp_path / "db")]) == 0
     assert not src.exists()
-    [kept] = (tmp_path / "arc" / "perplexity").iterdir()
+    [kept] = (tmp_path / "arc" / "perplexity" / "perplexity").iterdir()
     assert kept.name.endswith(f"-{BASE.name}.xz")
     assert lzma.decompress(kept.read_bytes()) == BASE.read_bytes()
     assert "--- archive ---" not in capsys.readouterr().out
