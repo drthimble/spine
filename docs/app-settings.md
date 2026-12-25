@@ -118,7 +118,7 @@ What these names mean, and how to remove junk archived before:
    one (Safari does).
 5. **Update now** reads them in and deletes them.
 
-Attachments may be missing from this export. One source takes the exports of all your accounts.
+Exports requested since December 2026 bring the text of attached files; older ones do not. One source takes the exports of all your accounts.
 
 ## Processing
 

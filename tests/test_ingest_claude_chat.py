@@ -171,6 +171,36 @@ def test_console_then_export_adds_nothing(tmp_path, ingest_as, close_after):
     assert branches == [TRUNK_E, FORK_E]
 
 
+@pytest.mark.parametrize("first, second", [("export", "script"), ("script", "export")])
+def test_an_attachment_comes_the_same_both_ways(tmp_path, close_after, first, second):
+    # As both gave the same chat on 2026-12-25: the export has a `document` block, which only
+    # refers to the file, and the attachment without an id and a time.
+    message = {"uuid": "m", "parent_message_uuid": ROOT_SENTINEL, "sender": "human",
+               "created_at": "2026-12-25T11:14:00Z"}
+    text = {"type": "text", "text": "What is this?"}
+    attachment = {"file_name": "tags.txt", "file_size": 4, "file_type": "text/plain",
+                  "extracted_content": "ai\n"}
+    ways = {
+        "export": {"account": {"uuid": "acc"}, "chat_messages": [{
+            **message, "attachments": [attachment],
+            "files": [{"file_uuid": "f", "file_name": "tags.txt"}],
+            "content": [{"type": "document", "title": "tags.txt", "file_uuid": "f"}, text]}]},
+        "script": {"spine": {"version": "1", "account": "acc", "organization": "org"},
+                   "chat_messages": [{**message, "files": [], "content": [text], "attachments": [
+                       {**attachment, "id": "a", "created_at": "2026-12-25T11:13:59Z"}]}]}}
+    log = close_after(EventLog(tmp_path / "t.db"))
+    new = []
+    for n, way in enumerate((first, second)):
+        path = tmp_path / f"conversations-{n}.json"
+        path.write_text(json.dumps([{"uuid": "c", "name": "T", **ways[way]}]), encoding="utf-8")
+        summary = ingest_path(path, source="claude-chat", log=log, now=ING)
+        assert summary.rejected == []
+        new.append(summary.n_new)
+    assert new == [2, 0]
+    [branch] = enumerate_branches(log.events_for_document(compute_document_id("claude-chat", "c")))
+    assert [turn.content for turn in branch.turns] == ["What is this?", "ai\n"]
+
+
 # --- the state of each chat the console script fetched ------------------------------------
 
 STATE = "2026-12-01T10:00:00.123456Z"

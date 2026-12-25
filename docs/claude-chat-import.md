@@ -15,9 +15,10 @@ exports of any number of accounts: a chat is known by its id.
 - **Branches:** edits and regenerations are kept as branches of the chat.
 - **The account:** each event keeps the id of the account the export names (`account_uuid` in its
   meta). Nothing uses it yet, and no sink gets it.
-- **Attachments may be missing.** The official export left out the files you attached to a prompt;
-  since December 2026 it has fields for them, but whether their text comes along is not verified.
-  A prompt such as "see the attached file" may not be understood later.
+- **Text attachments**, each as a message of its own behind its prompt, in exports requested since
+  December 2026 (verified with a text file). Older exports left them out, so a prompt such as "see
+  the attached file" may not be understood later: a new export of "all" adds them. Images and
+  files without a text are not captured.
 
 ## Getting the export
 
