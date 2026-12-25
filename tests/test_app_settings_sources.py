@@ -916,6 +916,14 @@ def test_export_source_suggests_its_own_folder(client, inst, export_folder):
     assert form(card, "/settings/sources/0/upload").one("input[name=file]").has("multiple")
 
 
+def test_both_upload_rows_of_claude_say_what_goes_in(client, chat_folder):
+    card = _card(_page(client), "sources")
+    assert form(card, "/settings/sources/0/manifest").one(".hint").text == (
+        "Manifest des offiziellen Exports (manifest-….json): zeigt dir die Links zu den Chats")
+    assert form(card, "/settings/sources/0/upload").one(".hint").text == (
+        "Die heruntergeladenen Chats: claude-export*.json, conversations*.zip, conversations*.json")
+
+
 def test_only_a_claude_source_offers_the_manifest(client, inst):
     assert _add(client, "chatgpt").status_code == 303
     card = _card(_page(client), "sources")

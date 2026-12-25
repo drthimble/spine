@@ -1105,7 +1105,7 @@ def test_sources_renders_in_english(client, inst, monkeypatch):
     upload = form(export, "/settings/sources/0/upload")
     assert upload.one("input[type=file]")["aria-label"] == "Files for this source"
     assert upload.one("button").text == "Add files"
-    assert ("Names must match claude-export*.json, conversations*.zip, conversations*.json"
+    assert ("The downloaded chats: claude-export*.json, conversations*.zip, conversations*.json"
             in upload.text)
     remove = form(export, "/settings/sources/0/remove").one("button")
     assert remove.text == "Remove"

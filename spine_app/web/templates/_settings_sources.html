@@ -35,6 +35,7 @@
         <input type="hidden" name="path" value="{{ source.path }}">
         <input type="file" name="manifest" accept=".json,application/json" required aria-label="{{ t('settings.sources.manifest_file') }}">
         <button class="btn plain" type="submit">{{ t("settings.sources.upload_manifest") }}</button>
+        <span class="hint">{{ t("settings.sources.manifest_hint_html") }}</span>
       </fieldset></form>
       {% if export_index == source.index %}
       <div class="export-links">
@@ -72,7 +73,7 @@
         <input type="hidden" name="path" value="{{ source.path }}">
         <input type="file" name="file" multiple required aria-label="{{ t('settings.sources.files') }}">
         <button class="btn plain" type="submit">{{ t("settings.sources.add_files") }}</button>
-        <span class="hint">{{ t("settings.sources.pattern_html", pattern=source.pattern) }}</span>
+        <span class="hint">{% if source.format in claude_formats %}{{ t("settings.sources.chat_files_html", pattern=source.pattern) }}{% else %}{{ t("settings.sources.pattern_html", pattern=source.pattern) }}{% endif %}</span>
       </fieldset></form>
       {% endif %}
     </div>
