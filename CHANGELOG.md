@@ -4,6 +4,12 @@ What changed in each release of Spine. A release counts major.feature.bugfix on 
 from Thalamus's (see [Versions](https://github.com/drthimble/drthimble/blob/main/docs/versions.md)
 in Dr.Thimble's docs); each entry says which Thalamus it works with.
 
+## Unreleased
+
+- Corrected in the app's help and the docs: the official claude.ai export may lack the text of
+  attached files for older chats, also in a new export of "all". They said that every export since
+  December 2026 has it.
+
 ## 2.2.0 (2026-12-25)
 
 Works with Thalamus 2.1.x.
@@ -23,7 +29,8 @@ Works with Thalamus 2.1.x.
   The script now shows only while `[app] unlock` in `spine.toml` names `"unsupported"`.
 - The official claude.ai export is read again when a chat in it has an attached file
   or an image (Spine rejected the whole export for the blocks `document` and `image`). The text of
-  a text file comes along; the content of images and PDFs is not in the export.
+  a text file comes along where the export has it, which for older chats it may not; the content of
+  images and PDFs is not in the export.
 - Events from claude.ai keep the account they are from (`account_uuid` in their meta), where the
   file names it. No sink gets it.
 - The raw-file archive keeps uploads per source, in `<archive>/<format>/<source name>/`, so the
