@@ -4,7 +4,9 @@ What changed in each release of Spine. A release counts major.feature.bugfix on 
 from Thalamus's (see [Versions](https://github.com/drthimble/drthimble/blob/main/docs/versions.md)
 in Dr.Thimble's docs); each entry says which Thalamus it works with.
 
-## Unreleased
+## 2.2.0 (2026-12-25)
+
+Works with Thalamus 2.1.x.
 
 - When the language model cuts off an answer although its thinking is turned off, the run's hint no
   longer sends you to **Check**: it says that the model probably repeated itself and that the next
