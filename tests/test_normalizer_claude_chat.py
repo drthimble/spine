@@ -411,6 +411,18 @@ def test_rejects_raw_console_file():
     assert "in 1 messages" in str(exc.value)
 
 
+def test_an_image_and_a_file_without_a_text_leave_the_prompt():
+    # As both ways gave a prompt with a photo and a PDF on 2026-12-25: neither has their content.
+    data = _blocks()
+    prompt = data[0]["chat_messages"][0]
+    before = [e.content for e in _parse_data(data)]
+    prompt["content"] = [{"type": "image", "file_uuid": "i"},
+                         {"type": "document", "title": "a.pdf", "file_uuid": "d"}, *prompt["content"]]
+    prompt["files"] = [{"file_uuid": "i", "file_name": "a.jpg"},
+                       {"file_uuid": "d", "file_name": "a.pdf"}]
+    assert [e.content for e in _parse_data(data)] == before
+
+
 def test_rejects_unknown_block_type():
     data = _blocks()
     data[0]["chat_messages"][0]["content"].append({"type": "voice_note"})

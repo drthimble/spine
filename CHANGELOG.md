@@ -19,8 +19,9 @@ in Dr.Thimble's docs); each entry says which Thalamus it works with.
   script brought and writes these into it: it fetches what is new or changed, from every
   organization of any account. Copy it anew for each download; the first one fetches all.
   The script now shows only while `[app] unlock` in `spine.toml` names `"unsupported"`.
-- The official claude.ai export is read again when a chat in it has an attached file (Spine
-  rejected the whole file for its new `document` block), and the text of the file comes along.
+- The official claude.ai export is read again when a chat in it has an attached file
+  or an image (Spine rejected the whole export for the blocks `document` and `image`). The text of
+  a text file comes along; the content of images and PDFs is not in the export.
 - Events from claude.ai keep the account they are from (`account_uuid` in their meta), where the
   file names it. No sink gets it.
 - The raw-file archive keeps uploads per source, in `<archive>/<format>/<source name>/`, so the

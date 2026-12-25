@@ -13,8 +13,8 @@
 A message's content comes only from its `content` blocks of type `text`, joined with a blank line
 and stripped. Its `text` field is never read: it mixes thinking and "This block is not supported
 on your current device yet." placeholders into the answer. `thinking`, `tool_use`, `tool_result`
-and `injected_prompt_block` are dropped, and `document` as well, by which the export refers to an
-attached file: its text is in `attachments`. In an answer the citation markup of a web search is dropped
+and `injected_prompt_block` are dropped, and `document` and `image` as well, which only refer to an
+attached file: the text of a text file is in `attachments`, that of a PDF in neither way. In an answer the citation markup of a web search is dropped
 too (`_CITE`): the official export keeps it in the text, the console fetch does not, and only
 equal text gives equal events both ways. A message without text gives no main event; its
 children hang on the nearest kept ancestor.
@@ -49,7 +49,7 @@ _SENDER_ROLE = {"human": "user", "assistant": "assistant"}
 ROOT_SENTINEL = "00000000-0000-4000-8000-000000000000"
 # every block type the full official export and the console fetch carry
 KNOWN_BLOCK_TYPES = frozenset({"text", "thinking", "tool_use", "tool_result",
-                               "injected_prompt_block", "document"})
+                               "injected_prompt_block", "document", "image"})
 # the web-search citation tags the official export leaves in an answer's text, as the real export
 # spells them: `(cite index="3-1">` and `< cite index="3-1">`, plus the plain `<cite`; the
 # console fetch shows the same text without them

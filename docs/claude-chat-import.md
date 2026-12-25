@@ -17,8 +17,8 @@ exports of any number of accounts: a chat is known by its id.
   meta). Nothing uses it yet, and no sink gets it.
 - **Text attachments**, each as a message of its own behind its prompt, in exports requested since
   December 2026 (verified with a text file). Older exports left them out, so a prompt such as "see
-  the attached file" may not be understood later: a new export of "all" adds them. Images and
-  files without a text are not captured.
+  the attached file" may not be understood later: a new export of "all" adds them. The
+  content of images and PDFs is in no export, so it is not captured.
 
 ## Getting the export
 
