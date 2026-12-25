@@ -13,8 +13,8 @@ key is never sent to a new host unnoticed.
 
 Uploads land in the folder of their source only, one file or several at once (every name is
 checked first: one that misses the pattern saves none). A source of claude.ai's chats
-(CLAUDE_FORMATS) also takes the manifest of its official export: the page then lists its links to the chat
-files at the source (manifest_links), the manifest is never stored.
+(CLAUDE_FORMATS) also takes the manifest of its official export: the page then lists its links to
+the chat files at the source (manifest_links), the manifest is never stored.
 
 The Archive raw data card switches the raw-file archive: its box writes [archive] with
 ARCHIVE_FOLDER (and makes the folder) and the junk names ARCHIVE_IGNORE, or takes the table out;
@@ -29,7 +29,6 @@ import os
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
-from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import IO
 
@@ -39,15 +38,15 @@ from werkzeug.utils import secure_filename
 from spine.config import SOURCE_NAME
 from spine.errtext import os_reason
 from spine.normalizer import NORMALIZERS
-from spine.normalizer.base import file_patterns
+from spine.normalizer.base import file_patterns, name_matches
 from spine.normalizer.openwebui_api import FETCH_FILE
 from spine_app.app_table import read_app_settings
 from spine_app.config_edit import (ConfigRejected, append_table, multiline_array,
                                    new_hidden_file, write_secret)
-from spine_app.queries.settings import (CLAUDE_FORMATS, FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
-                                        SourceForm, anchored, instance_folder, masked_url,
-                                        non_empty_file, offered_formats, read_settings,
-                                        source_key_name)
+from spine_app.queries.settings import (CLAUDE_FORMATS, FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS,
+                                        READ_IN_PLACE, SourceForm, anchored, instance_folder,
+                                        masked_url, non_empty_file, offered_formats,
+                                        read_settings, source_key_name)
 from spine_app.queries.sources import console_known
 from spine_app.i18n import text_key
 from spine_app.web.filters import format_name
@@ -140,9 +139,10 @@ def page_context(view, refusal: Refusal | None, export: ExportLinks | None) -> d
     """What settings.html needs of this part: the formats, the form that adds a source (its
     values, a refused one's inputs: form_values), the URL forms of the sources that fetch their
     exports (by index, as new_source), the archive card's form (its names never archived),
-    Claude Code's folders, the console script of the claude-chat sources, the upload limit, and `export`
-    (None without a manifest just read). The form offers a hidden format (FORMAT_UNLOCKS) only once [app] unlock
-    names its option; its help then says how to use it too."""
+    Claude Code's folders, the console script of the claude-chat sources, the upload limit, and
+    `export` (None without a manifest just read). The form offers a hidden format
+    (FORMAT_UNLOCKS) only once [app] unlock names its option; its help then says how to use it
+    too."""
     new_source = form_values(refusal, "sources", "source-new",
                              dict(format="", path="", name="", url=""))
     new_source.format = new_source.format or MAIN_FORMATS[0]
@@ -387,7 +387,8 @@ def upload_source(index: int):
     stored: list[str] = []          # the names the files saved so far got
     for upload, name in zip(uploads, names):
         try:
-            stored.append(_save_upload(upload.stream, Path(source.resolved), name, source.takes).name)
+            stored.append(_save_upload(upload.stream, Path(source.resolved), name,
+                                       source.takes).name)
         except _NameTaken:
             return render(422, "sources", _stored_before(
                 t("settings.sources.errors.name_taken", name=name, pattern=source.pattern),
@@ -565,7 +566,7 @@ def manifest_links(data: bytes) -> tuple[list[tuple[str, str]], int]:
     patterns = file_patterns(NORMALIZERS[CLAUDE_FORMATS[0]])
     links = [(entry["filename"], entry["export_url"]) for entry in chats
              if isinstance(entry.get("filename"), str)
-             and any(fnmatchcase(entry["filename"], pattern) for pattern in patterns)
+             and name_matches(entry["filename"], patterns)
              and isinstance(entry.get("export_url"), str)
              and entry["export_url"].startswith(EXPORT_LINK)]
     return links, len(chats) - len(links)

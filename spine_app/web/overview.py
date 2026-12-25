@@ -75,7 +75,8 @@ def _overview(thalamus_error: str = ""):
         locked_reason=locked_reason, batch=batch,
         command_labels=COMMAND_LABELS, held_keys=HELD_KEYS,
         last_run_runs=runs_now(ov.last_run, run["job"]),
-        starting_job=run["job"] if run_starts(ov.last_run, run["job"]) else None, error=job_error(error),
+        starting_job=run["job"] if run_starts(ov.last_run, run["job"]) else None,
+        error=job_error(error),
         thalamus=_thalamus_card(state.config_path), thalamus_error=thalamus_error)
     return (html, 422) if thalamus_error else html
 

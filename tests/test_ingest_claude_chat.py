@@ -228,10 +228,12 @@ def test_ingest_notes_the_state_of_each_fetched_chat(tmp_path, close_after):
     # too: they would be fetched again each time otherwise.
     log = close_after(EventLog(tmp_path / "t.db"))
     log.mark_deleted(compute_document_id("claude-chat", "gone"), [], ING)
-    path = _console_file(tmp_path, ("a", STATE, "Hi"), ("gone", STATE, "Hi"), ("empty", STATE, None))
+    path = _console_file(tmp_path, ("a", STATE, "Hi"), ("gone", STATE, "Hi"),
+                         ("empty", STATE, None))
     assert ingest_path(path, source="claude-chat", log=log, now=ING).n_new == 1
     assert log.fetched("claude-chat") == {"a": STATE, "gone": STATE, "empty": STATE}
-    ingest_path(_console_file(tmp_path, ("a", "later", "Hi")), source="claude-chat", log=log, now=ING)
+    ingest_path(_console_file(tmp_path, ("a", "later", "Hi")), source="claude-chat", log=log,
+                now=ING)
     assert log.fetched("claude-chat")["a"] == "later"
     assert log.fetched("chatgpt") == {}
 
@@ -273,8 +275,9 @@ def test_a_message_of_tools_alone_is_no_change_of_the_format(tmp_path, close_aft
     log = close_after(EventLog(tmp_path / "t.db"))
     path = _console_file(tmp_path, ("a", STATE, "Hi"))
     data = json.loads(path.read_text(encoding="utf-8"))
-    data[0]["chat_messages"][0].update(text="This block is not supported on your current device yet.",
-                                       content=[{"type": "tool_use"}, {"type": "tool_result"}])
+    data[0]["chat_messages"][0].update(
+        text="This block is not supported on your current device yet.",
+        content=[{"type": "tool_use"}, {"type": "tool_result"}])
     path.write_text(json.dumps(data), encoding="utf-8")
     assert ingest_path(path, source="claude-chat", log=log, now=ING).n_rejected == 0
     assert log.fetched("claude-chat") == {"a": STATE}

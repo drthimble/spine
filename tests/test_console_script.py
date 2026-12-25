@@ -15,9 +15,9 @@ pytestmark = pytest.mark.skipif(NODE is None, reason="needs node")
 
 # The browser around the script: `orgs` as {uuid: {chat uuid: {listed, status}}}, null for one that
 # cannot be listed; `account` what /api/account answers (null: 404); `lists` how many listings it
-# answers before it blocks (null: every one), `shape` that of a list. Writes down the chats fetched, the
-# files downloaded with their names, and the console's lines. No localStorage: a script that
-# touched it would fail.
+# answers before it blocks (null: every one), `shape` that of a list. Writes down the
+# chats fetched, the files downloaded with their names, and the console's lines. No localStorage:
+# a script that touched it would fail.
 BROWSER = """
 const { orgs, account, lists, shape } = JSON.parse(process.argv[2]);
 let listings = 0;
@@ -49,9 +49,9 @@ process.on("exit", () => require("fs").writeFileSync(process.argv[3], JSON.strin
 ONE, TWO = "2026-12-01T10:00:00.123456Z", "2026-12-02T10:00:00.123456Z"
 
 
-def _run(tmp_path, chats: dict | None = None, *, orgs: dict | None = None, known: dict | None = None,
-         all_: bool = False, account: dict | None = None, lists: int | None = None,
-         shape: str | None = None) -> dict:
+def _run(tmp_path, chats: dict | None = None, *, orgs: dict | None = None,
+         known: dict | None = None, all_: bool = False, account: dict | None = None,
+         lists: int | None = None, shape: str | None = None) -> dict:
     script = SCRIPT.read_text(encoding="utf-8")
     for name, value in (("KNOWN", known or {}), ("ALL", all_)):
         script, n = re.subn(rf"(?m)^  const {name} = .*;$",
@@ -59,7 +59,8 @@ def _run(tmp_path, chats: dict | None = None, *, orgs: dict | None = None, known
         assert n == 1
     file = tmp_path / "run.js"
     file.write_text(BROWSER + script, encoding="utf-8")
-    world = {"orgs": {"org": chats} if orgs is None else orgs, "account": account, "lists": lists, "shape": shape}
+    world = {"orgs": {"org": chats} if orgs is None else orgs, "account": account,
+             "lists": lists, "shape": shape}
     out = tmp_path / "ran.json"
     subprocess.run([NODE, str(file), json.dumps(world), str(out)], check=True, timeout=60)
     return json.loads(out.read_text(encoding="utf-8"))
@@ -146,7 +147,8 @@ def test_an_answer_without_messages_is_a_failure(tmp_path):
     assert _downloaded(ran) == ["b"]
 
 
-@pytest.mark.parametrize("shape, said", [("unknown", "cannot be listed"), ("more", "did not list all")])
+@pytest.mark.parametrize("shape, said", [("unknown", "cannot be listed"),
+                                         ("more", "did not list all")])
 def test_a_list_it_cannot_read_whole_is_named(tmp_path, shape, said):
     ran = _run(tmp_path, {"a": {"listed": ONE}}, shape=shape)
     assert any(said in line for line in ran["said"])

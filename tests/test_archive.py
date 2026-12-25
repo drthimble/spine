@@ -47,7 +47,8 @@ def test_keep_same_name_other_content_keeps_both(tmp_path):
     arc = Archive(tmp_path / "arc")
     arc.keep("claude-chat-export", "mine", _file(tmp_path, "a/conversations-000.zip", b"one"))
     arc.keep("claude-chat-export", "mine", _file(tmp_path, "b/conversations-000.zip", b"two"))
-    assert len(list((tmp_path / "arc" / "claude-chat-export" / "mine").glob("*-conversations-000.zip.xz"))) == 2
+    folder = tmp_path / "arc" / "claude-chat-export" / "mine"
+    assert len(list(folder.glob("*-conversations-000.zip.xz"))) == 2
 
 
 def test_keep_gives_each_source_its_own_folder(tmp_path):
@@ -63,7 +64,8 @@ def test_keep_gives_each_source_its_own_folder(tmp_path):
 def test_keep_leaves_no_temp_file_when_writing_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "fsync", raising(OSError(28, "No space left on device")))
     with pytest.raises(OSError):
-        Archive(tmp_path / "arc").keep("hermes", "mine", _file(tmp_path, "in/session_export_1.jsonl", b"x"))
+        Archive(tmp_path / "arc").keep(
+            "hermes", "mine", _file(tmp_path, "in/session_export_1.jsonl", b"x"))
     assert list((tmp_path / "arc" / "hermes" / "mine").iterdir()) == []
 
 
@@ -73,7 +75,8 @@ def test_keep_fsyncs_the_folder_after_the_rename(tmp_path, monkeypatch):
         synced.append(stat.S_ISDIR(os.fstat(fd).st_mode))
         real_fsync(fd)
     monkeypatch.setattr(os, "fsync", recording_fsync)
-    Archive(tmp_path / "arc").keep("hermes", "mine", _file(tmp_path, "in/session_export_1.jsonl", b"x"))
+    Archive(tmp_path / "arc").keep(
+        "hermes", "mine", _file(tmp_path, "in/session_export_1.jsonl", b"x"))
     assert synced == [False, True]                        # the packed file, then its folder
 
 

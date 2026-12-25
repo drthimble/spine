@@ -28,8 +28,9 @@ db = "knowledge/spine.db"
 # folder of their own, not at a single file. Where each export comes from: docs/sources.md.
 # Every source has a name: its `name`, else its format. A name is a lowercase letter, then up to
 # 39 lowercase letters, digits, `_` or `-`, and unique over all sources, so two sources of one
-# format need a `name` each. One source per service is enough for any number of accounts. It marks the source's lines in the output and is carried by its
-# events as `source_name`; the source an event records (what sinks compare) stays the format's.
+# format need a `name` each. One source per service is enough for any number of accounts.
+# The name marks the source's lines in the output and is carried by its events as `source_name`;
+# the source an event records (what sinks compare) stays the format's.
 [[sources]]
 name   = "perplexity"                     # optional: the format's name is the default
 path   = "knowledge/perplexity"

@@ -645,7 +645,8 @@ def test_help_names_the_ways_in_order(client, inst):
     places = [more.index(head) for head in heads]
     assert places == sorted(places)
     assert "Settings › Privacy › Your data: Export data" in more
-    assert "Exporte seit Dezember 2026 enthalten den Text angehängter Dateien, ältere nicht." in more
+    assert ("Exporte seit Dezember 2026 enthalten den Text angehängter Dateien, ältere nicht."
+            in more)
     assert "Beide Wege lassen sich mischen, ohne dass Chats doppelt entstehen." in more
     assert "gib den Ordner unter „Anderer Ordner…“ an" in more
     for text in ("ChatGPT", "conversations.json", "Perplexity", "Hermes",
@@ -777,8 +778,10 @@ def test_upload_lands_in_the_source_folder(client, chat_folder):
     assert row.chips == ["1 Datei"]
 
 
-def test_upload_name_must_match_the_pattern(client, chat_folder):
-    response = _upload(client, 0, "notes.txt")
+@pytest.mark.parametrize("name", ["notes.txt", "Conversations.json"])
+def test_upload_name_must_match_the_pattern(client, chat_folder, name):
+    # Upper and lower case count too: a run on Linux would not find the second.
+    response = _upload(client, 0, name)
     assert response.status_code == 422
     [refusal] = _warns(_card(_parsed(response), "sources"))
     assert "claude-export*.json" in refusal

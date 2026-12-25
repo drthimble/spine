@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import tomllib
 from dataclasses import dataclass
-from fnmatch import fnmatch, fnmatchcase
+from fnmatch import fnmatch
 from pathlib import Path
 
 from spine.config import (CONNECTIONS, PAGE_RULE_KEYS, SAMPLING_KEYS,
@@ -17,7 +17,7 @@ from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.errtext import os_reason
 from spine.messages import Message, coded_text
 from spine.normalizer import NORMALIZERS
-from spine.normalizer.base import file_patterns
+from spine.normalizer.base import file_patterns, name_matches
 from spine.wiki.forge import DEFAULT_BRANCH
 from spine.wiki.language import DEFAULT_LANGUAGE, LANGUAGES_DIR, list_packs
 from spine.wiki import settings as wiki_settings
@@ -134,7 +134,7 @@ class SourceForm:
 
     def takes(self, name: str) -> bool:
         """Whether a file `name` directly in the source's folder is one of the source's."""
-        return any(fnmatchcase(name, pattern.rsplit("/", 1)[-1]) for pattern in self.patterns)
+        return name_matches(name, self.patterns)
 
 
 @dataclass(frozen=True)
@@ -459,8 +459,9 @@ def _source(index: int, entry: object, instance: Instance) -> SourceForm:
 
 def _count_files(folder: Path, patterns: tuple[str, ...]) -> tuple[int | None, bool]:
     """(n, more): the regular files below `folder` that the format's `patterns` find, as the
-    core's ingest finds them (a flat name pattern, or `**/<name pattern>`, which searches every
-    folder below and follows no symlink to a folder), but never more than COUNT_LIMIT: (COUNT_LIMIT,
+    core's ingest finds them (upper and lower case as the system has them; a flat name pattern, or
+    `**/<name pattern>`, which searches every folder below and follows no symlink to a folder), but
+    never more than COUNT_LIMIT: (COUNT_LIMIT,
     True) when there are more. (None, False) once a recursive search has passed WALK_LIMIT
     folders, and for a pattern of another shape. Folders and entries that cannot be read are
     passed over (`spine check --sources` names them)."""

@@ -1,8 +1,8 @@
 """Every table of the SSOT file, in one place, so every connection that writes creates all of them
 at once (spine.log.connect): the event log and its delete list, the approvals, the run log, the
-sink cursors and retry list, the enrichments and the state of each fetched chat. A store finds its table there however the file
-came about; a read-only connection to a file from before one of them gets an empty stand-in
-(spine.log.connect)."""
+sink cursors and retry list, the enrichments and the state of each fetched chat. A store
+finds its table there however the file came about; a read-only connection to a file from before
+one of them gets an empty stand-in (spine.log.connect)."""
 from __future__ import annotations
 
 import re

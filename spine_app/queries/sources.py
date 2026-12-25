@@ -1,5 +1,5 @@
-"""What the SSOT of one spine.toml says of its sources: the chats the console script of claude.ai has
-fetched (console_known), for the script the settings show to copy."""
+"""What the SSOT of one spine.toml says of its sources: the chats the console script of claude.ai
+has fetched (console_known), for the script the settings show to copy."""
 from __future__ import annotations
 
 from pathlib import Path

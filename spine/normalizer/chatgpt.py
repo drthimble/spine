@@ -127,9 +127,9 @@ class ChatGPTNormalizer:
     consume = True  # ingest removes a file once its events are in the log
 
     def detect(self, path: Path | None, text: str) -> bool:
-        """True for any JSON text but an empty list: claude.ai's export has a `conversations.json` too, and a file
-        in this source's folder that is no ChatGPT export must be rejected with the reason, not
-        passed over in silence (`parse` does)."""
+        """True for any JSON text but an empty list: claude.ai's export has a
+        `conversations.json` too, and a file in this source's folder that is no ChatGPT export
+        must be rejected with the reason, not passed over in silence (`parse` does)."""
         try:
             return json.loads(text) != []
         except (ValueError, TypeError):

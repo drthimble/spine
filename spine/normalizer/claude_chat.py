@@ -14,16 +14,16 @@ A message's content comes only from its `content` blocks of type `text`, joined 
 and stripped. Its `text` field is never read: it mixes thinking and "This block is not supported
 on your current device yet." placeholders into the answer. `thinking`, `tool_use`, `tool_result`
 and `injected_prompt_block` are dropped, and `document` and `image` as well, which only refer to an
-attached file: the text of a text file is in `attachments`, that of a PDF in neither way. In an answer the citation markup of a web search is dropped
-too (`_CITE`): the official export keeps it in the text, the console fetch does not, and only
-equal text gives equal events both ways. A message without text gives no main event; its
-children hang on the nearest kept ancestor.
+attached file: the text of a text file is in `attachments`, that of a PDF in neither way. In an
+answer the citation markup of a web search is dropped too (`_CITE`): the official export keeps it
+in the text, the console fetch does not, and only equal text gives equal events both ways. A
+message without text gives no main event; its children hang on the nearest kept ancestor.
 
 Each text attachment becomes a user event of its own, a leaf under the message's
 main event (or, without one, under the nearest kept ancestor). Children never hang on an
 attachment, so the main chain is the same both ways and a user can switch between them without
-duplicates: what brings attachments adds only the leaves. `enumerate_branches` folds the leaves in right after
-their parent.
+duplicates: what brings attachments adds only the leaves. `enumerate_branches` folds the leaves
+in right after their parent.
 
 `detect` only asks for JSON. Before the first event, `parse` checks the whole file, its shape
 first, and rejects it with a NormalizationError that says what does not fit, how often, and what

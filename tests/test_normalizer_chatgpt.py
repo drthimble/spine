@@ -30,6 +30,11 @@ def test_detect_false_for_perplexity_markdown():
     assert not ChatGPTNormalizer().detect(None, "# Some markdown\nbody text")
 
 
+def test_an_empty_list_is_passed_over():
+    # An account without chats: nothing to read and nothing to reject.
+    assert not ChatGPTNormalizer().detect(None, "[]")
+
+
 @pytest.mark.parametrize("data, reason", [
     ({"foo": "bar"}, "no list of conversations"), (["x"], "no list of conversations"),
     ([{"no": "mapping"}], "no conversation has a mapping"),

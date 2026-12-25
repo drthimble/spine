@@ -171,13 +171,14 @@ def ingest_path(path, *, source: str, name: str | None = None, log: EventLog,
     source does not recognize is skipped, not rejected. Events of a chat on the delete list are
     dropped (`n_deleted`). For a format with `versions`, the state of each fetched chat is noted
     (EventLog.note_fetched), of one on the delete list and one without a text too, so a file of
-    such chats alone is no rejection. For a format that `consume`s its files, each file is removed once its
-    events are appended (`n_removed`), even when all were known or dropped; a rejected file
-    stays, and so does every file when the append raises. A file that cannot be removed is no
-    rejection: `(str(file), reason)` goes into `unremoved`. With an `archive`, such a file is
-    first kept in it (`Archive.keep`, under `source`/`name`) and counts in `n_archived`, also when the
-    same content lay there already; a format whose normalizer has `covers` (each download holds
-    the whole account) is kept as the newest download of the source name instead
+    such chats alone is no rejection. For a format that `consume`s its files, each file is
+    removed once its events are appended (`n_removed`), even when all were known or dropped; a
+    rejected file stays, and so does every file when the append raises. A file that cannot be
+    removed is no rejection: `(str(file), reason)` goes into `unremoved`. With an `archive`, such
+    a file is first kept in it (`Archive.keep`, under `source`/`name`) and counts in
+    `n_archived`, also when the same content lay there already; a format whose normalizer has
+    `covers` (each download holds the whole account) is kept as the newest download of the source
+    name instead
     (`Archive.keep_latest`, under `source`/`name`), with a backup of the one before when the new
     one lost something of it. When that fails (OSError, lzma.LZMAError) the file is not
     removed — its events are in, so it is no rejection either: `(str(file), reason)` goes into

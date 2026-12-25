@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -36,6 +37,12 @@ def file_patterns(normalizer: Normalizer) -> tuple[str, ...]:
     """The globs of `normalizer`'s files (`files_glob`), also of a format with only one."""
     globs = normalizer.files_glob
     return (globs,) if isinstance(globs, str) else globs
+
+
+def name_matches(name: str, patterns: tuple[str, ...]) -> bool:
+    """Whether a file `name` directly in a source's folder fits one of its `patterns`
+    (file_patterns), upper and lower case told apart on every system."""
+    return any(fnmatchcase(name, pattern.rsplit("/", 1)[-1]) for pattern in patterns)
 
 
 class FetchError(Exception):

@@ -41,12 +41,10 @@ def test_detect_true_for_any_json_so_parse_can_reject_a_foreign_shape():
     chatgpt = json.dumps([{"conversation_id": "x", "id": "x", "mapping": {}}])
     for text in (chatgpt, json.dumps({"foo": "bar"}), "[]", "42"):
         assert ClaudeChatNormalizer().detect(None, text)
-        assert ClaudeChatNormalizer().detect(None, text)
 
 
 def test_detect_false_for_non_json_text():
     for text in ("# Heading\nbody text", ""):
-        assert not ClaudeChatNormalizer().detect(None, text)
         assert not ClaudeChatNormalizer().detect(None, text)
 
 
@@ -329,8 +327,8 @@ def _blocks():
     return json.loads(_text("blocks.json"))
 
 
-def _parse_data(data, normalizer=None):
-    return list((normalizer or ClaudeChatNormalizer()).parse(None, json.dumps(data)))
+def _parse_data(data):
+    return list(ClaudeChatNormalizer().parse(None, json.dumps(data)))
 
 
 def test_content_comes_from_text_blocks_only():
@@ -358,7 +356,7 @@ def test_cite_markup_of_the_official_export_is_stripped_so_both_ways_agree():
     b4["content"][0]["text"] = 'Read < cite index="12-1">the log</cite>'
     for m in export[0]["chat_messages"]:
         m.pop("attachments"), m.pop("files")
-    from_export = _parse_data(export, ClaudeChatNormalizer())
+    from_export = _parse_data(export)
     assert _main_events(from_export) == _main_events(_parse_data(console))
     assert all("cite" not in e.content for e in from_export)
 
@@ -417,7 +415,8 @@ def test_an_image_and_a_file_without_a_text_leave_the_prompt():
     prompt = data[0]["chat_messages"][0]
     before = [e.content for e in _parse_data(data)]
     prompt["content"] = [{"type": "image", "file_uuid": "i"},
-                         {"type": "document", "title": "a.pdf", "file_uuid": "d"}, *prompt["content"]]
+                         {"type": "document", "title": "a.pdf", "file_uuid": "d"},
+                         *prompt["content"]]
     prompt["files"] = [{"file_uuid": "i", "file_name": "a.jpg"},
                        {"file_uuid": "d", "file_name": "a.pdf"}]
     assert [e.content for e in _parse_data(data)] == before
@@ -489,7 +488,7 @@ def test_rejects_conversation_without_chat_messages_list():
         conv["messages"] = conv.pop("chat_messages")
     with pytest.raises(NormalizationError, match="^2 conversations have no chat_messages list") \
             as exc:
-        _parse_data(data, ClaudeChatNormalizer())
+        _parse_data(data)
     assert "does not know this shape (has the format changed?)" in str(exc.value)
 
 
