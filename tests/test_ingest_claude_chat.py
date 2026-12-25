@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from spine.normalizer.claude_chat import ClaudeChatNormalizer
+from spine.normalizer.claude_chat import ROOT_SENTINEL, ClaudeChatNormalizer
 from spine.branches import enumerate_branches
 from spine.ingest import build_events, ingest_path
 from spine.log import EventLog
 from spine.schema import compute_document_id
-from tests.helpers import copy_to, export_zip
+from tests.helpers import copy_to, export_zip, raising
 
 FIX = Path(__file__).parent / "fixtures" / "claude_chat"
 ING = "2026-06-11T00:00:00+00:00"
@@ -169,6 +169,138 @@ def test_console_then_export_adds_nothing(tmp_path, ingest_as, close_after):
     forks_after, branches = _forks_and_branches(log)
     assert forks_after == forks_before
     assert branches == [TRUNK_E, FORK_E]
+
+
+@pytest.mark.parametrize("first, second", [("export", "script"), ("script", "export")])
+def test_an_attachment_comes_the_same_both_ways(tmp_path, close_after, first, second):
+    # As both gave the same chat on 2026-12-25: the export has a `document` block, which only
+    # refers to the file, and the attachment without an id and a time.
+    message = {"uuid": "m", "parent_message_uuid": ROOT_SENTINEL, "sender": "human",
+               "created_at": "2026-12-25T11:14:00Z"}
+    text = {"type": "text", "text": "What is this?"}
+    attachment = {"file_name": "tags.txt", "file_size": 4, "file_type": "text/plain",
+                  "extracted_content": "ai\n"}
+    ways = {
+        "export": {"account": {"uuid": "acc"}, "chat_messages": [{
+            **message, "attachments": [attachment],
+            "files": [{"file_uuid": "f", "file_name": "tags.txt"}],
+            "content": [{"type": "document", "title": "tags.txt", "file_uuid": "f"}, text]}]},
+        "script": {"spine": {"version": "1", "account": "acc", "organization": "org"},
+                   "chat_messages": [{**message, "files": [], "content": [text], "attachments": [
+                       {**attachment, "id": "a", "created_at": "2026-12-25T11:13:59Z"}]}]}}
+    log = close_after(EventLog(tmp_path / "t.db"))
+    new = []
+    for n, way in enumerate((first, second)):
+        path = tmp_path / f"conversations-{n}.json"
+        path.write_text(json.dumps([{"uuid": "c", "name": "T", **ways[way]}]), encoding="utf-8")
+        summary = ingest_path(path, source="claude-chat", log=log, now=ING)
+        assert summary.rejected == []
+        new.append(summary.n_new)
+    assert new == [2, 0]
+    [branch] = enumerate_branches(log.events_for_document(compute_document_id("claude-chat", "c")))
+    assert [turn.content for turn in branch.turns] == ["What is this?", "ai\n"]
+
+
+# --- the state of each chat the console script fetched ------------------------------------
+
+STATE = "2026-12-01T10:00:00.123456Z"
+
+
+def _console_file(folder, *chats, name="claude-export-2026-12-25.json") -> Path:
+    """A download of the console script: each of `chats` as (uuid, version or None for a chat
+    without the script's field, the text of its one message or None for a chat without one)."""
+    data = []
+    for uuid, version, text in chats:
+        chat = {"uuid": uuid, "name": "T", "updated_at": "of the single fetch", "chat_messages": [
+            {"uuid": f"m-{uuid}", "parent_message_uuid": ROOT_SENTINEL, "sender": "human",
+             "created_at": STATE, "attachments": [], "content": [{"type": "text", "text": text}]}]
+            if text else []}
+        if version is not None:
+            chat["spine"] = {"version": version, "account": "acc", "organization": "org"}
+        data.append(chat)
+    path = folder / name
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def test_ingest_notes_the_state_of_each_fetched_chat(tmp_path, close_after):
+    # As the script listed it. A chat on the delete list and one without a text count as fetched
+    # too: they would be fetched again each time otherwise.
+    log = close_after(EventLog(tmp_path / "t.db"))
+    log.mark_deleted(compute_document_id("claude-chat", "gone"), [], ING)
+    path = _console_file(tmp_path, ("a", STATE, "Hi"), ("gone", STATE, "Hi"), ("empty", STATE, None))
+    assert ingest_path(path, source="claude-chat", log=log, now=ING).n_new == 1
+    assert log.fetched("claude-chat") == {"a": STATE, "gone": STATE, "empty": STATE}
+    ingest_path(_console_file(tmp_path, ("a", "later", "Hi")), source="claude-chat", log=log, now=ING)
+    assert log.fetched("claude-chat")["a"] == "later"
+    assert log.fetched("chatgpt") == {}
+
+
+def test_a_file_of_chats_without_a_text_is_taken(tmp_path, close_after):
+    log = close_after(EventLog(tmp_path / "t.db"))
+    path = _console_file(tmp_path, ("empty", STATE, None))
+    summary = ingest_path(path, source="claude-chat", log=log, now=ING)
+    assert (summary.n_rejected, summary.n_removed, path.exists()) == (0, 1, False)
+    assert log.fetched("claude-chat") == {"empty": STATE}
+
+
+def test_only_the_scripts_own_field_counts_as_fetched(tmp_path, ingest_as, close_after):
+    # The official export may lack attachments, whatever fields it has: the script is to fetch
+    # its chats once more. A field of another shape counts for nothing.
+    log = close_after(EventLog(tmp_path / "t.db"))
+    ingest_as(log, "blocks_export.json", "export")
+    ingest_path(_console_file(tmp_path, ("a", None, "Hi"), ("b", 7, "Hi")), source="claude-chat",
+                log=log, now=ING)
+    assert log.fetched("claude-chat") == {}
+
+
+@pytest.mark.parametrize("content", [[], [{"type": "text", "body": "Hi"}]])
+def test_a_text_the_blocks_do_not_have_rejects_the_file(tmp_path, close_after, content):
+    # claude.ai's format changed: taken as chats without a text they would count as fetched and
+    # never come again.
+    log = close_after(EventLog(tmp_path / "t.db"))
+    path = _console_file(tmp_path, ("a", STATE, "Hi"))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data[0]["chat_messages"][0].update(text="Hi", content=content)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    summary = ingest_path(path, source="claude-chat", log=log, now=ING)
+    assert "1 messages have a text but no text block" in summary.rejected[0][1]
+    assert path.exists() and log.fetched("claude-chat") == {}
+
+
+def test_a_message_of_tools_alone_is_no_change_of_the_format(tmp_path, close_after):
+    # Its `text` holds a placeholder for them.
+    log = close_after(EventLog(tmp_path / "t.db"))
+    path = _console_file(tmp_path, ("a", STATE, "Hi"))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data[0]["chat_messages"][0].update(text="This block is not supported on your current device yet.",
+                                       content=[{"type": "tool_use"}, {"type": "tool_result"}])
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert ingest_path(path, source="claude-chat", log=log, now=ING).n_rejected == 0
+    assert log.fetched("claude-chat") == {"a": STATE}
+
+
+def test_a_rejected_file_notes_nothing(tmp_path, close_after):
+    log = close_after(EventLog(tmp_path / "t.db"))
+    path = _console_file(tmp_path, ("a", STATE, "Hi"))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data[0]["chat_messages"][0]["sender"] = "robot"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert ingest_path(path, source="claude-chat", log=log, now=ING).n_rejected == 1
+    assert log.fetched("claude-chat") == {}
+
+
+def test_a_state_that_cannot_be_noted_keeps_the_file(tmp_path, close_after, monkeypatch):
+    # The events are in by then; the file stays, so the next run notes the state.
+    log = close_after(EventLog(tmp_path / "t.db"))
+    path = _console_file(tmp_path, ("a", STATE, "Hi"))
+    with monkeypatch.context() as m:
+        m.setattr(EventLog, "note_fetched", raising(sqlite3.OperationalError("disk I/O error")))
+        with pytest.raises(sqlite3.OperationalError):
+            ingest_path(path, source="claude-chat", log=log, now=ING)
+    assert path.exists() and log.stats()["count"] == 1
+    assert ingest_path(path, source="claude-chat", log=log, now=ING).n_duplicate == 1
+    assert log.fetched("claude-chat") == {"a": STATE} and not path.exists()
 
 
 # --- the official export: zips of conversations.json --------------------------------------

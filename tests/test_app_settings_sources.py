@@ -19,8 +19,7 @@ pytest.importorskip("tomlkit")
 from spine.config import load_config                            # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine.normalizer import NORMALIZERS                        # noqa: E402
-from spine.schema import Event                                  # noqa: E402
-from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS,  # noqa: E402
+from spine_app.queries.settings import (CLAUDE_FORMATS, FORMAT_NAMES, MAIN_FORMATS,  # noqa: E402
                                         OLDER_FORMATS, read_settings)
 from tests.app_helpers import BASE, OWN, app, client, runner, secret  # noqa: E402,F401
 from tests.app_html import Node, fields, form, is_open, options, parse  # noqa: E402
@@ -56,7 +55,7 @@ def _offered_formats(page: Node) -> list[str]:
 def test_every_core_format_has_a_name():
     # A new normalizer without a name fails here, rather than missing from the form.
     assert set(FORMAT_NAMES) == set(NORMALIZERS)
-    assert set(MAIN_FORMATS) | set(OLDER_FORMATS) == set(NORMALIZERS)
+    assert {*MAIN_FORMATS, *OLDER_FORMATS, *CLAUDE_FORMATS} == set(NORMALIZERS)
     assert not set(MAIN_FORMATS) & set(OLDER_FORMATS)
 
 
@@ -77,41 +76,50 @@ def test_the_add_source_form_offers_every_format(client, inst):
     page = _page(client)
     assert _offered_formats(page) == [*MAIN_FORMATS, *OLDER_FORMATS]
     select = _select(page)
-    # The official export first and chosen; the older formats in a group of their own.
-    assert [value for value, _, chosen in options(select) if chosen] == ["claude-chat-export"]
+    # Claude first and chosen; the older formats in a group of their own.
+    assert [value for value, _, chosen in options(select) if chosen] == ["claude-chat"]
     older = select.one('optgroup[label="Ältere Formate"]')
     assert [value for value, _, _ in options(older)] == list(OLDER_FORMATS)
     assert [(value, text) for value, text, _ in options(select)] == [
-        ("claude-chat-export", "Claude"),
-        ("claude-chat", "Claude – Konsole (mit Anhängen)"), ("claude-code", "Claude Code"),
+        ("claude-chat", "Claude"), ("claude-code", "Claude Code"),
         ("hermes", "Hermes"), ("openwebui", "OpenWebUI"), ("chatgpt", "ChatGPT"),
         ("perplexity", "Perplexity"), ("hermes-legacy", "Hermes – altes Format")]
     assert select.closest("label").text.startswith("Quelle ")         # the field's name
     help_ = _help(_card(page, "sources")).text
-    assert "Holt dieselben Chats samt ihren Text-Anhängen" in help_
+    assert "Ein Skript holt die Chats samt ihren Text-Anhängen" in help_
     assert "im alten Format, aus der Zeit vor dem offiziellen Export" in help_
 
 
 def test_unsupported_formats_are_hidden_unless_unlocked(client, inst):
-    # Without [app] unlock the form leaves out the formats of "unsupported", and its help them.
+    # Without [app] unlock the form leaves out the formats of "unsupported", its help them and
+    # the console script.
     page = _page(client)
-    assert _offered_formats(page) == ["claude-chat-export", "claude-code", "hermes", "openwebui",
+    assert _offered_formats(page) == ["claude-chat", "claude-code", "hermes", "openwebui",
                                       "chatgpt", "perplexity"]
     help_ = _help(_card(page, "sources")).text
     assert "Konsole" not in help_ and "altes Format" not in help_
     assert "Perplexity: je Chat eine .md-Datei" in help_
     # "experimental" alone unlocks nothing of "unsupported".
     _unlock(inst, "experimental")
-    assert "claude-chat" not in _offered_formats(_page(client))
+    assert "hermes-legacy" not in _offered_formats(_page(client))
 
 
 def test_a_source_of_a_hidden_format_keeps_its_row(client, inst):
-    # Hidden is not locked: a source of one (added before, or by hand) keeps its row and script.
-    assert _add(client, "claude-chat").status_code == 303
+    # Hidden is not locked: a source of one (added before, or by hand) keeps its row.
+    assert _add(client, "hermes-legacy").status_code == 303
     page = _page(client)
-    assert "claude-chat" not in _offered_formats(page)
-    assert [row["data-source"] for row in _source_rows(page)] == ["knowledge/claude-chat"]
-    assert "Skript zum Kopieren" in _card(page, "sources").text
+    assert "hermes-legacy" not in _offered_formats(page)
+    assert [row["data-source"] for row in _source_rows(page)] == ["knowledge/hermes-legacy"]
+
+
+def test_the_exports_old_name_is_not_offered_but_works(client, inst):
+    # One format reads every file of claude.ai; a spine.toml of 2.1.0 has it by the old name.
+    assert "claude-chat-export" not in _offered_formats(_page(client))
+    assert _add(client, "claude-chat-export").status_code == 303
+    [row] = _source_rows(_page(client))
+    assert "Claude (offizieller Export)" in row.text
+    for name in ("conversations.json", "conversations 2.json", "claude-export-2026-12-25.json"):
+        assert _upload(client, 0, name, path=EXPORT).status_code == 303, name
 
 
 def test_the_add_source_form_folds_like_a_sinks(client, inst):
@@ -182,14 +190,14 @@ def _script_fold(row: Node) -> list[Node]:
 
 def test_console_source_offers_the_script(client, inst):
     # The console script ships with the app: its row shows it to copy, as it is in the package.
+    _unlock(inst, "unsupported")
     assert _add(client, "claude-chat").status_code == 303
     [row] = _source_rows(_page(client))
     [fold] = _script_fold(row)
     field = fold.one("textarea")
     assert field.has("readonly")
     shipped = (STATIC / "claude_chat_export.js").read_text(encoding="utf-8")
-    assert field.raw_text == shipped.replace('\n  const SOURCE = "";\n',
-                                             '\n  const SOURCE = "claude-chat";\n') != shipped
+    assert field.raw_text == shipped                       # nothing fetched yet
     copy = fold.one("button", text="Kopieren")              # copies the field (app.js)
     assert copy["type"] == "button" and copy["data-copy"] == field["id"]
 
@@ -200,61 +208,33 @@ def _shown_script(client) -> str:
     return fold.one("textarea").raw_text
 
 
-def _message(n: int, ts: str, file: str, source: str = "claude-chat",
-             name: str = "claude-chat") -> Event:
-    return Event(id=f"e{n}", source=source, document_id=f"d{n}", prev_id=None, role="user",
-                 content="x", ts=ts, ts_source="original", ingested_at="2026-12-24T00:00:00Z",
-                 meta={"source_file": file, "source_name": name}, schema_version=1)
-
-
-def test_the_script_starts_after_the_newest_message_it_brought(client, inst):
-    # Not after one of the official export (it has no attachments) or of another source.
-    assert _add(client, "claude-chat").status_code == 303
-    with closing(EventLog(load_config(inst.config_path).db)) as log:
-        log.append([_message(1, "2026-12-01T15:26:50.461778Z", "claude-export-2026-12-08.json"),
-                    _message(2, "2026-11-01T00:00:00Z", "claude-export-2026-11-05.json"),
-                    _message(3, "2026-12-20T00:00:00Z", "conversations-000.zip"),
-                    _message(4, "2026-12-21T00:00:00Z", "claude-export-x.json", "chatgpt")])
-    shipped = (STATIC / "claude_chat_export.js").read_text(encoding="utf-8")
-    assert _shown_script(client) == shipped.replace(
-        "\n  const SINCE = null;\n", '\n  const SINCE = "2026-12-01T15:26:50.461778+00:00";\n').replace(
-        '\n  const SOURCE = "";\n', '\n  const SOURCE = "claude-chat";\n')
-
-
-def test_each_console_source_has_the_time_of_its_own_chats(client, inst):
-    # Two accounts: the newer chats of one must not hide what the other still has to fetch.
-    for name in ("work", "home", "fresh"):
+def test_the_script_knows_the_chats_spine_has(client, inst):
+    # Whatever source they came by: two sources of the format show the same script.
+    _unlock(inst, "unsupported")
+    for name in ("work", "home"):
         assert _add(client, "claude-chat", name=name).status_code == 303
+    known = {"b": "2026-12-02T00:00:00Z", 'a"</textarea>\u2028': 'x";alert(1)//'}
     with closing(EventLog(load_config(inst.config_path).db)) as log:
-        log.append([_message(1, "2026-12-01T00:00:00Z", "claude-export-1.json", name="work"),
-                    _message(2, "2026-12-09T00:00:00Z", "claude-export-1.json", name="home")])
-    lines = [next(line.strip() for line in row.one("textarea").raw_text.splitlines()
-                  if line.startswith("  const SINCE"))
-             for row in _source_rows(_page(client))]
-    assert lines == ['const SINCE = "2026-12-01T00:00:00+00:00";',
-                     'const SINCE = "2026-12-09T00:00:00+00:00";', "const SINCE = null;"]
-    # Its file says which source it is for.
-    assert [f'\n  const SOURCE = "{name}";\n' in row.one("textarea").raw_text
-            for name, row in zip(("work", "home", "fresh"), _source_rows(_page(client)))
-            ] == [True] * 3
-
-
-@pytest.mark.parametrize("ts", ["zzz", '";alert(1)//'])
-def test_a_time_that_is_none_leaves_the_script_fetching_all(client, inst, ts):
-    assert _add(client, "claude-chat").status_code == 303
-    with closing(EventLog(load_config(inst.config_path).db)) as log:
-        log.append([_message(1, ts, "claude-export-1.json")])
-    assert "\n  const SINCE = null;\n" in _shown_script(client)
+        log.note_fetched("claude-chat", known)
+        log.note_fetched("openwebui", {"c": "1"})
+    first, second = (row.one("textarea").raw_text for row in _source_rows(_page(client)))
+    assert first == second
+    [line] = [x for x in first.split("\n") if x.startswith("  const KNOWN = ")]
+    assert json.loads(line.removeprefix("  const KNOWN = ").removesuffix(";")) == known
+    shipped = (STATIC / "claude_chat_export.js").read_text(encoding="utf-8")
+    assert first.replace(line, "  const KNOWN = {};") == shipped
 
 
 def test_a_broken_database_leaves_the_script_fetching_all(client, inst):
+    _unlock(inst, "unsupported")
     assert _add(client, "claude-chat").status_code == 303
     Path(load_config(inst.config_path).db).write_bytes(b"no database" * 100)
-    assert "const SINCE = null;" in _shown_script(client)
+    assert "\n  const KNOWN = {};\n" in _shown_script(client)
 
 
-@pytest.mark.parametrize("fmt", ["claude-chat-export", "claude-code"])
-def test_only_the_console_source_offers_the_script(client, inst, tmp_path, fmt):
+@pytest.mark.parametrize("fmt, unlocked", [("claude-chat", False), ("claude-code", True)])
+def test_only_an_unlocked_claude_source_offers_the_script(client, inst, tmp_path, fmt, unlocked):
+    _unlock(inst, *["unsupported"] * unlocked)
     assert _add(client, fmt, str(tmp_path) if fmt == "claude-code" else "").status_code == 303
     [row] = _source_rows(_page(client))
     assert _script_fold(row) == [] and row.all("textarea") == []
@@ -660,12 +640,12 @@ def test_help_names_the_ways_in_order(client, inst):
             "Spine dort, wo Claude Code sie ablegt.") in first
     # Each way's paragraph starts with its name, in this order.
     heads = ["Claude: Den Export",
-             "Claude – Konsole (mit Anhängen), der zweite Weg", "Claude Code: Spine liest",
+             "Claude, der zweite Weg", "Claude Code: Spine liest",
              "Ältere Formate (fallen"]
     places = [more.index(head) for head in heads]
     assert places == sorted(places)
     assert "Settings › Privacy › Your data: Export data" in more
-    assert "Anhänge enthält dieser Export nicht." in more
+    assert "Exporte seit Dezember 2026 enthalten den Text angehängter Dateien, ältere nicht." in more
     assert "Beide Wege lassen sich mischen, ohne dass Chats doppelt entstehen." in more
     assert "gib den Ordner unter „Anderer Ordner…“ an" in more
     for text in ("ChatGPT", "conversations.json", "Perplexity", "Hermes",
@@ -691,7 +671,7 @@ def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
     assert code.resolved == str(tmp_path / "home" / ".claude" / "projects")
     rows = _source_rows(_page(client))
     assert [row["data-source"] for row in rows] == ["knowledge/claude-chat", projects]
-    assert "Claude – Konsole (mit Anhängen)" in rows[0].text and projects in rows[1].text
+    assert "Claude" in rows[0].text and projects in rows[1].text
     response = client.post(f"{BASE}/settings/sources/0/remove",
                            data={"path": "knowledge/claude-chat"}, headers=OWN)
     assert response.status_code == 303
@@ -901,7 +881,7 @@ def test_upload_of_several_files_saves_none_if_one_name_misses(client, export_fo
                                         ("notes.txt", b"x")],
                             path="knowledge/claude-chat-export")
     assert response.status_code == 422
-    assert "conversations-*.zip" in _text(response)
+    assert "conversations*.zip" in _text(response)
     assert list(export_folder.iterdir()) == []
 
 
@@ -911,7 +891,7 @@ NO_MANIFEST = "Das ist keine Manifest-Datei des claude.ai-Exports."
 NO_CHAT_FILES = "Das Manifest nennt keine Chat-Dateien (conversations)."
 LINK_HINT = ("Bei claude.ai angemeldet sein. Die Links gelten 24 Stunden und oft nur einmal: "
              "Download vollständig durchlaufen lassen; bricht er ab, einen neuen Export "
-             "anfordern. Danach die Zips unten hochladen.")
+             "anfordern. Danach die Dateien unten hinzufügen.")
 
 
 @pytest.fixture
@@ -932,11 +912,20 @@ def test_export_source_suggests_its_own_folder(client, inst, export_folder):
     manifest = form(card, "/settings/sources/0/manifest")
     assert manifest.one("button[type=submit]").text == "Manifest hochladen"
     assert manifest.one("input[type=file]")["name"] == "manifest"
-    assert "conversations-*.zip" in card.text                      # the zips' pattern
+    assert "conversations*.zip, conversations*.json" in card.text  # the zip, or what is in it
     assert form(card, "/settings/sources/0/upload").one("input[name=file]").has("multiple")
 
 
-def test_only_an_export_source_offers_the_manifest(client, chat_folder):
+def test_both_upload_rows_of_claude_say_what_goes_in(client, chat_folder):
+    card = _card(_page(client), "sources")
+    assert form(card, "/settings/sources/0/manifest").one(".hint").text == (
+        "Manifest des offiziellen Exports (manifest-….json): zeigt dir die Links zu den Chats")
+    assert form(card, "/settings/sources/0/upload").one(".hint").text == (
+        "Die heruntergeladenen Chats: claude-export*.json, conversations*.zip, conversations*.json")
+
+
+def test_only_a_claude_source_offers_the_manifest(client, inst):
+    assert _add(client, "chatgpt").status_code == 303
     card = _card(_page(client), "sources")
     assert card.all('form[action*="/manifest"]') == []
     assert card.all("button", text="Manifest hochladen") == []
@@ -1050,12 +1039,12 @@ def test_manifest_too_large(client, export_folder):
     assert _send_manifest(client, 0, exact).status_code == 200
 
 
-def test_manifest_for_other_format_is_refused(client, chat_folder):
+def test_manifest_for_other_format_is_refused(client, inst):
+    assert _add(client, "chatgpt").status_code == 303
     entry = _entry("conversations", "conversations-000.zip", _export_url(1))
-    response = _send_manifest(client, 0, _manifest_file(entry), path="knowledge/claude-chat")
+    response = _send_manifest(client, 0, _manifest_file(entry), path="knowledge/chatgpt")
     assert response.status_code == 422
-    assert ("Ein Manifest gehört zu einer Quelle im Format claude-chat-export."
-            in _text(response))
+    assert "Ein Manifest gehört zu einer Quelle „Claude“." in _text(response)
 
 
 def test_manifest_of_a_changed_list_is_refused(client, export_folder):
@@ -1171,8 +1160,8 @@ def test_claude_chat_help_says_where_the_export_comes_from(client, inst):
     # The script is in the app, not only in a repository a new user has not got.
     _unlock(inst, "unsupported")
     help_text = _help(_card(_page(client), "sources")).text
-    assert ("Das Skript steht in der Zeile der Quelle unter „Skript zum Kopieren“, sobald die "
-            "Quelle eingetragen ist.") in help_text
+    assert "Es steht in der Zeile der Quelle unter „Skript zum Kopieren“" in help_text
+    assert "Ein Skript reicht für alle deine Konten" in help_text
     assert "Repository" not in help_text and "tools/" not in help_text
 
 

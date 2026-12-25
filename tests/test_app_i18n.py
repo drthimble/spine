@@ -532,26 +532,26 @@ def test_local_time_keeps_non_iso_value(app):
 
 def test_format_names_by_language(app):
     with in_request(app, "en"):
-        assert format_name("claude-chat-export") == "Claude"
-        assert format_name("claude-chat") == "Claude – console (with attachments)"
+        assert format_name("claude-chat-export") == "Claude (official export)"
+        assert format_name("claude-chat") == "Claude"
         assert format_name("chatgpt") == "ChatGPT"                      # a proper name
         assert format_name("own-format") == "own-format"                # unknown: as it is
     with in_request(app, "de"):
-        assert format_name("claude-chat-export") == "Claude"
-        assert format_name("claude-chat") == "Claude – Konsole (mit Anhängen)"
+        assert format_name("claude-chat-export") == "Claude (offizieller Export)"
+        assert format_name("claude-chat") == "Claude"
         assert format_name("claude-code") == "Claude Code"
 
 
 def test_a_filter_of_a_literal_follows_each_request_s_language(app):
-    # Jinja folds a filter of a literal ("claude-chat"|format_name) once, when it compiles the
+    # Jinja folds a filter of a literal ("hermes-legacy"|format_name) once, when it compiles the
     # template, here in an English request: the text would keep the language of the first
     # request that rendered it.
     with in_request(app, "en"):
         template = app.jinja_env.from_string(
-            '{{ "claude-chat"|format_name }}')
-        assert template.render() == "Claude – console (with attachments)"
+            '{{ "hermes-legacy"|format_name }}')
+        assert template.render() == "Hermes – old format"
     with in_request(app, "de"):
-        assert template.render() == "Claude – Konsole (mit Anhängen)"
+        assert template.render() == "Hermes – altes Format"
 
 
 # --- no German left in the app's code -----------------------------------------------------------

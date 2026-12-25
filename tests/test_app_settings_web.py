@@ -499,7 +499,7 @@ def test_the_app_table_s_error_shows_in_the_page_language(client, inst, app_tabl
 
 # --- collapsible cards ------------------------------------------------------------------------
 
-CHAT = "Claude – Konsole (mit Anhängen)"           # claude-chat by its name
+CHAT = "Claude"                                    # claude-chat by its name
 BACKUP_STATE = "Datenbank, Home-Wiki und Konfiguration"        # the card "Sicherung" has no setup
 
 
@@ -586,12 +586,12 @@ def test_state_line_says_denkmodus_aus(client, complete):
 def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):
     page = _page(client)
     summaries = page.all("summary")
-    # "Ändern" and "… hinzufügen" (wiki, bank, source); "Anderer Ordner…" and the console source's
-    # "Skript zum Kopieren" (sources); "Mehr dazu" in every help but the author's, the
+    # "Ändern" and "… hinzufügen" (wiki, bank, source); "Anderer Ordner…"
+    # (sources); "Mehr dazu" in every help but the author's, the
     # archive's, the backup's and Thalamus'; what the sink forms share in the help of the page
     # "Ziele"; the folded card "Alles neu zusammenfassen" (no card of CARDS); "Erweitert" in the
     # language model's form, and in the forms of the wiki and of a new one (with pages).
-    assert len(summaries) == len(CARDS) + 5 + 2 + len(CARDS) - 4 + 1 + 1 + 1 + 2
+    assert len(summaries) == len(CARDS) + 5 + 1 + len(CARDS) - 4 + 1 + 1 + 1 + 2
     for summary in summaries:
         text = summary.text
         assert "http" not in text and "made-up" not in text and "secrets/" not in text
@@ -1059,8 +1059,8 @@ def test_sources_renders_in_english(client, inst, monkeypatch):
         "imports them and then deletes them.")
     more = help_.one("summary", text="More").closest("details").text
     for text in ("Claude: Request the export on claude.ai, under Settings ›",
-                 "Claude – console (with attachments), the second way: fetches the same",
-                 "downloads claude-export-<source>-<date>.json;",
+                 "Claude, the second way: a script fetches the chats along with their text",
+                 "add the downloaded claude-export-<date>.json through “Add files”.",
                  "Claude Code: Spine reads ~/.claude/projects (on Windows "
                  "%USERPROFILE%\\.claude\\projects; if CLAUDE_CONFIG_DIR is set, its projects "
                  "folder) directly, without copying anything. Claude Code deletes transcripts "
@@ -1105,7 +1105,8 @@ def test_sources_renders_in_english(client, inst, monkeypatch):
     upload = form(export, "/settings/sources/0/upload")
     assert upload.one("input[type=file]")["aria-label"] == "Files for this source"
     assert upload.one("button").text == "Add files"
-    assert "Names must match conversations-*.zip" in upload.text
+    assert ("The downloaded chats: claude-export*.json, conversations*.zip, conversations*.json"
+            in upload.text)
     remove = form(export, "/settings/sources/0/remove").one("button")
     assert remove.text == "Remove"
     assert remove["title"] == "Removes the entry from spine.toml; the files stay"
@@ -1142,7 +1143,8 @@ def test_sources_refusals_render_in_english(app, client, inst, runner, monkeypat
         return _warns(_card(english_page(response, status), "sources"))
 
     assert refused(_upload(client, 0, "notes.json", path=EXPORT)) == [
-        "The file does not fit this source: its name must match conversations-*.zip."]
+        "The file does not fit this source: its name must match "
+        "claude-export*.json, conversations*.zip, conversations*.json."]
     assert refused(_upload(client, 0, "conversations-1.zip", path="elsewhere")) == [
         "The sources in spine.toml have changed in the meantime. Please reload the page and try "
         "again."]
@@ -1156,7 +1158,7 @@ def test_sources_refusals_render_in_english(app, client, inst, runner, monkeypat
     card = _card(page, "sources")
     assert ("Stay signed in to claude.ai. The links are valid for 24 hours and often work only "
             "once, so let each download finish; if one fails, request a new export. Then "
-            "upload the zips below." in card.text)
+            "add the files below." in card.text)
     assert "1 manifest entry was not shown (no claude.ai link)." in card.text
     page = english_page(_send_manifest(client, 0, _manifest_file(bad, bad)))
     assert "2 manifest entries were not shown (no claude.ai link)." in page.text
@@ -1166,11 +1168,11 @@ def test_sources_refusals_render_in_english(app, client, inst, runner, monkeypat
              "The manifest names no chat files (conversations)."),
             (b" " * (64 * 1024 + 1), "The manifest file is too large.")):
         assert refused(_send_manifest(client, 0, content)) == [message]
-    assert refused(_send_manifest(client, 1, _manifest_file(good), path="knowledge/claude-chat")) \
-        == ["Only a source in the claude-chat-export format takes a manifest."]
+    assert _add(client, "chatgpt").status_code == 303
+    assert refused(_send_manifest(client, 2, _manifest_file(good), path="knowledge/chatgpt")) == [
+        "Only a Claude source takes a manifest."]
     # A name that is taken after the first file of an upload was saved (chatgpt reads exactly
     # conversations.json), a write that fails, and a file too large.
-    assert _add(client, "chatgpt").status_code == 303
     response = client.post(
         f"{BASE}/settings/sources/2/upload",
         data={"path": "knowledge/chatgpt",

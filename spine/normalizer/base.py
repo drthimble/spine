@@ -14,19 +14,28 @@ from spine.schema import NormalizationError
 
 
 class Normalizer(Protocol):
-    """What ingest needs of a source's format. Four members are optional, so not part of the
+    """What ingest needs of a source's format. Five members are optional, so not part of the
     protocol (ingest asks with getattr or hasattr): `read(path) -> str`, the text `detect` and
     `parse` get, for a file that is not the text itself (a zip; else ingest reads the file as
     UTF-8); `consume: bool`, true when ingest removes each file once its events are in the log;
     `fetch(url, api_key, timeout, folder)`, which fetches the exports of a source with a `url`
     into its folder before it is read (spine.ingest.IngestRun; `timeout` None: the fetch's own
-    default) and raises FetchError for a failure; and `covers(old, new) -> bool`,
+    default) and raises FetchError for a failure; `versions(text) -> dict[str, str]`, the chats of
+    a file as (id, state at the provider) for a way that fetches only what changed, which ingest
+    notes once the file's events are in (EventLog.note_fetched); and `covers(old, new) -> bool`,
     for a format whose every file holds the whole account, which the archive asks whether a new
     download still holds everything of the old one (spine.archive.Archive.keep_latest)."""
     source: str
-    files_glob: str  # glob used to discover this source's files inside a directory
+    # The glob, or globs, used to discover this source's files inside a directory.
+    files_glob: str | tuple[str, ...]
     def detect(self, path: Path | None, text: str) -> bool: ...
     def parse(self, path: Path | None, text: str) -> Iterator: ...
+
+
+def file_patterns(normalizer: Normalizer) -> tuple[str, ...]:
+    """The globs of `normalizer`'s files (`files_glob`), also of a format with only one."""
+    globs = normalizer.files_glob
+    return (globs,) if isinstance(globs, str) else globs
 
 
 class FetchError(Exception):

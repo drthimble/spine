@@ -106,6 +106,19 @@ def _check_orphans(data: list) -> None:
             f"chatgpt normalizer needs an update")
 
 
+def _check_shape(data) -> None:
+    """Reject a file that is no list of ChatGPT conversations (objects with a `mapping`), and
+    say so when it is claude.ai's."""
+    if not isinstance(data, list) or not all(isinstance(c, dict) for c in data):
+        raise NormalizationError("the file is no list of conversations; check that it is the"
+                                 " conversations.json of a ChatGPT export")
+    if any("chat_messages" in c for c in data):
+        raise NormalizationError("this is a claude.ai export: add it to a Claude source")
+    if not any("mapping" in c for c in data):
+        raise NormalizationError("no conversation has a mapping; check that the file is the"
+                                 " conversations.json of a ChatGPT export")
+
+
 class ChatGPTNormalizer:
     """The `conversations.json` of a ChatGPT data export. Ingest removes each file once its events
     are in the log, so the next run does not read it again (a rejected file stays)."""
@@ -114,18 +127,17 @@ class ChatGPTNormalizer:
     consume = True  # ingest removes a file once its events are in the log
 
     def detect(self, path: Path | None, text: str) -> bool:
+        """True for any JSON text but an empty list: claude.ai's export has a `conversations.json` too, and a file
+        in this source's folder that is no ChatGPT export must be rejected with the reason, not
+        passed over in silence (`parse` does)."""
         try:
-            data = json.loads(text)
+            return json.loads(text) != []
         except (ValueError, TypeError):
             return False
-        if not isinstance(data, list) or not data:
-            return False
-        first = data[0]
-        return (isinstance(first, dict) and "mapping" in first
-                and ("conversation_id" in first or "id" in first))
 
     def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]:
         data = json.loads(text)
+        _check_shape(data)
         _check_orphans(data)
         walks = [(conv, _walk(conv)) for conv in data]   # a parent cycle rejects before any event
         file_name = source_file(path)

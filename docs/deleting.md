@@ -53,6 +53,9 @@ Then each chat is deleted in this order; one whose sink fails does not stop the 
    entries in this instance's facts basket, with their proposals (see
    [facts.md](facts.md#the-basket)).
 
+The state of a fetched chat (`fetched_chats`: claude.ai's id of the chat and a time, no title and no
+text) stays, so that it is not fetched again.
+
 The facts basket lives in the SSOT of the wiki maintainer's instance; a delete cleans only the
 local SSOT. When you delete a chat on your own instance and someone else maintains the wiki, the
 chat's facts leave your `_facts/<author>.json` (step 2), and the maintainer's basket

@@ -681,9 +681,9 @@ def test_overview_lists_sources_and_sinks(client, inst, secret):
     assert row["knowledge/home"].text == "home · OpenWebUI"
     # By name, not by format; a hand-written path and Claude Code's folder are shown, the
     # instance's folders not (nor on hover).
-    assert row["chats"].text == "Claude – Konsole (mit Anhängen) chats"
+    assert row["chats"].text == "Claude chats"
     assert row["gone"].text == f"Claude Code {MISSING} gone"
-    assert row["knowledge/claude-chat-export"].text == "Claude"
+    assert row["knowledge/claude-chat-export"].text == "Claude (offizieller Export)"
     assert row["knowledge/claude-chat-export"].first("[title]") is None
     assert "claude-chat" not in sources.text and "claude-code" not in sources.text
     # A missing folder of the instance names itself on its chip only.

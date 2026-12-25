@@ -12,8 +12,8 @@ a removed source, say) is told so on saving (settings.DONE's `key_kept`, kept_ke
 key is never sent to a new host unnoticed.
 
 Uploads land in the folder of their source only, one file or several at once (every name is
-checked first: one that misses the pattern saves none). A source of claude.ai's official export
-(claude-chat-export) also takes the export's manifest: the page then lists its links to the chat
+checked first: one that misses the pattern saves none). A source of claude.ai's chats
+(CLAUDE_FORMATS) also takes the manifest of its official export: the page then lists its links to the chat
 files at the source (manifest_links), the manifest is never stored.
 
 The Archive raw data card switches the raw-file archive: its box writes [archive] with
@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -38,15 +39,16 @@ from werkzeug.utils import secure_filename
 from spine.config import SOURCE_NAME
 from spine.errtext import os_reason
 from spine.normalizer import NORMALIZERS
+from spine.normalizer.base import file_patterns
 from spine.normalizer.openwebui_api import FETCH_FILE
 from spine_app.app_table import read_app_settings
 from spine_app.config_edit import (ConfigRejected, append_table, multiline_array,
                                    new_hidden_file, write_secret)
-from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
+from spine_app.queries.settings import (CLAUDE_FORMATS, FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
                                         SourceForm, anchored, instance_folder, masked_url,
                                         non_empty_file, offered_formats, read_settings,
                                         source_key_name)
-from spine_app.queries.sources import console_since
+from spine_app.queries.sources import console_known
 from spine_app.i18n import text_key
 from spine_app.web.filters import format_name
 from spine_app.web.language import t
@@ -84,11 +86,10 @@ KEY_NEEDS_URL = text_key("settings.sources.errors.key_needs_url")
 FETCH_FORMATS = tuple(fmt for fmt in FORMAT_NAMES if hasattr(NORMALIZERS[fmt], "fetch"))
 FETCH_KEYS = ("url", "api_key_env", "api_key_file", "timeout")
 
-# The official claude.ai export: its manifest (member-manifest-*.json, sent by e-mail) names a
+# The official claude.ai export: its manifest (manifest-*.json) names a
 # download link per file. "Upload manifest" reads it (never stores it) and lists the links of
 # the chat files, the entries of EXPORT_CATEGORY; only links to EXPORT_LINK are shown, as the
 # file is the user's upload and its links open in the browser.
-EXPORT_FORMAT = "claude-chat-export"
 EXPORT_CATEGORY = "conversations"
 EXPORT_LINK = "https://claude.ai/export/"
 MANIFEST_LIMIT = 64 * 1024      # the real manifest has a few hundred bytes per file
@@ -108,14 +109,14 @@ ARCHIVE_IGNORE = (".DS_Store", "._*", ".AppleDouble", ".Spotlight-V100", ".Trash
                   "Thumbs.db", "ehthumbs.db", "desktop.ini", "$RECYCLE.BIN",
                   ".directory", ".Trash-*", "*~", ".nfs*")
 
-# The console script of claude-chat, a static file of the app (so in the wheel): the row of such
-# a source shows it to copy ("Script to copy"). Read at each render, from the app's static
+# The console script of claude.ai, a static file of the app (so in the wheel): the row of a source
+# of its chats (CLAUDE_FORMATS) shows it to copy ("Script to copy") once [app] unlock names
+# CONSOLE_UNLOCK. Read at each render, from the app's static
 # folder; a missing file fails the page, as the wheel would lack it.
-CONSOLE_FORMAT = "claude-chat"
+CONSOLE_UNLOCK = "unsupported"
 CONSOLE_SCRIPT = "claude_chat_export.js"
-# Its lines that a render fills in (_console_scripts).
-CONSOLE_SINCE = "\n  const SINCE = null;\n"
-CONSOLE_SOURCE = '\n  const SOURCE = "";\n'
+# Its line that a render fills in (_console_script).
+CONSOLE_KNOWN = "\n  const KNOWN = {};\n"
 
 
 class _NameTaken(Exception):
@@ -139,7 +140,7 @@ def page_context(view, refusal: Refusal | None, export: ExportLinks | None) -> d
     """What settings.html needs of this part: the formats, the form that adds a source (its
     values, a refused one's inputs: form_values), the URL forms of the sources that fetch their
     exports (by index, as new_source), the archive card's form (its names never archived),
-    Claude Code's folders, the console script of each such source, the upload limit, and `export`
+    Claude Code's folders, the console script of the claude-chat sources, the upload limit, and `export`
     (None without a manifest just read). The form offers a hidden format (FORMAT_UNLOCKS) only once [app] unlock
     names its option; its help then says how to use it too."""
     new_source = form_values(refusal, "sources", "source-new",
@@ -157,10 +158,11 @@ def page_context(view, refusal: Refusal | None, export: ExportLinks | None) -> d
     return dict(main_formats=main_formats, older_formats=older_formats,
                 new_source=new_source, fetch_forms=fetch_forms, archive_form=archive_form,
                 claude_code=claude_code_files(),
-                export_format=EXPORT_FORMAT, export_index=export.index if export else None,
+                claude_formats=CLAUDE_FORMATS, export_index=export.index if export else None,
                 export_links=export.links if export else [],
                 export_dropped=export.dropped if export else 0,
-                console_format=CONSOLE_FORMAT, console_scripts=_console_scripts(view.sources),
+                console_unlocked=CONSOLE_UNLOCK in unlock,
+                console_script=_console_script(view.sources, unlock),
                 upload_limit=upload_limit())
 
 
@@ -176,26 +178,17 @@ def claude_code_files() -> dict[str, str]:
             "settings": os.path.join(config_dir, "settings.json")}
 
 
-def _console_scripts(sources) -> dict[int, str]:
-    """The console script of each claude-chat source, by its index: as the app ships it
-    (CONSOLE_SCRIPT in its static folder), with the time of the newest message that source has
-    brought (console_since) as its SINCE, null (all chats) without one, and the source's name as
-    its SOURCE (left empty for a name the core refuses)."""
-    shown = [source for source in sources if source.format == CONSOLE_FORMAT]
-    if not shown:
-        return {}
+def _console_script(sources, unlock: frozenset[str]) -> str | None:
+    """The console script for the rows of the sources of claude.ai's chats: as the app ships it
+    (CONSOLE_SCRIPT in its static folder), with the chats it has fetched so far (console_known) as
+    its KNOWN. The same for every such source: a chat is known by its id, whatever source or
+    account it came by. None without such a source, or while `unlock` does not name it."""
+    if (CONSOLE_UNLOCK not in unlock
+            or not any(source.format in CLAUDE_FORMATS for source in sources)):
+        return None
     script = Path(flask.current_app.static_folder, CONSOLE_SCRIPT).read_text(encoding="utf-8")
-    config_path = app_state().config_path
-    scripts = {}
-    for source in shown:
-        text = script
-        if SOURCE_NAME.fullmatch(source.name):
-            text = text.replace(CONSOLE_SOURCE, f'\n  const SOURCE = "{source.name}";\n')
-        since = console_since(config_path, source.name)
-        if since is not None:
-            text = text.replace(CONSOLE_SINCE, f'\n  const SINCE = "{since}";\n')
-        scripts[source.index] = text
-    return scripts
+    known = json.dumps(console_known(app_state().config_path), separators=(",", ":"))
+    return script.replace(CONSOLE_KNOWN, f"\n  const KNOWN = {known};\n")
 
 
 @bp.post("/settings/sources/add")
@@ -391,11 +384,10 @@ def upload_source(index: int):
     if problem is not None:
         return render(422, "sources", problem, at=at, view=view)
     names = [secure_filename(upload.filename) for upload in uploads]
-    pattern = source.pattern.rsplit("/", 1)[-1]   # the files directly in the folder
     stored: list[str] = []          # the names the files saved so far got
     for upload, name in zip(uploads, names):
         try:
-            stored.append(_save_upload(upload.stream, Path(source.resolved), name, pattern).name)
+            stored.append(_save_upload(upload.stream, Path(source.resolved), name, source.takes).name)
         except _NameTaken:
             return render(422, "sources", _stored_before(
                 t("settings.sources.errors.name_taken", name=name, pattern=source.pattern),
@@ -415,7 +407,7 @@ def read_manifest(index: int):
     source = _named_source(view.sources, index)
     if source is None:
         return render(422, "sources", t(STALE), at=at, view=view)
-    if source.format != EXPORT_FORMAT:
+    if source.format not in CLAUDE_FORMATS:
         return render(422, "sources", t(NOT_AN_EXPORT), at=at, view=view)
     if upload is None or not upload.filename:
         return render(422, "sources", t(NO_FILE), at=at, view=view)
@@ -488,19 +480,19 @@ def _upload_problem(source: SourceForm, uploads: list) -> str | None:
         return t("settings.sources.errors.no_upload_folder")
     if not uploads or any(not upload.filename for upload in uploads):
         return t(NO_FILE)
-    pattern = source.pattern.rsplit("/", 1)[-1]
     names = [secure_filename(upload.filename) for upload in uploads]
-    if not all(fnmatchcase(name, pattern) for name in names):
+    if not all(source.takes(name) for name in names):
         return t("settings.sources.errors.pattern", pattern=source.pattern)
     if source.format in FETCH_FORMATS and FETCH_FILE in names:
         return t("settings.sources.errors.fetch_file", name=FETCH_FILE)
     return None
 
 
-def _save_upload(stream: IO[bytes], folder: Path, name: str, pattern: str) -> Path:
-    """Write `stream` into `folder` as `name` (a secure_filename that matches `pattern`), never
-    over a file that is there: else as `<stem>-1<suffix>`, `-2`, … (_NameTaken once such a name no
-    longer matches `pattern`). The file lands directly in `folder`, never elsewhere.
+def _save_upload(stream: IO[bytes], folder: Path, name: str,
+                 takes: Callable[[str], bool]) -> Path:
+    """Write `stream` into `folder` as `name` (a secure_filename the source `takes`), never
+    over a file that is there: else as `<stem>-1<suffix>`, `-2`, … (_NameTaken once the source
+    does not take such a name). The file lands directly in `folder`, never elsewhere.
     A run may read the folder meanwhile, so the upload is written whole under a hidden name no
     pattern matches (new_hidden_file) and only then given its name, by a hard link, which fails
     on a name that is there (neither a file nor a symlink is replaced); the hidden name goes
@@ -516,7 +508,7 @@ def _save_upload(stream: IO[bytes], folder: Path, name: str, pattern: str) -> Pa
         n = 0
         while True:
             candidate = name if n == 0 else f"{stem}-{n}{suffix}"
-            if not fnmatchcase(candidate, pattern):
+            if not takes(candidate):
                 raise _NameTaken
             target = folder / candidate
             if Path(candidate).name != candidate or target.parent.resolve() != folder:
@@ -570,9 +562,10 @@ def manifest_links(data: bytes) -> tuple[list[tuple[str, str]], int]:
              if isinstance(entry, dict) and entry.get("category") == EXPORT_CATEGORY]
     if not chats:
         raise _NotAManifest(NO_CHAT_FILES)
-    pattern = NORMALIZERS[EXPORT_FORMAT].files_glob
+    patterns = file_patterns(NORMALIZERS[CLAUDE_FORMATS[0]])
     links = [(entry["filename"], entry["export_url"]) for entry in chats
-             if isinstance(entry.get("filename"), str) and fnmatchcase(entry["filename"], pattern)
+             if isinstance(entry.get("filename"), str)
+             and any(fnmatchcase(entry["filename"], pattern) for pattern in patterns)
              and isinstance(entry.get("export_url"), str)
              and entry["export_url"].startswith(EXPORT_LINK)]
     return links, len(chats) - len(links)

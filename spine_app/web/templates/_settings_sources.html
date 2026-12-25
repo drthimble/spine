@@ -28,13 +28,14 @@
     <div class="grow">
       {{ source_line(source, files=true) }}
       {{ form_note(refusal, at) }}
-      {% if source.format == export_format %}
+      {% if source.format in claude_formats %}
       {# The official export: its manifest gives the links of the chat files (read, never stored;
          only links to claude.ai/export/, escaped like any text), the zips go in below. #}
       <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('sources.read_manifest', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
         <input type="hidden" name="path" value="{{ source.path }}">
         <input type="file" name="manifest" accept=".json,application/json" required aria-label="{{ t('settings.sources.manifest_file') }}">
         <button class="btn plain" type="submit">{{ t("settings.sources.upload_manifest") }}</button>
+        <span class="hint">{{ t("settings.sources.manifest_hint_html") }}</span>
       </fieldset></form>
       {% if export_index == source.index %}
       <div class="export-links">
@@ -44,11 +45,11 @@
       </div>
       {% endif %}
       {% endif %}
-      {% if source.format == console_format %}
-      {# The console script, with the time up to which this source has its chats: "Copy" copies the field (app.js); where it
+      {% if console_script and source.format in claude_formats %}
+      {# The console script, with the chats it has fetched: "Copy" copies the field (app.js); where it
          cannot, app.js leaves the text selected to copy by hand, as one does without JavaScript. #}
       <details class="script"><summary>{{ t("settings.sources.script") }}</summary>
-        <textarea readonly id="console-script-{{ source.index }}" rows="8" aria-label="{{ t('settings.sources.script_label') }}">{{ console_scripts[source.index] }}</textarea>
+        <textarea readonly id="console-script-{{ source.index }}" rows="8" aria-label="{{ t('settings.sources.script_label') }}">{{ console_script }}</textarea>
         {{ copy_button("console-script-" ~ source.index, small=false) }}
       </details>
       {% endif %}
@@ -72,7 +73,7 @@
         <input type="hidden" name="path" value="{{ source.path }}">
         <input type="file" name="file" multiple required aria-label="{{ t('settings.sources.files') }}">
         <button class="btn plain" type="submit">{{ t("settings.sources.add_files") }}</button>
-        <span class="hint">{{ t("settings.sources.pattern_html", pattern=source.pattern) }}</span>
+        <span class="hint">{% if source.format in claude_formats %}{{ t("settings.sources.chat_files_html", pattern=source.pattern) }}{% else %}{{ t("settings.sources.pattern_html", pattern=source.pattern) }}{% endif %}</span>
       </fieldset></form>
       {% endif %}
     </div>
@@ -115,8 +116,8 @@
     <p>{{ t("settings.sources.sources_help") }}</p>
     <p>{{ t("settings.sources.name_help") }}</p>
     {% call more() %}
-    <p>{{ t("settings.sources.more_export_html", name="claude-chat-export"|format_name) }}</p>
-    {% if "claude-chat" in main_formats %}<p>{{ t("settings.sources.more_console_html", name="claude-chat"|format_name) }}</p>{% endif %}
+    <p>{{ t("settings.sources.more_export_html", name="claude-chat"|format_name) }}</p>
+    {% if console_unlocked %}<p>{{ t("settings.sources.more_console_html", name="claude-chat"|format_name) }}</p>{% endif %}
     <p>{% if claude_code.config_dir %}{{ t("settings.sources.more_code_config_dir_html", name="claude-code"|format_name, path=claude_code.projects) }}{% else %}{{ t("settings.sources.more_code_html", name="claude-code"|format_name, path=claude_code.projects) }}{% endif %} {{ t("settings.sources.more_code_cleanup_html", settings=claude_code.settings) }}</p>
     <p>{{ t("settings.sources.more_hermes_html", name="hermes"|format_name) }}</p>
     <p>{{ t("settings.sources.more_openwebui_html", name="openwebui"|format_name) }}</p>

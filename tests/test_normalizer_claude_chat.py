@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from spine.normalizer.claude_chat import ClaudeChatExportNormalizer, ClaudeChatNormalizer
+from spine.ingest import iter_files
+from spine.normalizer.claude_chat import ClaudeChatNormalizer
 from spine.normalizer import NORMALIZERS
 from spine.schema import NormalizationError, compute_document_id
 from tests.helpers import export_zip
@@ -40,21 +41,18 @@ def test_detect_true_for_any_json_so_parse_can_reject_a_foreign_shape():
     chatgpt = json.dumps([{"conversation_id": "x", "id": "x", "mapping": {}}])
     for text in (chatgpt, json.dumps({"foo": "bar"}), "[]", "42"):
         assert ClaudeChatNormalizer().detect(None, text)
-        assert ClaudeChatExportNormalizer().detect(None, text)
+        assert ClaudeChatNormalizer().detect(None, text)
 
 
 def test_detect_false_for_non_json_text():
     for text in ("# Heading\nbody text", ""):
         assert not ClaudeChatNormalizer().detect(None, text)
-        assert not ClaudeChatExportNormalizer().detect(None, text)
+        assert not ClaudeChatNormalizer().detect(None, text)
 
 
-def test_chatgpt_export_is_rejected():
-    # ChatGPT items have `mapping`, no `uuid` and no `chat_messages`
-    chatgpt = json.dumps([{"conversation_id": "x", "id": "x", "mapping": {}}])
-    with pytest.raises(NormalizationError, match="1 conversations have no uuid") as exc:
-        list(ClaudeChatNormalizer().parse(None, chatgpt))
-    assert "does not know this shape" in str(exc.value)
+def test_chatgpts_conversations_json_is_named_as_such():
+    with pytest.raises(NormalizationError, match="ChatGPT export: add it to a ChatGPT source"):
+        _parse_data([{"id": "a", "mapping": {}}])
 
 
 def test_unrelated_json_dict_is_rejected():
@@ -360,7 +358,7 @@ def test_cite_markup_of_the_official_export_is_stripped_so_both_ways_agree():
     b4["content"][0]["text"] = 'Read < cite index="12-1">the log</cite>'
     for m in export[0]["chat_messages"]:
         m.pop("attachments"), m.pop("files")
-    from_export = _parse_data(export, ClaudeChatExportNormalizer())
+    from_export = _parse_data(export, ClaudeChatNormalizer())
     assert _main_events(from_export) == _main_events(_parse_data(console))
     assert all("cite" not in e.content for e in from_export)
 
@@ -373,9 +371,7 @@ def test_cite_markup_in_a_human_message_is_kept():
 
 
 def test_injected_prompt_block_is_dropped():
-    exp = ClaudeChatNormalizer()
-    exp.require_attachments_field = False
-    evs = list(exp.parse(None, _text("blocks_export.json")))
+    evs = list(ClaudeChatNormalizer().parse(None, _text("blocks_export.json")))
     prompt = next(e for e in evs if e.meta["message_uuid"] == "b1")
     assert prompt.content == "Compare these two files"
     assert all("INJECTED PROMPT" not in e.content for e in evs)
@@ -415,6 +411,18 @@ def test_rejects_raw_console_file():
     assert "in 1 messages" in str(exc.value)
 
 
+def test_an_image_and_a_file_without_a_text_leave_the_prompt():
+    # As both ways gave a prompt with a photo and a PDF on 2026-12-25: neither has their content.
+    data = _blocks()
+    prompt = data[0]["chat_messages"][0]
+    before = [e.content for e in _parse_data(data)]
+    prompt["content"] = [{"type": "image", "file_uuid": "i"},
+                         {"type": "document", "title": "a.pdf", "file_uuid": "d"}, *prompt["content"]]
+    prompt["files"] = [{"file_uuid": "i", "file_name": "a.jpg"},
+                       {"file_uuid": "d", "file_name": "a.pdf"}]
+    assert [e.content for e in _parse_data(data)] == before
+
+
 def test_rejects_unknown_block_type():
     data = _blocks()
     data[0]["chat_messages"][0]["content"].append({"type": "voice_note"})
@@ -451,6 +459,7 @@ def test_parent_must_be_in_the_same_conversation():
 
 def test_console_file_without_any_attachments_field_is_rejected():
     data = _blocks()
+    data[0]["spine"] = {"version": "1"}                # what the script adds to each chat
     for m in data[0]["chat_messages"]:
         del m["attachments"]
     with pytest.raises(NormalizationError, match="attachments"):
@@ -461,7 +470,7 @@ def test_export_without_attachments_field_is_accepted():
     data = _blocks()
     for m in data[0]["chat_messages"]:
         del m["attachments"]
-    assert [e.content for e in _parse_data(data, ClaudeChatExportNormalizer())] == [
+    assert [e.content for e in _parse_data(data)] == [
         "Compare these two files", "Part one\n\nPart two", "Read the log", "Regenerated answer"]
 
 
@@ -480,7 +489,7 @@ def test_rejects_conversation_without_chat_messages_list():
         conv["messages"] = conv.pop("chat_messages")
     with pytest.raises(NormalizationError, match="^2 conversations have no chat_messages list") \
             as exc:
-        _parse_data(data, ClaudeChatExportNormalizer())
+        _parse_data(data, ClaudeChatNormalizer())
     assert "does not know this shape (has the format changed?)" in str(exc.value)
 
 
@@ -536,26 +545,58 @@ def test_checks_run_in_order_old_format_first():
 # --- the official export ------------------------------------------------------------------
 
 
-def test_export_registered_with_source_claude_chat():
-    exp = NORMALIZERS["claude-chat-export"]
-    assert isinstance(exp, ClaudeChatExportNormalizer)
-    assert (exp.source, exp.files_glob) == ("claude-chat", "conversations-*.zip")
-    assert exp.require_attachments_field is False
+def test_both_names_are_one_format():
+    # "claude-chat-export" was the official export's format up to 2.1.0: a spine.toml may have it.
+    for name in ("claude-chat", "claude-chat-export"):
+        normalizer = NORMALIZERS[name]
+        assert isinstance(normalizer, ClaudeChatNormalizer)
+        assert normalizer.source == "claude-chat" and normalizer.consume is True
 
 
-def test_both_ways_remove_their_files_after_ingest():
-    assert NORMALIZERS["claude-chat"].consume is True
-    assert NORMALIZERS["claude-chat-export"].consume is True
+@pytest.mark.parametrize("fmt", ["claude-chat", "claude-chat-export"])
+def test_one_folder_takes_every_file_of_claude(tmp_path, fmt):
+    # The script's file, the export's zip, and what a browser leaves of the zip it unpacked.
+    names = ["claude-export-2026-12-25.json", "conversations-000.zip", "conversations.json",
+             "conversations 2.json", "conversations-1.json"]
+    for name in [*names, "projects-000.zip", "notes.json"]:
+        (tmp_path / name).write_bytes(b"[]")
+    files, unreadable = iter_files(tmp_path, NORMALIZERS[fmt])
+    assert ({file.name for file in files}, unreadable) == (set(names), [])
+
+
+def test_the_unpacked_export_reads_like_its_zip(tmp_path):
+    zipped = export_zip(tmp_path)
+    unpacked = tmp_path / "conversations.json"
+    unpacked.write_bytes((FIX / "blocks_export.json").read_bytes())
+    normalizer = ClaudeChatNormalizer()
+    assert normalizer.read(unpacked) == normalizer.read(zipped)
 
 
 def test_export_read_returns_conversations_json(tmp_path):
     other = ("projects.json", b"[]")
     path = export_zip(tmp_path, other, ("conversations.json", "[\"\u00c4rger\"]".encode()))
-    assert ClaudeChatExportNormalizer().read(path) == '["\u00c4rger"]'
+    assert ClaudeChatNormalizer().read(path) == '["\u00c4rger"]'
 
 
 def test_export_read_of_a_non_zip_says_so(tmp_path):
     path = tmp_path / "conversations-000.zip"
     path.write_text("[]", encoding="utf-8")
     with pytest.raises(NormalizationError, match="^not a zip file$"):
-        ClaudeChatExportNormalizer().read(path)
+        ClaudeChatNormalizer().read(path)
+
+
+# --- where a chat is from ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("extra, origin", [
+    ({"account": {"uuid": "acc"}}, {"account_uuid": "acc"}),                  # the export
+    ({"spine": {"version": "1", "account": "acc", "organization": "org"}},      # the script
+     {"account_uuid": "acc", "organization_uuid": "org"}),
+    ({"spine": {"version": "1", "account": None, "organization": "org"}},
+     {"organization_uuid": "org"}),
+    ({}, {}), ({"account": None}, {}), ({"account": {"uuid": 7}, "spine": "x"}, {})])
+def test_events_keep_the_account_their_file_names(extra, origin):
+    events = _parse_data([{**_blocks()[0], **extra}])
+    assert events
+    for event in events:
+        assert {k: v for k, v in event.meta.items()
+                if k in ("account_uuid", "organization_uuid")} == origin

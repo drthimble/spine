@@ -1,6 +1,6 @@
 """Every table of the SSOT file, in one place, so every connection that writes creates all of them
 at once (spine.log.connect): the event log and its delete list, the approvals, the run log, the
-sink cursors and retry list and the enrichments. A store finds its table there however the file
+sink cursors and retry list, the enrichments and the state of each fetched chat. A store finds its table there however the file
 came about; a read-only connection to a file from before one of them gets an empty stand-in
 (spine.log.connect)."""
 from __future__ import annotations
@@ -36,6 +36,12 @@ CREATE TABLE IF NOT EXISTS deleted_documents (
 CREATE TRIGGER IF NOT EXISTS events_delete_only_listed BEFORE DELETE ON events
   WHEN NOT EXISTS (SELECT 1 FROM deleted_documents WHERE document_id = OLD.document_id)
   BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
+CREATE TABLE IF NOT EXISTS fetched_chats (
+  source  TEXT NOT NULL,          -- the source its events record: claude-chat
+  chat_id TEXT NOT NULL,          -- the provider's id of the chat
+  version TEXT NOT NULL,          -- its state there when it was fetched (Normalizer.versions)
+  PRIMARY KEY (source, chat_id)
+);
 CREATE TABLE IF NOT EXISTS approvals (
   sink        TEXT NOT NULL,      -- sink name
   document_id TEXT NOT NULL,

@@ -105,15 +105,16 @@ tags and the page calls (`llm.py`), confirming and rejecting a proposal (`decide
 ## Glossary
 
 - **SSOT**: the SQLite file (`db`). Its record is the append-only `events` table and the delete
-  list; enrichments, approvals, sync cursors, retry lists and the run log are mutable state
-  beside it.
+  list; enrichments, approvals, sync cursors, retry lists, the run log and the state of
+  fetched chats (`fetched_chats`) are mutable state beside it.
 - **Event**: one turn of a chat. **Chat** (conversation): the events of one `document_id`, a
   tree linked by `prev_id`.
 - **Branch**: one root-to-leaf path of a chat; the **trunk** is the branch that keeps the plain
   `document_id`, every other one gets a **fork doc id** (see
   [Branches](#branches--the-fork-doc-id)).
 - **Format** and **source**: a format is a normalizer (`[[sources]] format`); the source is
-  what its events record. Both claude.ai formats record the source `claude-chat`. The
+  what its events record. `claude-chat-export`, an older name of the format `claude-chat`, records
+  the source `claude-chat`. The
   **source name** is the name of a `[[sources]]` entry (its `name`, else its format), which its
   events carry as `source_name` in their meta; sinks compare the source, never the name.
 - **Sink**: one `[sinks.<name>]`; its **provider** is `hindsight`, `radar` or `wiki`.

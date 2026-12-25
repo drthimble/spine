@@ -14,7 +14,7 @@ from spine.archive import Archive, MirrorResult
 from spine.errtext import typed_text
 from spine.log import EventLog
 from spine.normalizer import NORMALIZERS, Normalizer
-from spine.normalizer.base import FetchError
+from spine.normalizer.base import FetchError, file_patterns
 from spine.schema import Event, NormalizationError, RawEvent, finalize, validate_event
 from spine.secret import read_secret
 
@@ -75,14 +75,16 @@ def iter_files(path: Path,
     except OSError as exc:
         return [], [(path, exc)]
     unreadable: list[tuple[Path, OSError]] = []
-    pattern = normalizer.files_glob
-    if "**" in pattern:
+    patterns = file_patterns(normalizer)
+    if any("**" in pattern for pattern in patterns):
         # The folders Path.glob would search; like it, os.walk follows no symlink to a folder.
         for _ in os.walk(path, onerror=lambda exc: unreadable.append((Path(exc.filename), exc))):
             pass
     # A pattern without wildcards names one file (chatgpt's `conversations.json`): Path.glob
     # checks it with `lstat` and drops the error with the file, so the name is the match here.
-    matches = path.glob(pattern) if any(c in pattern for c in "*?[") else [path / pattern]
+    matches = {match for pattern in patterns
+               for match in (path.glob(pattern) if any(c in pattern for c in "*?[")
+                             else [path / pattern])}
     files = []
     for match in sorted(matches):
         try:
@@ -167,7 +169,9 @@ def ingest_path(path, *, source: str, name: str | None = None, log: EventLog,
     `iter_files` finds (the directory or, for a recursive `files_glob`, a folder below it that
     cannot be listed; a file in a folder that cannot be searched). In a directory scan a file the
     source does not recognize is skipped, not rejected. Events of a chat on the delete list are
-    dropped (`n_deleted`). For a format that `consume`s its files, each file is removed once its
+    dropped (`n_deleted`). For a format with `versions`, the state of each fetched chat is noted
+    (EventLog.note_fetched), of one on the delete list and one without a text too, so a file of
+    such chats alone is no rejection. For a format that `consume`s its files, each file is removed once its
     events are appended (`n_removed`), even when all were known or dropped; a rejected file
     stays, and so does every file when the append raises. A file that cannot be removed is no
     rejection: `(str(file), reason)` goes into `unremoved`. With an `archive`, such a file is
@@ -214,7 +218,8 @@ def ingest_path(path, *, source: str, name: str | None = None, log: EventLog,
             # per-file atomicity: build + validate ALL events before appending any.
             events = build_events((replace(raw, meta={**raw.meta, "source_name": name})
                                    for raw in normalizer.parse(file, text)), ingested_at)
-            if not events:
+            versions = normalizer.versions(text) if hasattr(normalizer, "versions") else {}
+            if not events and not versions:
                 raise NormalizationError("no events parsed")
         except Exception as exc:                 # a broken file must not stop the others
             _reject(summary, file, exc, strict)
@@ -225,6 +230,8 @@ def ingest_path(path, *, source: str, name: str | None = None, log: EventLog,
         new = log.append(events)
         summary.n_new += new
         summary.n_duplicate += len(events) - new
+        # After the events and before the file goes: a crash in between fetches a chat once more.
+        log.note_fetched(normalizer.source, versions)
         if consume:
             if archive is not None:
                 try:
