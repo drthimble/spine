@@ -7,8 +7,9 @@
   with the script's own field `spine` (`version`, `account`, `organization`);
 - the official export: claude.ai's data export, zips with a `conversations.json` of the same
   conversations, or that file alone, with `account` and `injected_prompt_block`s. Up to November
-  2026 it had no `attachments` and `files`; in December 2026 it brought the text of an attached
-  text file as the console fetch does.
+  2026 it had no `attachments` and `files`; in December 2026 it brought the text of a text
+  file attached that month as the console fetch does, but none of those attached up to November,
+  which the console fetch brings.
 
 A message's content comes only from its `content` blocks of type `text`, joined with a blank line
 and stripped. Its `text` field is never read: it mixes thinking and "This block is not supported

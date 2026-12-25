@@ -645,7 +645,7 @@ def test_help_names_the_ways_in_order(client, inst):
     places = [more.index(head) for head in heads]
     assert places == sorted(places)
     assert "Settings › Privacy › Your data: Export data" in more
-    assert ("Exporte seit Dezember 2026 enthalten den Text angehängter Dateien, ältere nicht."
+    assert ("Bei älteren Chats können im Export die Texte angehängter Dateien fehlen."
             in more)
     assert "Beide Wege lassen sich mischen, ohne dass Chats doppelt entstehen." in more
     assert "gib den Ordner unter „Anderer Ordner…“ an" in more

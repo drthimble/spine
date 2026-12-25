@@ -118,7 +118,9 @@ What these names mean, and how to remove junk archived before:
    one (Safari does).
 5. **Update now** reads them in and deletes them.
 
-Exports requested since December 2026 bring the text of attached files; older ones do not. One source takes the exports of all your accounts.
+For older chats the export may lack the text of attached files (see
+[What's captured](claude-chat-import.md#whats-captured)). One source takes the exports of all your
+accounts.
 
 ## Processing
 
