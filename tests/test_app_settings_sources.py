@@ -25,7 +25,7 @@ from tests.app_helpers import BASE, OWN, app, client, runner, secret  # noqa: E4
 from tests.app_html import Node, fields, form, is_open, options, parse  # noqa: E402
 from tests.app_settings_helpers import (EXPORT, KEY, SOURCE, _add, _add_form,  # noqa: E402,F401
                                         _card, _entry, _export_url, _fold, _followed, _help, inst,
-                                        _lines, _manifest_file, _more, _no_thalamus, _ok, _opened,
+                                        _lines, _manifest_file, _more, _no_companion, _ok, _opened,
                                         _page, _parsed, _path_field, _raw, _send_manifest,
                                         _source_rows, _states, _text, _upload, _warns)
 

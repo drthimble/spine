@@ -1,7 +1,7 @@
-"""spine_app.thalamus: finding Thalamus next to the app or on PATH, and the calls of its app's
+"""spine_app.companions: finding a companion app next to the app or on PATH, and the calls of its
 contract (`thalamus app --include … --no-browser`, `--url`, `--quit`), here against
-tests/app_fake_thalamus.py (app_helpers.fake_thalamus). Every fake a test starts is stopped at the
-test's end."""
+tests/app_fake_companion.py. Thalamus stands for both; what is Colliculus' own comes last. Every
+fake a test starts is stopped at the test's end."""
 import json
 import logging
 import os
@@ -14,10 +14,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from spine_app import thalamus
-from spine_app.thalamus import LOG_NAME, ThalamusError, find_thalamus, running_url, start, stop
-from tests.app_helpers import (fake_thalamus, thalamus_handovers, thalamus_scenario,  # noqa: F401
-                               wait_until)
+from spine_app import companions
+from spine_app.companions import COLLICULUS, COMPANIONS, THALAMUS, CompanionError
+from tests.app_helpers import (companion_handovers, companion_scenario, fake_colliculus,  # noqa: F401
+                               fake_thalamus, wait_until)
+
+find, running_url, start, stop = (THALAMUS.find, THALAMUS.running_url, THALAMUS.start,
+                                  THALAMUS.stop)
+LOG_NAME = THALAMUS.log_name
 
 EXE_NAME = "thalamus.exe" if sys.platform == "win32" else "thalamus"
 
@@ -36,7 +40,7 @@ def fake(fake_thalamus):
     return fake_thalamus
 
 
-_scenario = thalamus_scenario
+_scenario = companion_scenario
 
 
 def _state(exe: Path) -> dict:
@@ -60,7 +64,7 @@ def _program(path: Path) -> Path:
 def test_find_next_to_argv0(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     own = _program(tmp_path / "bin" / EXE_NAME)
-    assert find_thalamus(str(tmp_path / "bin" / "spine-app")) == own
+    assert find(str(tmp_path / "bin" / "spine-app")) == own
 
 
 def test_find_uses_the_link_folder(tmp_path, monkeypatch):
@@ -74,26 +78,26 @@ def test_find_uses_the_link_folder(tmp_path, monkeypatch):
     link.parent.mkdir()
     link.symlink_to(target)
     own = _program(tmp_path / "bin" / EXE_NAME)
-    assert find_thalamus(str(link)) == own
+    assert find(str(link)) == own
 
 
 def test_find_falls_back_to_path(tmp_path, monkeypatch):
     on_path = _program(tmp_path / "path" / EXE_NAME)
     monkeypatch.setenv("PATH", str(on_path.parent))
-    assert find_thalamus(str(tmp_path / "bin" / "spine-app")) == on_path
+    assert find(str(tmp_path / "bin" / "spine-app")) == on_path
 
 
 def test_not_installed_is_none(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     (tmp_path / "bin").mkdir()
-    assert find_thalamus(str(tmp_path / "bin" / "spine-app")) is None
+    assert find(str(tmp_path / "bin" / "spine-app")) is None
 
 
 def test_find_defaults_to_the_own_program(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     own = _program(tmp_path / "bin" / EXE_NAME)
     monkeypatch.setattr(sys, "argv", [str(tmp_path / "bin" / "spine-app")])
-    assert find_thalamus() == own
+    assert find() == own
 
 
 # --- the calls ----------------------------------------------------------------------------------
@@ -111,7 +115,7 @@ def test_status_of_an_empty_answer(fake):
                     reason="killing the fake's thalamus.cmd leaves its python holding the pipes")
 def test_status_times_out(fake, monkeypatch):
     _scenario(fake, hang_url=True)
-    monkeypatch.setattr(thalamus, "STATUS_TIMEOUT", 0.2)
+    monkeypatch.setattr(companions, "STATUS_TIMEOUT", 0.2)
     began = time.monotonic()
     assert running_url(fake) is None
     assert time.monotonic() - began < 2
@@ -150,7 +154,7 @@ def test_start_failure_returns_what_this_start_wrote(fake, tmp_path):
     logs = tmp_path / "logs"
     _old_log(logs)
     began = time.monotonic()
-    with pytest.raises(ThalamusError) as exc:
+    with pytest.raises(CompanionError) as exc:
         start(fake, tmp_path / "spine.toml", logs)
     assert time.monotonic() - began < 10         # it ended: no wait for START_TIMEOUT
     assert str(exc.value) == "fake thalamus: cannot start"
@@ -177,30 +181,30 @@ def test_start_failure_shows_at_most_its_last_20_lines(tmp_path, monkeypatch):
         return _Ended()
 
     monkeypatch.setattr(subprocess, "Popen", popen)
-    monkeypatch.setattr(thalamus, "running_url", lambda exe: None)
-    with pytest.raises(ThalamusError) as exc:
+    monkeypatch.setattr(THALAMUS, "running_url", lambda exe: None)
+    with pytest.raises(CompanionError) as exc:
         start(tmp_path / EXE_NAME, tmp_path / "spine.toml", logs)
     assert str(exc.value).splitlines() == [f"new line {i}" for i in range(10, 30)]
 
 
 def test_start_gives_up_after_the_timeout(fake, tmp_path, monkeypatch):
     _scenario(fake, hang_url=True)
-    monkeypatch.setattr(thalamus, "STATUS_TIMEOUT", 0.5)
-    monkeypatch.setattr(thalamus, "START_TIMEOUT", 1.0)
-    with pytest.raises(ThalamusError) as exc:
+    monkeypatch.setattr(companions, "STATUS_TIMEOUT", 0.5)
+    monkeypatch.setattr(companions, "START_TIMEOUT", 1.0)
+    with pytest.raises(CompanionError) as exc:
         start(fake, tmp_path / "spine.toml", tmp_path / "logs")
     assert "started" in str(exc.value)
 
 
 def test_start_of_a_missing_program(tmp_path):
-    with pytest.raises(ThalamusError, match="cannot start"):
+    with pytest.raises(CompanionError, match="cannot start"):
         start(tmp_path / EXE_NAME, tmp_path / "spine.toml", tmp_path / "logs")
 
 
 def test_start_names_a_logs_folder_it_cannot_create(fake, tmp_path):
     logs = tmp_path / "logs"
     logs.write_text("a file in the way", encoding="utf-8")
-    with pytest.raises(ThalamusError) as exc:
+    with pytest.raises(CompanionError) as exc:
         start(fake, tmp_path / "spine.toml", logs)
     assert str(exc.value).startswith(f"cannot create {logs}: ")
     assert not (fake.parent / "running.json").exists()
@@ -242,7 +246,7 @@ def windows(tmp_path, monkeypatch):
                         ("CREATE_BREAKAWAY_FROM_JOB", BREAKAWAY), ("CREATE_NO_WINDOW", NO_WINDOW)):
         monkeypatch.setattr(subprocess, name, value, raising=False)
     monkeypatch.setattr(subprocess, "Popen", popen)
-    monkeypatch.setattr(thalamus, "running_url", lambda exe: URL)
+    monkeypatch.setattr(THALAMUS, "running_url", lambda exe: URL)
     return win
 
 
@@ -273,23 +277,23 @@ def test_windows_start_within_a_job_that_allows_no_breakaway(windows):
 def test_breakaway_fallback_is_logged(windows, caplog):
     # Within the job, Thalamus may end with Spine: the log says so.
     windows.refuse.add(NO_WINDOW | GROUP | BREAKAWAY)
-    with caplog.at_level("WARNING", logger="spine_app.thalamus"):
+    with caplog.at_level("WARNING", logger="spine_app.companions"):
         start(windows.exe, windows.config, windows.logs)
-    [record] = [r for r in caplog.records if r.name == "spine_app.thalamus"]
+    [record] = [r for r in caplog.records if r.name == "spine_app.companions"]
     assert record.levelname == "WARNING"
     assert "may end with Spine" in record.getMessage()
     assert "Access is denied" in record.getMessage()
 
 
 def test_breakaway_logs_nothing(windows, caplog):
-    with caplog.at_level("WARNING", logger="spine_app.thalamus"):
+    with caplog.at_level("WARNING", logger="spine_app.companions"):
         start(windows.exe, windows.config, windows.logs)
-    assert [r for r in caplog.records if r.name == "spine_app.thalamus"] == []
+    assert [r for r in caplog.records if r.name == "spine_app.companions"] == []
 
 
 def test_windows_start_that_fails_both_ways(windows):
     windows.refuse.update({NO_WINDOW | GROUP | BREAKAWAY, NO_WINDOW | GROUP})
-    with pytest.raises(ThalamusError, match="cannot start .*Access is denied"):
+    with pytest.raises(CompanionError, match="cannot start .*Access is denied"):
         start(windows.exe, windows.config, windows.logs)
     assert len(windows.calls) == 2
 
@@ -298,7 +302,7 @@ def test_start_starts_one_when_none_runs(fake, tmp_path):
     config, logs = tmp_path / "spine.toml", tmp_path / "logs"
     url = start(fake, config, logs)
     assert url == running_url(fake)
-    assert _starts(fake) == 1 and thalamus_handovers(fake, 0) == []
+    assert _starts(fake) == 1 and companion_handovers(fake, 0) == []
 
 
 def test_start_hands_the_include_to_a_running_one(fake, tmp_path):
@@ -308,7 +312,7 @@ def test_start_hands_the_include_to_a_running_one(fake, tmp_path):
     pid = _state(fake)["pid"]
     config = tmp_path / "spine.toml"
     assert start(fake, config, tmp_path / "logs") == url
-    assert thalamus_handovers(fake, 1) == [["app", "--include", str(config), "--no-browser"]]
+    assert companion_handovers(fake, 1) == [["app", "--include", str(config), "--no-browser"]]
     assert _starts(fake) == 1 and _state(fake)["pid"] == pid
     log = tmp_path / "logs" / LOG_NAME
     wait_until(lambda: "handed over" in log.read_text(encoding="utf-8"))
@@ -354,14 +358,14 @@ def test_stop_when_none_runs_does_nothing(fake):
 def test_stop_failure_carries_the_output(fake, tmp_path):
     start(fake, tmp_path / "spine.toml", tmp_path / "logs")
     _scenario(fake, fail_quit=True)
-    with pytest.raises(ThalamusError, match="fake thalamus: cannot quit"):
+    with pytest.raises(CompanionError, match="fake thalamus: cannot quit"):
         stop(fake)
 
 
 def test_stop_failure_without_output_names_the_exit_code(fake, tmp_path):
     start(fake, tmp_path / "spine.toml", tmp_path / "logs")
     _scenario(fake, silent_fail_quit=True)
-    with pytest.raises(ThalamusError) as exc:
+    with pytest.raises(CompanionError) as exc:
         stop(fake)
     assert str(exc.value) == "exit 3"
 
@@ -376,23 +380,78 @@ def test_start_in_background_is_starting_until_it_ended(monkeypatch, tmp_path, c
         began.set()
         release.wait(10)
         if outcome == "failed":
-            raise ThalamusError("fake thalamus: cannot start")
+            raise CompanionError("fake thalamus: cannot start")
         if outcome == "crashed":
             raise RuntimeError("boom")
         return "http://127.0.0.1:47300/start"
 
-    monkeypatch.setattr(thalamus, "start", ensure)
-    assert not thalamus.starting()
-    thalamus.start_in_background(tmp_path / EXE_NAME, tmp_path / "spine.toml", tmp_path)
-    assert thalamus.starting()                  # at once, before the thread ran
+    monkeypatch.setattr(THALAMUS, "start", ensure)
+    assert not THALAMUS.starting()
+    THALAMUS.start_in_background(tmp_path / EXE_NAME, tmp_path / "spine.toml", tmp_path)
+    assert THALAMUS.starting()                  # at once, before the thread ran
     assert began.wait(5)
     began_waiting = time.monotonic()
-    thalamus.wait_for_start(0.3)
-    assert time.monotonic() - began_waiting >= 0.25 and thalamus.starting()
+    THALAMUS.wait_for_start(0.3)
+    assert time.monotonic() - began_waiting >= 0.25 and THALAMUS.starting()
     release.set()
-    thalamus.wait_for_start(5)
-    assert not thalamus.starting()
+    THALAMUS.wait_for_start(5)
+    assert not THALAMUS.starting()
     warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
     assert warnings == {"started": [],
                         "failed": ["cannot start Thalamus: fake thalamus: cannot start"],
                         "crashed": ["cannot start Thalamus"]}[outcome]
+
+
+# --- the two apps -------------------------------------------------------------------------------
+
+def test_the_companions():
+    assert COMPANIONS == (THALAMUS, COLLICULUS)             # the order the pages show them in
+    assert [(app.key, app.title, app.command, app.log_name) for app in COMPANIONS] == [
+        ("thalamus", "Thalamus", "thalamus", "thalamus.log"),
+        ("colliculus", "Colliculus", "colli", "colliculus.log")]
+
+
+def test_colliculus_is_found_by_its_command(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    _program(tmp_path / "bin" / EXE_NAME)
+    beside = str(tmp_path / "bin" / "spine-app")
+    assert COLLICULUS.find(beside) is None                  # Thalamus alone is not Colliculus
+    own = _program(tmp_path / "bin" / ("colli.exe" if sys.platform == "win32" else "colli"))
+    assert COLLICULUS.find(beside) == own
+    monkeypatch.setenv("PATH", str(own.parent))
+    assert COLLICULUS.find(str(tmp_path / "elsewhere" / "spine-app")) == own
+
+
+def test_colliculus_starts_and_stops_beside_thalamus(fake_thalamus, fake_colliculus, tmp_path):
+    config, logs = tmp_path / "spine.toml", tmp_path / "logs"
+    start(fake_thalamus, config, logs)
+    url = COLLICULUS.start(fake_colliculus, config, logs)
+    assert _state(fake_colliculus)["argv"] == ["app", "--include", str(config), "--no-browser"]
+    assert url == COLLICULUS.running_url(fake_colliculus) != running_url(fake_thalamus)
+    assert "started" in (logs / "colliculus.log").read_text(encoding="utf-8")
+    assert COLLICULUS.stop(fake_colliculus) is True
+    assert COLLICULUS.running_url(fake_colliculus) is None
+    assert running_url(fake_thalamus) is not None
+
+
+def test_a_failure_names_its_app(monkeypatch, tmp_path, caplog):
+    def fails(*args):
+        raise CompanionError("fake colliculus: cannot start")
+
+    monkeypatch.setattr(COLLICULUS, "start", fails)
+    COLLICULUS.start_in_background(tmp_path / "colli", tmp_path / "spine.toml", tmp_path)
+    COLLICULUS.wait_for_start(5)
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == [
+        "cannot start Colliculus: fake colliculus: cannot start"]
+
+
+def test_one_start_does_not_mark_the_other(monkeypatch, tmp_path):
+    release = threading.Event()
+    monkeypatch.setattr(COLLICULUS, "start", lambda *args: release.wait(10))
+    COLLICULUS.start_in_background(tmp_path / "colli", tmp_path / "spine.toml", tmp_path)
+    assert COLLICULUS.starting() and not THALAMUS.starting()
+    THALAMUS.wait_for_start(5)                              # returns at once
+    assert COLLICULUS.starting()
+    release.set()
+    COLLICULUS.wait_for_start(5)
+    assert not COLLICULUS.starting()

@@ -20,7 +20,7 @@ from tests.app_html import (Node, disabled, english_page, fields, form, is_open,
                             notes, parse)
 from tests.app_settings_helpers import (HOME_WIKI, KEY, LLM, NO_USER, SOURCE,  # noqa: E402,F401
                                         TAGS, _batch_only, _blank_secret, _card, _enrich,
-                                        _enrich_toml, _help, _infos, inst, _no_thalamus, _ok, _page,
+                                        _enrich_toml, _help, _infos, inst, _no_companion, _ok, _page,
                                         _parsed, _raw, _summary_language, _tags, _text, _warns)
 from tests.helpers import AUTHOR_LINE, make_event               # noqa: E402
 from tests.wiki_helpers import write_wiki_settings              # noqa: E402

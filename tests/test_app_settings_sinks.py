@@ -28,7 +28,7 @@ from tests.app_settings_helpers import (CARDS, HKEY, HOME, HOME_WIKI, KEY, LLM, 
                                         TOKEN, WEB, _bank,
                                         _batch_only, _blank_secret, _card, complete, _edit, _enrich,
                                         _enrich_toml, _followed, _form_of, _forms, _help,
-                                        _home_toml, _infos, inst, _lines, _more, _no_thalamus, _ok,
+                                        _home_toml, _infos, inst, _lines, _more, _no_companion, _ok,
                                         _opened, _own_packs, _page, _parsed, _raw, _refusal, _row,
                                         _run, _states, _summary_form, _summary_hint,
                                         _summary_language, _tags, _text, _warns, _wiki)
@@ -1426,12 +1426,12 @@ def test_the_fields_are_explained(client, inst):
 
 def test_the_help_shows_one_paragraph_and_folds_the_rest(client, inst):
     # A card's help opens with what the form needs; the details fold under "Mehr dazu", closed.
-    # The help of the author, of the archive, of the backup and of Thalamus has no fold.
+    # The help of the author, of the archive, of the backup and of the companion apps has no fold.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     page = _page(client)
     for section in CARDS:
         help_ = _help(_card(page, section))
-        if section in ("author", "archive", "backup", "thalamus"):
+        if section in ("author", "archive", "backup", "thalamus", "colliculus"):
             assert help_.all("summary") == [], section
             continue
         more = _more(_card(page, section))

@@ -28,11 +28,11 @@ from tests.app_html import (Node, disabled, english_page, fields, form, is_open,
                             options, parse, posts_to)
 from tests.app_settings_helpers import (CARDS, COMPLETE, EXPORT, HKEY, HOME,  # noqa: E402,F401
                                         HOME_WIKI, KEY, LLM, NEEDS_AUTHOR, NEXT_LOCAL, NO_USER,
-                                        NOT_INSTALLED,
+                                        NOT_INSTALLED, COLLICULUS_NOT_INSTALLED,
                                         PARTS, SOURCE, TAGS, TEAM_WEB, TOKEN, WEB, _add, _bank,
                                         _card, complete, _edit, _enrich, _enrich_toml, _entry,
                                         _export_url, _fold, _followed, _form_of, _forms, _help,
-                                        _home_toml, _infos, inst, _manifest_file, _no_thalamus, _ok,
+                                        _home_toml, _infos, inst, _manifest_file, _no_companion, _ok,
                                         _opened, _own_packs, _page, _parsed, _path_field, _raw,
                                         _row, _run, _send_manifest, _source_rows, _states,
                                         _summary_form, _summary_hint, _summary_language, _tags,
@@ -51,8 +51,8 @@ def test_unconfigured_instance_opens_settings(client, inst):
     assert page.one("h2").text == "Einstellungen" and _card(page, "sources").one("h3").text \
         == "Quellen"
     first, *others = _infos(page)
-    # The wiki card's (no author yet: a wiki needs one) and the Thalamus card's.
-    assert others == [NEEDS_AUTHOR, NOT_INSTALLED]
+    # The wiki card's (no author yet: a wiki needs one) and those of the companion apps.
+    assert others == [NEEDS_AUTHOR, NOT_INSTALLED, COLLICULUS_NOT_INSTALLED]
     assert first.startswith("Zuerst eine Quelle eintragen Eine Quelle ist ein Weg, auf dem deine "
                             "Chats hereinkommen (claude.ai, Claude Code, …). Sobald eine "
                             "eingetragen ist,")
@@ -464,12 +464,12 @@ def test_an_app_table_the_app_cannot_use_is_said(client, inst):
     inst.config_path.write_text(SOURCE + "[app]\nfoo = 1\n", encoding="utf-8")
     [warning] = _warns(_page(client))
     assert warning.startswith("Der Abschnitt [app] der spine.toml lässt sich nicht verwenden")
-    assert ("[app]: unbekannte Schlüssel: foo; gültig: enrich_batch, port, summary_versions, "
-            "thalamus"
-            in warning)
+    assert ("[app]: unbekannte Schlüssel: foo; gültig: colliculus, enrich_batch, port, "
+            "summary_versions, thalamus" in warning)
     assert "lehnen die Formulare jede Änderung ab" in warning
     assert read_settings(inst).app_error \
-        == "[app]: unknown key(s): foo; valid: enrich_batch, port, summary_versions, thalamus"
+        == ("[app]: unknown key(s): foo; valid: colliculus, enrich_batch, port, "
+            "summary_versions, thalamus")
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert read_settings(inst).app_error is None
     assert "lehnen die Formulare jede Änderung ab" not in _page(client).text
@@ -477,9 +477,9 @@ def test_an_app_table_the_app_cannot_use_is_said(client, inst):
 
 @pytest.mark.parametrize("app_table, german, english", [
     ("[app]\nfoo = 1\n",
-     "[app]: unbekannte Schlüssel: foo; gültig: enrich_batch, port, summary_versions, "
-     "thalamus",
-     "[app]: unknown key(s): foo; valid: enrich_batch, port, summary_versions, thalamus"),
+     "[app]: unbekannte Schlüssel: foo; gültig: colliculus, enrich_batch, port, "
+     "summary_versions, thalamus",
+     "[app]: unknown key(s): foo; valid: colliculus, enrich_batch, port, summary_versions, thalamus"),
     ("[app]\nport = 80\n", "[app] port muss eine ganze Zahl von 1024 bis 65535 sein",
      "[app] port must be an integer from 1024 to 65535"),
     ("[app]\nenrich_batch = 0\n", "[app] enrich_batch muss eine ganze Zahl von 1 bis 10000 sein",
@@ -488,7 +488,9 @@ def test_an_app_table_the_app_cannot_use_is_said(client, inst):
      "[app] summary_versions muss eine ganze Zahl von 1 bis 100 sein",
      "[app] summary_versions must be an integer from 1 to 100"),
     ("[app]\nthalamus = 1\n", "[app] thalamus muss true oder false sein",
-     "[app] thalamus must be a boolean")])
+     "[app] thalamus must be a boolean"),
+    ("[app]\ncolliculus = 1\n", "[app] colliculus muss true oder false sein",
+     "[app] colliculus must be a boolean")])
 def test_the_app_table_s_error_shows_in_the_page_language(client, inst, app_table, german,
                                                           english):
     inst.config_path.write_text(SOURCE + app_table, encoding="utf-8")
@@ -512,11 +514,12 @@ def test_a_fresh_instance_opens_the_sources_only(client):
     assert _states(page) == {"sources": "keine", "archive": "aus", "tags": "keine",
                              "enrich": "nicht eingerichtet", "author": "kein Autor",
                              "wiki": "keine", "hindsight": "keine",
-                             "backup": BACKUP_STATE, "thalamus": "nicht installiert"}
+                             "backup": BACKUP_STATE, "thalamus": "nicht installiert",
+                             "colliculus": "nicht installiert"}
     # The head of each card, which shows while it is closed: its title and its state.
     assert [_fold(_card(page, card)).one("summary h3").text for card in CARDS] == [
         "Quellen", "Rohdaten archivieren", "Tags", "Sprachmodell", "Autor", "Wiki", "Hindsight",
-        "Sicherung", "Thalamus"]
+        "Sicherung", "Thalamus", "Colliculus"]
 
 
 def test_a_complete_instance_shows_every_card_closed_with_its_state(client, complete):
@@ -526,7 +529,8 @@ def test_a_complete_instance_shows_every_card_closed_with_its_state(client, comp
                              "enrich": "ExampleLLM", "author": AUTHOR,
                              "wiki": f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt in main",
                              "hindsight": "1 Bank", "backup": BACKUP_STATE,
-                             "thalamus": "nicht installiert"}
+                             "thalamus": "nicht installiert",
+                             "colliculus": "nicht installiert"}
 
 
 def test_the_state_lines(client, complete):
@@ -588,10 +592,10 @@ def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):
     summaries = page.all("summary")
     # "Ändern" and "… hinzufügen" (wiki, bank, source); "Anderer Ordner…"
     # (sources); "Mehr dazu" in every help but the author's, the
-    # archive's, the backup's and Thalamus'; what the sink forms share in the help of the page
+    # archive's, the backup's and the companion apps'; what the sink forms share in the help of the page
     # "Ziele"; the folded card "Alles neu zusammenfassen" (no card of CARDS); "Erweitert" in the
     # language model's form, and in the forms of the wiki and of a new one (with pages).
-    assert len(summaries) == len(CARDS) + 5 + 1 + len(CARDS) - 4 + 1 + 1 + 1 + 2
+    assert len(summaries) == len(CARDS) + 5 + 1 + len(CARDS) - 5 + 1 + 1 + 1 + 2
     for summary in summaries:
         text = summary.text
         assert "http" not in text and "made-up" not in text and "secrets/" not in text
@@ -727,7 +731,8 @@ def test_a_missing_key_alone_opens_no_card_but_the_state_says_so(client, complet
         "author": AUTHOR,
         "wiki": f"{HOME} (Arbeitskopie vorhanden) · veröffentlicht direkt in main · Token nicht gesetzt",
         "hindsight": "1 Bank · Schlüssel nicht gesetzt", "backup": BACKUP_STATE,
-        "thalamus": "nicht installiert"}
+        "thalamus": "nicht installiert",
+                             "colliculus": "nicht installiert"}
     assert "Schlüssel nicht gesetzt" in _card(page, "enrich").chips     # the chip in the row
     # With several, the line names those without one.
     with inst.config_path.open("a", encoding="utf-8") as fh:

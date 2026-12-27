@@ -222,8 +222,9 @@ BATCH_MESSAGE = "[app] enrich_batch must be an integer from 1 to 10000"
 def _fallback(config) -> str:
     """The error of read_app_settings for `config`, which falls back to the defaults."""
     settings = read_app_settings(config)
-    assert (settings.port, settings.enrich_batch, settings.summary_versions, settings.thalamus) \
-        == (47117, DEFAULT_ENRICH_BATCH, DEFAULT_SUMMARY_VERSIONS, False)
+    assert (settings.port, settings.enrich_batch, settings.summary_versions, settings.thalamus,
+            settings.colliculus) \
+        == (47117, DEFAULT_ENRICH_BATCH, DEFAULT_SUMMARY_VERSIONS, False, False)
     assert settings.error is not None
     return settings.error
 
@@ -237,7 +238,8 @@ def test_read_app_settings_falls_back_with_error(tmp_path):
     assert _fallback(config).startswith(f"invalid TOML in {config}: ")
     config.write_text("[app]\nfoo = 1\n", encoding="utf-8")
     assert _fallback(config) \
-        == "[app]: unknown key(s): foo; valid: enrich_batch, port, summary_versions, thalamus"
+        == ("[app]: unknown key(s): foo; valid: colliculus, enrich_batch, port, summary_versions, "
+            "thalamus")
     config.write_text("app = 5\n", encoding="utf-8")
     assert _fallback(config) == "[app] must be a table"
     # A spine.toml that cannot be read (here a folder) as well, naming the path.
@@ -266,7 +268,9 @@ def test_read_app_settings_errors_carry_their_codes_or_keys(tmp_path):
             ("[app]\nsummary_versions = 0\n", "config.integer_from_to",
              {"where": "[app]", "key": "summary_versions", "low": "1", "high": "100"}),
             ("[app]\nthalamus = 1\n", "config.not_a_boolean",
-             {"where": "[app]", "key": "thalamus"})):
+             {"where": "[app]", "key": "thalamus"}),
+            ("[app]\ncolliculus = 1\n", "config.not_a_boolean",
+             {"where": "[app]", "key": "colliculus"})):
         config.write_text(text, encoding="utf-8")
         assert [(m.code, m.params) for m in messages_of(_fallback(config))] == [(code, params)]
 

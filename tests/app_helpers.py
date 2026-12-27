@@ -1,6 +1,6 @@
 """What the app's tests (tests/test_app_*.py) share: the address the test client calls, the fake
-CLI, a bounded wait, the fixtures of a logged-in client and that of a fake Thalamus
-(fake_thalamus).
+CLI, a bounded wait, the fixtures of a logged-in client and those of a fake Thalamus and a fake
+Colliculus (fake_thalamus, fake_colliculus).
 
 The settings are four pages; settings_page reads the ones a test is about as one (a card is found
 wherever it stands).
@@ -21,12 +21,13 @@ import shutil
 import signal
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
 FAKE = Path(__file__).resolve().parent / "app_fake_spine.py"   # in place of `python -m spine`
-FAKE_THALAMUS = Path(__file__).resolve().parent / "app_fake_thalamus.py"  # of `thalamus app`
+FAKE_COMPANION = Path(__file__).resolve().parent / "app_fake_companion.py"  # of `thalamus app`
 TIMEOUT = 20.0
 PORT = 47117
 BASE = f"http://127.0.0.1:{PORT}"
@@ -155,18 +156,31 @@ def client(app, secret):
 
 @pytest.fixture
 def fake_thalamus(tmp_path):
-    """The launcher of a fake Thalamus (tests/app_fake_thalamus.py) in a folder of its own (the
-    fake keeps its state there); a fake still running at the end is asked to quit, then
-    killed."""
-    folder = tmp_path / "fake_thalamus"
+    """The launcher of a fake Thalamus (_fake_companion)."""
+    with _fake_companion(tmp_path / "fake_thalamus", "thalamus") as exe:
+        yield exe
+
+
+@pytest.fixture
+def fake_colliculus(tmp_path):
+    """The launcher of a fake Colliculus (_fake_companion)."""
+    with _fake_companion(tmp_path / "fake_colliculus", "colli") as exe:
+        yield exe
+
+
+@contextmanager
+def _fake_companion(folder: Path, command: str):
+    """The launcher `command` of a fake companion app (tests/app_fake_companion.py) in the new
+    `folder` of its own (the fake keeps its state there); a fake still running at the end is asked
+    to quit, then killed."""
     folder.mkdir()
-    script = folder / FAKE_THALAMUS.name
-    shutil.copy(FAKE_THALAMUS, script)
+    script = folder / FAKE_COMPANION.name
+    shutil.copy(FAKE_COMPANION, script)
     if sys.platform == "win32":
-        exe = folder / "thalamus.cmd"
+        exe = folder / f"{command}.cmd"
         exe.write_text(f'@"{sys.executable}" "{script}" %*\n', encoding="utf-8")
     else:
-        exe = folder / "thalamus"
+        exe = folder / command
         exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n',
                        encoding="utf-8")
         exe.chmod(0o755)
@@ -182,13 +196,13 @@ def fake_thalamus(tmp_path):
             os.kill(pid, signal.SIGKILL if hasattr(signal, "SIGKILL") else signal.SIGTERM)
 
 
-def thalamus_scenario(exe: Path, **scenario) -> None:
-    """The scenario of the fake Thalamus `exe` (fake_thalamus) from its next call on."""
-    (exe.parent / "fake_thalamus.json").write_text(json.dumps(scenario), encoding="utf-8")
+def companion_scenario(exe: Path, **scenario) -> None:
+    """The scenario of the fake companion app `exe` from its next call on."""
+    (exe.parent / "scenario.json").write_text(json.dumps(scenario), encoding="utf-8")
 
 
-def thalamus_handovers(exe: Path, count: int) -> list[list[str]]:
-    """The argv of each `app --include` the running fake Thalamus `exe` took over (it started no
+def companion_handovers(exe: Path, count: int) -> list[list[str]]:
+    """The argv of each `app --include` the running fake `exe` took over (it started no
     second one), once there are `count` of them: start() returns as soon as the running one
     answers, which may be before the process that hands over has written its line."""
     path = exe.parent / "handovers.log"

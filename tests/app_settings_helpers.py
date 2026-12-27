@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from spine_app import thalamus
+from spine_app.companions import COMPANIONS
 from spine_app.instance import open_instance
 from spine_app.queries.settings import read_settings
 from tests.app_helpers import BASE, OWN, SETTINGS_PARTS, settings_page, settings_raw
@@ -29,10 +29,11 @@ def inst(tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def _no_thalamus(monkeypatch):
-    """Thalamus is not installed (whatever this computer has), unless a test puts a fake in its
-    place (_thalamus_at)."""
-    monkeypatch.setattr(thalamus, "find_thalamus", lambda argv0=None: None)
+def _no_companion(monkeypatch):
+    """No companion app is installed (whatever this computer has), unless a test puts a fake in
+    its place."""
+    for app in COMPANIONS:
+        monkeypatch.setattr(app, "find", lambda argv0=None: None)
 
 
 # The pages of the settings, in the order of their tab bar.
@@ -275,7 +276,7 @@ def _bank(client, **fields):
 
 
 CARDS = ["sources", "archive", "tags", "enrich", "author", "wiki", "hindsight", "backup",
-         "thalamus"]
+         "thalamus", "colliculus"]
 
 
 HOME = "testpipelineinstall"
@@ -377,6 +378,7 @@ def _refusal(card: Node) -> str:
 
 
 NOT_INSTALLED = "Thalamus ist nicht installiert; installiere Spine mit Dr.Thimble neu."
+COLLICULUS_NOT_INSTALLED = NOT_INSTALLED.replace("Thalamus", "Colliculus")
 # The wiki card's note without an author (and its refusal of a wiki form).
 NEEDS_AUTHOR = ("Ein Wiki braucht einen Autor: Er steht in seinen Chat-Dateien und Commits und "
                 "ist der Maintainer eines neuen Wikis. Trag ihn zuerst im Abschnitt Autor ein.")
