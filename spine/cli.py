@@ -813,7 +813,8 @@ def _print_finish(details: dict) -> bool:
     that accepts no chats and left some out (`chats_not_accepted` above 0), one `NOTE:
     <wiki.chats_not_accepted>` line, a `NOTE: …` line for a `corrections_error` (Colliculus could
     not be asked, or an answer not be used: no failure, the next run asks again), then
-    the other values as `finish: key=value …`. A `publish_error` of the wiki's publish is a `PUBLISH FAILED: <error>` line. True if a page
+    the other values as `finish: key=value …`. A `publish_error` of the wiki's
+    publish is a `PUBLISH FAILED: <error>` line. True if a page
     failed, a facts file, the facts' routing or publishing did."""
     rest = dict(details)
     failures = rest.pop("page_failures", None) or []
