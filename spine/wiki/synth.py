@@ -571,7 +571,9 @@ class _Check:
         if refs and not cite:
             raise PageResultError(f"{where}: no source markers here")
         for ref in refs:
-            self._ref(ref, where)
+            # `corrections/x.md` may be a person's page without its `@`: put right below.
+            if self._page_ref(ref) is None:
+                self._ref(ref, where)
         if not cite:
             return value
         return _BARE.sub(lambda m: f"[{self._page_ref(m[1]) or m[1]}]", value)

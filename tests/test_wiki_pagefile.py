@@ -548,7 +548,8 @@ def test_shipped_schema_files_parse():
     assert schema["base"] == 2
     # INDEX.md is an index page like README.md for Thalamus' check: it is checked. A human page
     # may lie anywhere outside chats/, pages/ and _…: no notes/ any more.
-    assert schema["ignore"] == ["_meta/**", "_templates/**", "_facts/**", "SCHEMA.md"]
+    assert schema["ignore"] == ["_meta/**", "_templates/**", "_facts/**", "_corrections/**",
+                                "SCHEMA.md"]
     # The kind of a page comes from its author, not from its path: no types, no managed_by.
     assert "types" not in schema and "managed_by" not in schema
     assert schema["frontmatter"] == {

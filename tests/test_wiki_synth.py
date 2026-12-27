@@ -294,6 +294,15 @@ def test_a_fold_of_pages_only_is_one_call():
         "none")
 
 
+def test_a_page_below_corrections_without_its_at_sign_is_put_right():
+    # `corrections/ports.md` reads as a correction's ref; here it is a person's page.
+    reply = _page("@corrections/ports.md", overview="Ports [corrections/ports.md].")
+    client = FakeChatClient([json.dumps(reply)])
+    ((content, _),) = _fold(PageWriter(client, PAGE_PROMPT), None, {}, [],
+                            pages=[_human("corrections/ports.md")])
+    assert content.overview == "Ports [@corrections/ports.md]."
+
+
 def test_sources_list_chats_by_date_then_pages_by_path():
     sources = {"@zeta/z.md": _human("zeta/z.md", title="Z", author=None, updated=None),
                "2026/late": _record("2026/late", "2026-09-01", "Late", author="spine:karl"),

@@ -49,9 +49,11 @@ _TEXTS = ("name", "llm_language", "date", "none", "dormant")
 _KINDS = ("chats", "topics", "pages")
 # Optional since they came later: an own pack without them takes them from the shipped pack of its
 # id, else from the English one (_fallback). `page_from` has the field {date}; `years` names the
-# chats' year lists in README.md. `all_pages` is the title of INDEX.md and `as_of` ({date}) its
+# chats' year lists in README.md; `correction`, `decisions` and `dismissed` are the headings of a
+# correction Spine writes (corrections.take_answers). `all_pages` is the title of INDEX.md and `as_of` ({date}) its
 # date, `wiki_pages` the count of its pages, in a wiki that takes no chats (report.py).
-_OPTIONAL_TEXTS = ("page_from", "years", "all_pages", "as_of")
+_OPTIONAL_TEXTS = ("page_from", "years", "all_pages", "as_of", "correction", "decisions",
+                   "dismissed")
 _OPTIONAL_KINDS = ("missing", "checked", "agent_pages", "wiki_pages")
 _FALLBACK_PACK = "en"
 _FORMS = ("one", "other")
@@ -91,7 +93,7 @@ class LanguagePack:
     and for the chats' year lists, and per kind of count (chats, topics, pages, missing chats,
     checked pages, agent pages, the pages of a wiki that takes no chats) its singular and plural
     (`{count}`); `all_pages` and `as_of` (`{date}`) are the title and the date of INDEX.md in
-    such a wiki. Its hash leaves the counts out
+    such a wiki; `correction`, `decisions` and `dismissed` the headings of a correction. Its hash leaves the counts out
     (a mapping has none); equal packs still hash alike."""
     id: str
     name: str
@@ -111,6 +113,9 @@ class LanguagePack:
     counts: Mapping[str, tuple[str, str]] = field(hash=False)
     all_pages: str = "All pages"
     as_of: str = "As of {date}"
+    correction: str = "Correction"
+    decisions: str = "Decisions"
+    dismissed: str = "Not pursued further"
 
     def date(self, iso: str) -> str:
         """The day of `iso` in the pack's format: its first ten characters as date.fromisoformat
@@ -259,7 +264,8 @@ def _check(pack_id: str, folder: Path) -> LanguagePack:
         year=template("year.md", listing(YEAR_PLACEHOLDERS, YEAR_REQUIRED)),
         date_pattern=texts["date"], none=texts["none"], dormant=texts["dormant"],
         page_from=texts["page_from"], years=texts["years"], counts=MappingProxyType(counts),
-        all_pages=texts["all_pages"], as_of=texts["as_of"])
+        all_pages=texts["all_pages"], as_of=texts["as_of"], correction=texts["correction"],
+        decisions=texts["decisions"], dismissed=texts["dismissed"])
 
 
 def _fallback(pack_id: str) -> Path:
