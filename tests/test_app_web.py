@@ -40,7 +40,7 @@ from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED,  # noqa: E402
                                 NOTE_NOT_WRITTEN, NOTE_OFF, NOTE_RAISED)
 from spine_app.web import create_app                            # noqa: E402
 from spine_app.web.filters import local_time                    # noqa: E402
-from spine_app.web.overview import run_starts, runs_now                     # noqa: E402
+from spine_app.web.overview import _companion_row, run_starts, runs_now                  # noqa: E402
 from spine_app.web.run_panel import (RUN_LINES, run_bar, run_context,  # noqa: E402
                                      run_hints)
 from spine_app.web.security import cookie_name                  # noqa: E402
@@ -1104,6 +1104,21 @@ def test_thalamus_card_while_the_app_starts_it(client, inst, secret, thalamus_ca
     card = _thalamus_card(english_page(client.get(f"{BASE}/")))
     assert card.one(".d").text == "Thalamus is not running or does not answer."
     assert card.get("hx-get") is None
+
+
+def test_a_start_that_ends_while_the_row_asks_still_counts(monkeypatch, tmp_path):
+    # The companion comes up, and Spine's own start of it ends, just after it was asked for its URL: the
+    # row says "starting" and asks again. Asked the other way round it would offer "Start" for good.
+    under_way = [True]
+
+    def not_yet(exe):
+        under_way.clear()
+
+    monkeypatch.setattr(THALAMUS, "find", lambda: tmp_path / "thalamus")
+    monkeypatch.setattr(THALAMUS, "starting", lambda: bool(under_way))
+    monkeypatch.setattr(THALAMUS, "running_url", not_yet)
+    row = _companion_row(THALAMUS)
+    assert row["url"] is None and row["starting"]
 
 
 def test_thalamus_route_waits_for_the_apps_start(client, inst, secret, thalamus_calls,

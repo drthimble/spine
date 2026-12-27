@@ -100,9 +100,10 @@ def _companion_row(app: Companion) -> dict:
     whether Spine's own start of it has not ended yet (`starting`: the row says so instead of
     offering "Start", and asks again until it has ended)."""
     exe = app.find()
+    # Asked before the URL: a start that ends in between has the row ask again, not offer "Start".
+    starting = exe is not None and app.starting()
     return {"app": app, "installed": exe is not None,
-            "url": app.running_url(exe) if exe is not None else None,
-            "starting": exe is not None and app.starting()}
+            "url": app.running_url(exe) if exe is not None else None, "starting": starting}
 
 
 def companions_nav() -> list[Companion]:
