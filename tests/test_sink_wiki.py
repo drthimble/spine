@@ -1,6 +1,7 @@
 """The wiki sink over a real log: chat files per chat, then the pages, index, year lists, mapping,
 review and schema files and one commit per run; regenerate, relabel, rewrite and delete (spec
 §5.5)."""
+import dataclasses
 import json
 import os
 import re
@@ -1160,6 +1161,22 @@ def test_rewrite_skips_a_grown_chat(wiki):
         assert (details["chats_rewritten"], details["rewrite_skipped"]) == (0, 1)
         assert seen == [(1, 1, doc, "skipped")]
         assert wiki.text(path) == before
+
+
+def test_rewrite_skips_a_result_from_before_the_users_questions(wiki):
+    """A result of ENRICH_VERSION 7 has no `user_questions`: the chat's file stays as it is
+    until the chat is summarized anew."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    before = (wiki.repo / path).read_bytes()
+    old = wiki.enrich(doc, "ai/x", title="Older", version=ENRICH_VERSION - 1)
+    result = {key: value for key, value in old.result.items() if key != "user_questions"}
+    wiki.store.put(dataclasses.replace(old, result=result))
+    details = wiki.sink.rewrite(wiki.log.events_for_document)
+    assert (details["chats_rewritten"], details["rewrite_skipped"]) == (0, 1)
+    assert (wiki.repo / path).read_bytes() == before
 
 
 def test_rewrite_skips_a_moved_file_and_a_chat_without_events(wiki):

@@ -6,6 +6,10 @@ $source · $chat_date
 
 $summary
 
+## User questions
+
+$user_questions
+
 ## Decisions
 
 $decisions

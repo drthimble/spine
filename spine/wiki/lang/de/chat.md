@@ -6,6 +6,10 @@ $source · $chat_date
 
 $summary
 
+## Fragen des Nutzers
+
+$user_questions
+
 ## Entscheidungen
 
 $decisions
