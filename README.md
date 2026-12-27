@@ -154,7 +154,7 @@ the file `--config` names; `--db` overrides the database.
 
 ```bash
 uv sync --locked --extra app
-uv run --extra app --with pytest pytest -q
+uv run --extra app pytest -q
 uvx ruff check
 ```
 

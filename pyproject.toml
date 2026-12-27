@@ -62,6 +62,10 @@ spine = "spine.cli:main"
 [project.gui-scripts]
 spine-app = "spine_app.launcher:main"
 
+# What the tests need, at the versions of uv.lock; no install of Spine gets it.
+[dependency-groups]
+dev = ["pytest>=8.3", "pytest-xdist>=3.6"]
+
 # Two packages ship, spine (the core) and spine_app (the local app), each with all its files: the
 # code, the prompts, the templates, the wiki's language packs, the app's static files and texts.
 [tool.hatch.build.targets.wheel]

@@ -43,7 +43,7 @@ jobs:
       - name: Install the locked versions
         run: uv sync --locked --extra app
       - name: Tests
-        run: uv run --locked --extra app --with pytest --with pytest-xdist pytest -q -n auto
+        run: uv run --locked --extra app pytest -q -n auto
 
   lint:
     runs-on: ubuntu-latest

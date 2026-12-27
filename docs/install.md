@@ -56,11 +56,11 @@ update the dependencies, run `uv lock --upgrade`, run the tests and commit `uv.l
 **The tests:**
 
 ```bash
-uv run --extra app --with pytest pytest -q
+uv run --extra app pytest -q -n auto
 ```
 
-Without `--extra app` the app's tests are skipped; `--with pytest` brings pytest, which the
-project does not list.
+Without `--extra app` the app's tests are skipped. pytest comes with the `dev` group of
+`pyproject.toml`, at the version in `uv.lock`; `-n auto` spreads the tests over the processors.
 
 **Without uv**, `pip install '.[app]'` in a Python 3.14 environment installs both commands. pip
 does not read `uv.lock`: it takes the newest versions `pyproject.toml` allows.
