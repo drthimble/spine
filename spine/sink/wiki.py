@@ -56,7 +56,8 @@ from spine.wiki.chatfile import (READ_ERRORS, ChatFile, ChatNotDeliverable, Chat
                                  chat_head, chat_labels, chat_paths, home_chat_file, is_theirs,
                                  keep_split_labels, not_deliverable, relabel_chats,
                                  render_chat_file, rewrite_topics, scan_chats)
-from spine.wiki.corrections import Answer, own_files, take_answers
+from spine.wiki.corrections import (Answer, deleted_files, own_files, take_answers,
+                                     untracked_files)
 from spine.wiki.frontmatter import front_matter_end, parse_front_matter
 from spine.wiki.git import Author, WikiRepoError
 from spine.wiki.pagefile import SCHEMA_MD, render_wiki_schema
@@ -505,7 +506,9 @@ class WikiSink:
         (_sync_from_home, with `home`), run the facts step (_facts_step), take over the answers
         from Colliculus (_take_answers), then the page step, the derived files and one commit
         `spine: <chats>; …` that takes the facts file along, the corrections Spine wrote
-        (corrections.own_files) and those a split gave another topic (PagesReport.corrections).
+        (corrections.own_files), those of them a person deleted (deleted_files) and those a split
+        gave another topic (PagesReport.corrections). One by hand that a page cites and git does
+        not have is a problem in review.md: its person commits it.
         Without a page setup only the chats are committed (_commit_chats). Returns the chat
         counts (_chats), the wiki's and the page step's counts and LLM calls, `committed`,
         `page_failures` ("<topic>: <reason>", coded), `foreign` (_foreign_paths), the details of
@@ -522,6 +525,11 @@ class WikiSink:
             state = read_state(root, self.rules, today)
             report, state = update_pages(root, state, self.rules, self.pages, today=today,
                                          force=force, link_lists=self.accepts_chats)
+            corrections = sorted({*own_files(root), *deleted_files(root), *report.corrections})
+            # A page links them, so the others would get a dead link.
+            report.problems = sorted([*report.problems, *(
+                f"{path}: a topic page cites it, but git does not have it; commit it"
+                for path in set(report.cited) & set(untracked_files(root)) - set(corrections))])
             foreign = self._foreign_paths(report)
             readmes = self._write_derived(root, state, report)
             model = state.model
@@ -533,8 +541,7 @@ class WikiSink:
                        f"{candidates} candidates")
             committed = commit_all(root, message, author=self._commit_author,
                                    pages=[*self._topic_pages(root, report), *readmes],
-                                   own=[*self._own_files(), *own_files(root),
-                                        *report.corrections])
+                                   own=[*self._own_files(), *corrections])
             tally = report.tally
             details = {**counts, "chats": len(state.chats),
                        "unreadable": len(state.unreadable), "topics": topics,
@@ -592,14 +599,22 @@ class WikiSink:
     def _take_answers(self, root: Path) -> dict:
         """Ask Colliculus (`answers`) and write a correction for each new answer about this wiki
         (corrections.take_answers): {"corrections": the number written}, {} when nobody is asked.
+        The answers that cannot be used are counted and named in `corrections_error`.
         Only a run that builds the pages asks, so only the maintainer's: an answer without a text
         takes the entry off the page for everybody. A failure never stops the run: it is
         `corrections_error`, the reason, and the next run asks again."""
         if self._answers is None:
             return {}
+        skipped: list[str] = []
         try:
-            return {"corrections": take_answers(root, self._answers().get(self.name, ()),
-                                                author=self._author, pack=self.pages.pack)}
+            details = {"corrections": take_answers(
+                root, self._answers().get(self.name, ()), author=self._author,
+                pack=self.pages.pack, skipped=skipped)}
+            if skipped:
+                more = "; …" if len(skipped) > 5 else ""
+                details["corrections_error"] = (
+                    f"{len(skipped)} left out ({'; '.join(skipped[:5])}{more})")
+            return details
         except ColliculusError as exc:
             return {"corrections_error": str(exc)}
         except OSError as exc:

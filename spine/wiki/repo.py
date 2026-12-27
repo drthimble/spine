@@ -26,7 +26,7 @@ from spine.wiki.git import WikiRepoError
 # free folders: commit_all takes them from its caller.
 WIKI_PATHS = (":(glob)chats/**/*.md", "README.md", "INDEX.md", "_meta/mapping.toml",
               "_meta/review.md", "_meta/candidates.md", ":(glob)_meta/pages/**/*.json",
-              "_meta/paths.toml", "SCHEMA.md", "wiki-schema.toml")
+              "_meta/paths.toml", "_meta/set-aside.json", "SCHEMA.md", "wiki-schema.toml")
 # The chat files of WIKI_PATHS, and a year list among them (spine's, without an `author`).
 _CHATS = ":(glob)chats/**/*.md"
 _YEAR_LIST = re.compile(r"chats/[0-9]{4}/README\.md")

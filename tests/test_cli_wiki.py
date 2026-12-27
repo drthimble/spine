@@ -1404,13 +1404,13 @@ def test_answers_from_colliculus_become_corrections_of_the_run(tmp_path, monkeyp
         monkeypatch.setattr(colliculus, "run_corrections", call)
 
     entry = {"id": "q-7f3k", "wiki": "wiki", "topic": _TOPIC, "subject": "Layers",
-             "sources": [_ref(doc)], "date": "2026-12-27T22:36:18+01:00", "text": "One layer."}
+             "sources": [_ref(doc)], "date": "2026-08-27T22:36:18+01:00", "text": "One layer."}
     corrections(entry, {**entry, "id": "q-2", "wiki": "team"})
     assert main(["sync", "--config", str(cfg)]) == 0 and asked == []
 
     with cfg.open("a", encoding="utf-8") as file:
         file.write("\n[app]\ncolliculus = true\n")
-    ref = "corrections/2026-12-27-colliculus-7f3k"
+    ref = "corrections/2026-08-27-colliculus-7f3k"
     (repo / "_corrections").mkdir()
     (repo / "_corrections" / "by-hand.md").write_text("x\n", encoding="utf-8")
     llm.replies = [page_reply(_TOPIC, _ref(doc), ref)]
@@ -1418,7 +1418,7 @@ def test_answers_from_colliculus_become_corrections_of_the_run(tmp_path, monkeyp
     assert runs(db)[0].details["sinks"]["wiki"]["finish"]["corrections"] == 1
     assert f"_{ref}.md" in committed_files(repo)
     assert git(repo, "status", "--porcelain").stdout.split() == ["??", "_corrections/by-hand.md"]
-    assert "(../_corrections/2026-12-27-colliculus-7f3k.md)" in (
+    assert "(../_corrections/2026-08-27-colliculus-7f3k.md)" in (
         repo / page_file(repo, _TOPIC)).read_text(encoding="utf-8")
 
     def fails() -> bytes:
@@ -1426,7 +1426,7 @@ def test_answers_from_colliculus_become_corrections_of_the_run(tmp_path, monkeyp
     monkeypatch.setattr(colliculus, "run_corrections", fails)
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 0
-    assert ("  NOTE: the answers from Colliculus were not taken over: no answer"
+    assert ("  NOTE: not all answers from Colliculus were taken over: no answer"
             in capsys.readouterr().out.splitlines())
     assert runs(db)[0].details["sinks"]["wiki"]["finish"]["corrections_error"] == "no answer"
 

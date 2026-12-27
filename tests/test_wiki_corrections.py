@@ -2,6 +2,7 @@
 page step reads them as chats of their topics; one that only sets a contradiction aside is done in
 code, without the LLM."""
 import json
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -70,7 +71,7 @@ def test_scan_reads_what_people_type(tmp_path):
     ({"chat_date": None}, "shed", "no date"),
     ({"chat_date": "soon"}, "2026-01-25-shed", "chat_date"),
     ({"topics": None}, "2026-01-25-shed", "topics"),
-    ({"topics": ["shed"]}, "2026-01-25-shed", "topics"),
+    ({"topics": ["shed?"]}, "2026-01-25-shed", "topics"),
     ({}, "2026-01-25 shed", "file name"),
 ])
 def test_one_that_cannot_be_used_is_named(tmp_path, front, name, why):
@@ -103,7 +104,7 @@ def test_a_time_is_put_in_utc_and_a_date_stands_at_the_end_of_its_day(tmp_path):
 
 @pytest.mark.parametrize("front, text, why", [
     ({"dismissed": "maybe"}, "x", "dismissed"),
-    ({"dismissed": True, "title": None}, "x", "neither conflict nor title"),
+    ({"dismissed": True, "title": None, "conflict": ["2026/a", "2026/b"]}, "x", "title"),
     ({"dismissed": True, "conflict": "2026/a"}, "x", "conflict"),
 ])
 def test_a_note_meant_to_set_aside_never_becomes_a_chat(tmp_path, front, text, why):
@@ -256,9 +257,59 @@ def test_setting_aside_takes_the_entry_off_without_a_call(tmp_path):
 def test_it_stays_away_when_the_page_is_rebuilt_reworded_and_split(tmp_path):
     a, b, c = refs = chats(tmp_path, "s", T)
     correction(tmp_path, dismissed=True, conflict=[a, b])
-    bot = PageBot(script={T: [reply(*refs, conflicts=[("Warmth in the shed", a, b, c)])]})
+    bot = PageBot(script={T: [reply(*refs, conflicts=[("Is the heating on", a, b, c)])]})
     run(tmp_path, bot)
     assert data(tmp_path).content.conflicts == ()
+
+
+def subjects(root, topic=T):
+    return [x.subject for x in data(root, topic).content.conflicts]
+
+
+def test_only_the_named_one_of_several_goes_and_the_others_stay(tmp_path):
+    a, b, c = refs = chats(tmp_path, "s", T)
+    three = [("Glue", a, b), ("Heating the shed", a, b), ("Costs of heating the shed", a, b)]
+    bot = PageBot(script={T: [reply(*refs, conflicts=three), reply(*refs, conflicts=three)]})
+    run(tmp_path, bot)
+    correction(tmp_path, title="Heating the shed", dismissed=True, conflict=[a, b])
+    left = ["Glue", "Costs of heating the shed"]
+    for _ in range(3):
+        run(tmp_path, bot)
+        assert subjects(tmp_path) == left
+    run(tmp_path, bot, force=[T])
+    assert subjects(tmp_path) == left
+    run(tmp_path, bot)
+    assert subjects(tmp_path) == left
+
+
+def test_without_a_common_word_or_in_doubt_the_entry_stays(tmp_path):
+    a, b, _ = refs = chats(tmp_path, "s", T)
+    correction(tmp_path, title="Heating", dismissed=True, conflict=[a, b])
+    unsure = [("Glue", a, b), ("Heating left", a, b), ("Heating right", a, b)]
+    run(tmp_path, PageBot(script={T: [reply(*refs, conflicts=unsure)]}))
+    assert subjects(tmp_path) == ["Glue", "Heating left", "Heating right"]
+
+
+def test_two_notes_about_one_entry_take_off_one(tmp_path):
+    a, b, _ = refs = chats(tmp_path, "s", T)
+    for name in ("2026-01-25-x", "2026-01-26-x"):
+        correction(tmp_path, name, dismissed=True, conflict=[a, b])
+    bot = PageBot(script={T: [reply(*refs, conflicts=[("Heating", a, b), ("Heating costs", a, b)])]})
+    run(tmp_path, bot)
+    run(tmp_path, bot)
+    assert subjects(tmp_path) == ["Heating costs"]
+
+
+def test_an_entry_set_aside_is_never_on_disk(tmp_path, monkeypatch):
+    from spine.wiki import pages
+    a, b, _ = refs = chats(tmp_path, "s", T)
+    correction(tmp_path, dismissed=True, conflict=[a, b])
+    seen = []
+    real = pages.dump_page_data
+    monkeypatch.setattr(pages, "dump_page_data", lambda data: (
+        seen.append(len(data.content.conflicts)), real(data))[1])
+    run(tmp_path, PageBot(script={T: [reply(*refs, conflicts=[("Heating", a, b)])]}))
+    assert seen and set(seen) == {0}
 
 
 def test_the_llm_no_longer_sees_an_entry_set_aside(tmp_path):
@@ -296,12 +347,61 @@ def test_by_hand_the_subject_is_enough(tmp_path):
     assert [x.subject for x in data(tmp_path).content.conflicts] == ["Glue"]
 
 
+def test_one_for_a_day_to_come_waits_for_it(tmp_path):
+    chats(tmp_path, "s", T)
+    ref = correction(tmp_path)
+    bot = PageBot()
+    run(tmp_path, bot)
+    correction(tmp_path, chat_date="2027-01-01")
+    report, _ = run(tmp_path, bot)
+    assert ref not in data(tmp_path).sources and data(tmp_path).reason == "source removed"
+    assert any(path_of(ref) in line and "2027-01-01" in line for line in report.problems)
+    run(tmp_path, bot, today="2027-01-01")
+    assert ref in data(tmp_path).sources
+
+
+def test_a_page_of_one_segment_takes_one_too(tmp_path):
+    (tmp_path / "note.md").write_text('---\nauthor: "agent:x"\ntags: ["home"]\n---\n# Note\n',
+                                      encoding="utf-8")
+    take_answers(tmp_path, [answer(topic="home")], author="Ada", pack=GERMAN)
+    run(tmp_path, PageBot())
+    assert "corrections/2026-02-01-colliculus-7f3k" in data(tmp_path, "home").sources
+
+
 # --- answers taken over ---
 
 def answer(**kw) -> Answer:
     return Answer(**{"id": "q-7f3k", "topic": T, "subject": "Heating",
                      "sources": ("2026/s1", "2026/s2"), "date": "2026-02-01T10:00:00+01:00",
                      "text": "The shed is\nnot heated.", **kw})
+
+
+def test_a_newer_answer_is_one_more_file(tmp_path):
+    folder = tmp_path / "_corrections"
+    take_answers(tmp_path, [answer()], author="Ada", pack=GERMAN)
+    first = folder / "2026-02-01-colliculus-7f3k.md"
+    first.write_text(first.read_text("utf-8") + "\nBy hand.\n", encoding="utf-8")
+    old = first.read_bytes()
+    again = [answer(date="2026-02-01T09:30:00+00:00", text=None),
+             answer(date="2026-02-01T12:00:00+01:00", text="Heated."), answer()]
+    assert take_answers(tmp_path, again, author="Ada", pack=GERMAN) == 2
+    assert take_answers(tmp_path, again, author="Ada", pack=GERMAN) == 0
+    # The same moment in another time zone, and an older one, are nothing new.
+    known = [answer(date="2026-02-01T11:00:00+00:00"), answer(date="2026-01-31")]
+    assert take_answers(tmp_path, known, author="Ada", pack=GERMAN) == 0
+    assert sorted(file.name for file in folder.iterdir()) == [
+        "2026-02-01-colliculus-7f3k-2.md", "2026-02-01-colliculus-7f3k-3.md", first.name]
+    assert first.read_bytes() == old and len(own_files(tmp_path)) == 3
+
+
+def test_an_answer_from_the_future_is_dated_now_and_taken_once(tmp_path):
+    now = datetime(2026, 2, 1, 12, tzinfo=UTC)
+    ahead = [answer(date="2026-02-02T10:00:00+01:00")]
+    assert take_answers(tmp_path, ahead, author="Ada", pack=GERMAN, now=now) == 1
+    (found,) = scan_corrections(tmp_path, today="2026-02-01").records
+    assert found.chat_date == "2026-02-01T12:00:00+00:00"
+    assert take_answers(tmp_path, ahead, author="Ada", pack=GERMAN,
+                        now=now + timedelta(hours=1)) == 0
 
 
 def test_an_answer_becomes_a_file_once(tmp_path):
@@ -313,8 +413,7 @@ def test_an_answer_becomes_a_file_once(tmp_path):
     (found,) = scan_corrections(tmp_path).records
     assert (found.labels, found.title) == ((T,), "Heating")
     file.write_text(text + "\nBy hand.\n", encoding="utf-8")
-    assert take_answers(tmp_path, [answer(date="2026-02-09T10:00:00+01:00")], author="Ada",
-                        pack=GERMAN) == 0
+    assert take_answers(tmp_path, [answer()], author="Ada", pack=GERMAN) == 0
     assert "By hand." in file.read_text("utf-8")
     assert own_files(tmp_path) == ["_corrections/2026-02-01-colliculus-7f3k.md"]
 
@@ -340,8 +439,11 @@ def test_an_answer_cannot_write_front_matter_headings_or_a_path(tmp_path):
 
 def test_an_answer_with_what_no_file_can_hold(tmp_path):
     odd = answer(subject="Hea\x00ting \ud83d", sources=("2026/s1", "../x"))
-    assert take_answers(tmp_path, [odd, answer(id="q-2", topic="shed"), answer(id="q-3", date="soon"),
-                                   answer(id="q-4", text=" ")], author="Ada", pack=GERMAN) == 1
+    skipped = []
+    assert take_answers(tmp_path, [odd, answer(id="q-2", topic="shed?"),
+                                   answer(id="q-3", date="soon"), answer(id="q-4", text=" ")],
+                        author="Ada", pack=GERMAN, skipped=skipped) == 1
+    assert [line.split(":")[0] for line in skipped] == ["q-2", "q-3", "q-4"]
     (found,) = scan_corrections(tmp_path).records
     assert found.title == "Hea ting ?"
     assert 'conflict: ["2026/s1"]' in (tmp_path / found.path).read_text("utf-8")
@@ -373,6 +475,50 @@ def test_a_run_commits_what_spine_wrote_and_what_a_split_moved(tmp_path):
     assert [path for path in committed_files(repo) if path.startswith("_corrections/")] == [
         path_of(ref), "_corrections/2026-02-01-colliculus-7f3k.md"]
     assert git(repo, "status", "--porcelain").stdout.split() == ["??", mine]
+
+
+def _sink(repo, **kw):
+    return WikiSink(repo, enrichment_of=lambda chat_id: None, pages=page_setup(PageBot()),
+                    author=AUTHOR, today=lambda: "2026-03-01", **kw)
+
+
+@needs_git
+def test_a_deleted_file_of_spines_goes_with_the_run(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    chats(repo, "s", T)
+    take_answers(repo, [answer()], author="Ada", pack=GERMAN)
+    correction(repo)                                        # a person's, committed by them
+    git(repo, "add", "_corrections/2026-01-25-shed.md")
+    git(repo, "commit", "-q", "-m", "mine")
+    _sink(repo).finish()
+    for name in ("2026-02-01-colliculus-7f3k.md", "2026-01-25-shed.md"):
+        (repo / "_corrections" / name).unlink()
+    _sink(repo).finish()
+    assert "_corrections/2026-02-01-colliculus-7f3k.md" in committed_files(repo)
+    assert git(repo, "status", "--porcelain").stdout.split() == [
+        "D", "_corrections/2026-01-25-shed.md"]
+
+
+@needs_git
+def test_a_cited_file_that_is_not_committed_is_named(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    chats(repo, "s", T)
+    mine = path_of(correction(repo))
+    take_answers(repo, [answer()], author="Ada", pack=GERMAN)
+    _sink(repo).finish()
+    review = (repo / "_meta" / "review.md").read_text("utf-8")
+    assert f"{mine}: a topic page cites it" in review and "7f3k.md: a topic" not in review
+    git(repo, "add", mine)
+    git(repo, "commit", "-q", "-m", "mine")
+    _sink(repo).finish()
+    assert "cites it" not in (repo / "_meta" / "review.md").read_text("utf-8")
+
+
+@needs_git
+def test_answers_left_out_are_named(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    details = _sink(repo, answers=lambda: {"wiki": [answer(), answer(id="x")]}).finish()
+    assert details["corrections"] == 1 and "1 left out" in details["corrections_error"]
 
 
 @needs_git

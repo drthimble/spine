@@ -32,6 +32,7 @@ every human and agent page are checked (PagesReport.broken_links), never repaire
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
@@ -45,13 +46,13 @@ from spine.wiki.anchors import Slug
 from spine.wiki.authors import owned_by_spine
 from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, read_front_matter, rewrite_topics,
                                  split_labels)
-from spine.wiki.corrections import Corrections, Dismissal, scan_corrections, set_aside
+from spine.wiki.corrections import Corrections, scan_corrections, set_aside
 from spine.wiki.frontmatter import (FrontMatterError, parse_front_matter,
                                     parse_page_front_matter)
 from spine.wiki.language import LanguagePack
 from spine.wiki.pagefile import (Link, PageContent, PageContext, PageData, PageDataError,
                                  content_chars, data_path, dump_page_data,
-                                 is_correction_ref, parse_page_data, ref_of, render_link_page, render_page,
+                                 is_correction_ref, parse_page_data, path_of, ref_of, render_link_page, render_page,
                                  template_headings, validate_page)
 from spine.wiki.paths import (PATHS_FILE, Located, PathsFileError, creation_folder, load_paths,
                               locate, new_path, path_problem, render_paths)
@@ -66,6 +67,9 @@ from spine.wiki.state import WikiState, read_state
 from spine.wiki.synth import PageError, PageWriter, SourceChat, Splitter
 from spine.wiki.topics import ChatRecord, Rules, TopicsFile, canonical, normalize_label
 
+# What set_aside spares, for the next runs: topic -> title of the dismissal -> subjects. Only there
+# once a contradiction set aside had one like it beside it.
+SPARED_FILE = "_meta/set-aside.json"
 # `force` for every page the LLM writes (`spine wiki regen --all`).
 ALL = object()
 
@@ -146,8 +150,9 @@ class PagesReport:
     destination), `without_author`, `unreadable_pages` (path, reason), `loose` (human and agent
     pages without a valid tag), `deleted_paths` (topic pages deleted now), `moved_from` (kept
     paths a person moved a page away from), `pages` (every human and agent page, by path),
-    `indexes` (the folder lists Spine wrote: PageScan.indexes) and `corrections` (the paths of
-    the corrections whose `topics` a split rewrote, whoever wrote them)."""
+    `indexes` (the folder lists Spine wrote: PageScan.indexes), `corrections` (the paths of the
+    corrections whose `topics` a split rewrote, whoever wrote them) and `cited` (the paths of
+    those that are sources of a page)."""
     new: int = 0
     folded: int = 0
     rebuilt: int = 0
@@ -168,6 +173,7 @@ class PagesReport:
     pages: tuple[PageRecord, ...] = ()
     indexes: tuple[str, ...] = ()
     corrections: tuple[str, ...] = ()
+    cited: tuple[str, ...] = ()
 
 
 def update_pages(root: Path, state: WikiState, rules: Rules, setup: PageSetup, *, today: str,
@@ -232,6 +238,8 @@ class _Step:
         self.foreign: set[str] = set()
         # The corrections whose labels a split rewrote (by path).
         self.moved_corrections: set[str] = set()
+        # What is spared from being set aside, per page (SPARED_FILE).
+        self.spared: dict[str, dict[str, set[str]]] = {}
         # Where the pages lie (_scan, _locate): the pages of the repo, the human and agent
         # pages of every topic, Spine's files of every topic and the paths of paths.toml (both
         # by canonical topic id), where each page is written this run, the topics that rest,
@@ -267,7 +275,8 @@ class _Step:
             self.report.problems.append(
                 f"{topic}: not regenerated, a list of links has nothing to rebuild")
             self.progress(f"page {topic}: a list of links, nothing to rebuild")
-        # Before the LLM sees the pages, and again for what it wrote.
+        # Before the LLM sees the pages; what it writes is treated before it is saved (_fold).
+        self.spared = _read_spared(self.root)
         self._set_aside(view)
         self._fold_all(view, lambda topic: "command" if topic in forced else None)
         split = self._split_all(view)
@@ -284,7 +293,6 @@ class _Step:
                     self._save(view, dataclasses.replace(
                         data, split_checked=len(view.want.get(topic, {})), split_on=self.today,
                         split_into=into))
-        self._set_aside(view)
         self._delete_orphans(view)
         self._render(view)
         self._write_paths(view.pages)
@@ -296,6 +304,8 @@ class _Step:
         report.failures.sort(key=lambda failure: failure[0])
         report.foreign = tuple(sorted(self.foreign))
         report.corrections = tuple(sorted(self.moved_corrections))
+        report.cited = tuple(sorted({path_of(ref) for data in view.datas.values()
+                                     for ref in data.sources if is_correction_ref(ref)}))
         report.copies = tuple(sorted(self.copies))
         report.broken_links = self._broken_links()
         report.without_author = self.scan.without_author
@@ -431,7 +441,7 @@ class _Step:
                 self.report.problems.append(
                     f"{chat.path}: the file name does not fit chats/<year>/<name>.md; it is "
                     f"left out of the pages")
-        corrections = scan_corrections(self.root)
+        corrections = scan_corrections(self.root, self.today)
         self.report.problems += [f"{path}: {reason}" for path, reason in corrections.problems]
         view = _View(state, pages, datas, invalid, want, self.tagged, forms, corrections,
                      self._notes(corrections, state.topics, forms))
@@ -467,32 +477,46 @@ class _Step:
 
     def _set_aside(self, view: _View) -> None:
         """Take the contradictions a person set aside out of the data of every page the LLM
-        writes and save it: those a dismissal of the page's topic, or of one above or below it (a
-        split moves entries), covers (corrections.set_aside). Without a call to the LLM; on every
-        run, so an entry the LLM writes again goes again. A topic that rests is left."""
-        dismissed = [(found, {_canonical(normalize_label(label), view.state.topics)
-                              for label in found.labels})
-                     for found in view.corrections.dismissed]
-        if not dismissed:
-            return
-        records = [*view.state.chats, *view.corrections.records]
-        day_of = {ref: record.chat_date[:10] for record in records
-                  if (ref := _ref(record.path)) is not None}
-        day_of |= {page.ref: page.updated for page in self.scan.pages.values() if page.updated}
+        writes and save it (_aside), without a call to the LLM. A topic that rests is left."""
         for topic in view.pages:
             data = view.datas.get(topic)
             if view.forms[topic] != "llm" or data is None or topic in self.paused:
                 continue
-            mine: list[Dismissal] = [found for found, topics in dismissed
-                                     if any(_same_line(topic, other) for other in topics)]
-            left = set_aside(data.content.conflicts, mine, day_of)
-            if left == data.content.conflicts:
-                continue
             try:
-                self._save(view, dataclasses.replace(
-                    data, content=dataclasses.replace(data.content, conflicts=left)))
+                content = self._aside(view, topic, data.content)
+                if content != data.content:
+                    self._save(view, dataclasses.replace(data, content=content))
             except OSError as exc:
                 self._fail(topic, os_reason(exc))
+
+    def _aside(self, view: _View, topic: str, content: PageContent) -> PageContent:
+        """`content` of the page `topic` without the contradictions set aside by the dismissals
+        of its topic, or of one above or below it (a split moves entries): corrections.set_aside.
+        What that spares is kept in SPARED_FILE, written before the page data. An OSError from
+        writing it propagates."""
+        topics = view.state.topics
+        mine = [found for found in view.corrections.dismissed
+                if any(_same_line(topic, _canonical(normalize_label(label), topics))
+                       for label in found.labels)]
+        if not mine or not content.conflicts:
+            return content
+        day_of = {ref: record.chat_date[:10]
+                  for record in (*view.state.chats, *view.corrections.records)
+                  if (ref := _ref(record.path)) is not None}
+        day_of |= {page.ref: page.updated for page in self.scan.pages.values() if page.updated}
+        before: dict[str, set[str]] = {}
+        for other, spared in self.spared.items():
+            if _same_line(topic, other):
+                for title, subjects in spared.items():
+                    before.setdefault(title, set()).update(subjects)
+        left, after = set_aside(content.conflicts, mine, day_of, before)
+        if after != before:
+            self.spared[topic] = after
+            write_file(self.root / SPARED_FILE, json.dumps(
+                {page: {title: sorted(subjects) for title, subjects in sorted(spared.items())}
+                 for page, spared in sorted(self.spared.items())},
+                ensure_ascii=False, indent=1) + "\n", repo=self.root)
+        return dataclasses.replace(content, conflicts=left)
 
     def _form(self, topic: str, chats: int) -> str:
         """The form of the page of `topic`, into which `chats` chats flow (plan.page_form)."""
@@ -547,7 +571,8 @@ class _Step:
 
         def checkpoint(content: PageContent, folded: tuple[str, ...]) -> None:
             # A rebuild is dated by its first batch; a fold keeps the date and counts its
-            # chats and pages.
+            # chats and pages. An entry a person set aside is never on disk.
+            content = self._aside(view, topic, content)
             sources = {**base, **{ref: record(ref).body_fp for ref in folded}}
             if rebuild:
                 dated = (self.today, action.reason, 0)
@@ -938,6 +963,16 @@ def _canonical(topic: str, topics: TopicsFile) -> str:
     """Where the topic `topic` lives now: a topic path through topics.toml (canonical), one
     segment as it is (only tags make those)."""
     return canonical(topic, topics) if "/" in topic else topic
+
+
+def _read_spared(root: Path) -> dict[str, dict[str, set[str]]]:
+    """SPARED_FILE; empty without one, or with one that cannot be read or is none."""
+    try:
+        data = json.loads(read_wiki_file(root, root / SPARED_FILE))
+        return {topic: {title: {str(subject) for subject in subjects}
+                        for title, subjects in titles.items()} for topic, titles in data.items()}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
 
 
 def _same_line(a: str, b: str) -> bool:

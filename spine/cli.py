@@ -812,8 +812,8 @@ def _print_finish(details: dict) -> bool:
     (a wiki's file a human adopted or whose front matter cannot be read: no failure) and, for a wiki
     that accepts no chats and left some out (`chats_not_accepted` above 0), one `NOTE:
     <wiki.chats_not_accepted>` line, a `NOTE: …` line for a `corrections_error` (Colliculus could
-    not be asked: no failure, the next run asks again), then the other values as `finish: key=value …`. A
-    `publish_error` of the wiki's publish is a `PUBLISH FAILED: <error>` line. True if a page
+    not be asked, or an answer not be used: no failure, the next run asks again), then
+    the other values as `finish: key=value …`. A `publish_error` of the wiki's publish is a `PUBLISH FAILED: <error>` line. True if a page
     failed, a facts file, the facts' routing or publishing did."""
     rest = dict(details)
     failures = rest.pop("page_failures", None) or []
@@ -841,7 +841,7 @@ def _print_finish(details: dict) -> bool:
         refused = Message("wiki.chats_not_accepted", {"chats": not_accepted})
         say(coded(f"  NOTE: {refused.text}", refused))
     if corrections_error is not None:
-        print(f"  NOTE: the answers from Colliculus were not taken over: {corrections_error}")
+        print(f"  NOTE: not all answers from Colliculus were taken over: {corrections_error}")
     print("  finish: " + " ".join(f"{k}={v}" for k, v in rest.items()))
     if error is not None:
         print(f"  PUBLISH FAILED: {error}")

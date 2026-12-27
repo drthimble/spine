@@ -7,18 +7,22 @@ A correction is no chat of the wiki: it promotes no topic, stands in no list and
 The folder starts with `_`, so neither Spine nor Thalamus takes a file in it for a person's page."""
 from __future__ import annotations
 
+import os
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+import unicodedata
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from itertools import count
 from pathlib import Path
 
-from spine.enrich.schema import TOPIC_PATH
+from spine.enrich.schema import is_topic_id
 from spine.errtext import os_reason
+from spine.wiki import git
 from spine.wiki.chatfile import READ_ERRORS, body_of, fingerprint, front_matter_line, one_line
 from spine.wiki.frontmatter import parse_page_front_matter
 from spine.wiki.language import LanguagePack
-from spine.wiki.pagefile import CONTROL, SOURCE_REF, Conflict, ref_of
+from spine.wiki.pagefile import CITE, CONTROL, SOURCE_REF, Conflict, ref_of
 from spine.wiki.repo import LinkedFileError, first_link, read_wiki_file, write_file
 from spine.wiki.topics import ChatRecord, normalize_label
 
@@ -26,52 +30,64 @@ FOLDER = "_corrections"
 # The `chat_id` of a file Spine wrote: this and the id of the answer in Colliculus.
 _ID_PREFIX = "colliculus:"
 _ANSWER_ID = re.compile(r"q-([a-z0-9]+)")
-_ANSWER_FILE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}-colliculus-([a-z0-9]+)\.md")
+_ANSWER_FILE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}-colliculus-([a-z0-9]+)(?:-[0-9]+)?\.md")
 # The date a file name may start with, for a file without `chat_date`.
 _NAME_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?![0-9])")
 # A date without a time stands after that day's chats.
 _END_OF_DAY = "T23:59:59"
+# The moment of a file whose date cannot be read: no answer is newer.
+_NEVER_OLDER = datetime.max.replace(tzinfo=UTC)
+# The front matter key with an answer's own date, where that lay ahead when it was taken over.
+_ANSWERED = "answered"
+# How alike a contradiction and a dismissal are (Dismissal.likeness).
+Likeness = tuple[bool, int, bool, int]
 
 
 @dataclass(frozen=True)
 class Dismissal:
     """A correction that only sets a contradiction aside: its path, its topic labels as written,
-    the sources of the entry it names (`conflict`; none: `title` is the entry's subject) and its
-    date as a chat's (`chat_date`)."""
+    the sources of the entry it names (`conflict`; may be none), its `title`, the entry's subject,
+    and its date as a chat's (`chat_date`)."""
     path: str
     labels: tuple[str, ...]
     refs: frozenset[str]
     title: str
     chat_date: str
 
-    def covers(self, conflict: Conflict, day_of: Mapping[str, str]) -> bool:
-        """Whether it sets `conflict` aside: it names the same sources or at least two of them,
-        or, naming none, its title is the subject (case and blanks ignored). Not when the
-        conflict has a source it does not name whose day (`day_of`: ref -> YYYY-MM-DD) is after
-        its own: then the matter is open again."""
+    def likeness(self, conflict: Conflict, day_of: Mapping[str, str]) -> Likeness | None:
+        """How surely `conflict` is the matter it sets aside, to compare (the same subject, the
+        words in common, the same sources, the sources in common); None when it is not. It is
+        when both the sources and the words fit: it names the same sources or at least two of
+        them, and its title is the subject (case and blanks ignored) or more than half of the
+        title's words that say something (_words) stand in the subject and the claims. Naming no
+        sources, only the same subject counts. Never when the conflict has a source it does not
+        name whose day (`day_of`: ref -> YYYY-MM-DD) is after its own: the matter is open
+        again."""
         refs = {ref for claim in conflict.claims for ref in claim.sources}
-        if self.refs:
-            if refs != self.refs and len(refs & self.refs) < 2:
-                return False
-        elif _subject(self.title) != _subject(conflict.subject):
-            return False
-        return all(day_of.get(ref, "") <= self.chat_date[:10] for ref in refs - self.refs)
+        same, common = subject_key(self.title) == subject_key(conflict.subject), refs & self.refs
+        if self.refs and refs != self.refs and len(common) < 2:
+            return None
+        if any(day_of.get(ref, "") > self.chat_date[:10] for ref in refs - self.refs):
+            return None
+        said = _words(" ".join([conflict.subject, *(claim.text for claim in conflict.claims)]))
+        words = {word for word in _words(self.title)
+                 if len(word) >= 4 or any(char.isdigit() for char in word)}
+        hits = sum(any(_alike(word, other) for other in said) for word in words)
+        if not same and (not self.refs or 2 * hits <= len(words)):
+            return None
+        return same, hits, refs == self.refs, len(common)
 
 
 @dataclass(frozen=True)
 class Corrections:
     """What scan_corrections found, each by path: `records`, the corrections the LLM gets, as
     chats; `dismissed`, those code settles; `problems` (path, reason), the files that cannot be
-    used, and the usable ones without an `author`."""
+    used, those for a day to come, and the usable ones without an `author`; `unusable`, the paths
+    of the first of these."""
     records: tuple[ChatRecord, ...] = ()
     dismissed: tuple[Dismissal, ...] = ()
     problems: tuple[tuple[str, str], ...] = ()
-
-    @property
-    def unusable(self) -> tuple[str, ...]:
-        """The paths of the files that are there but cannot be used."""
-        used = {found.path for found in (*self.records, *self.dismissed)}
-        return tuple(path for path, _ in self.problems if path not in used)
+    unusable: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -87,12 +103,13 @@ class Answer:
     text: str | None
 
 
-def scan_corrections(repo: Path) -> Corrections:
+def scan_corrections(repo: Path, today: str | None = None) -> Corrections:
     """Read the corrections of the wiki at `repo`: every `_corrections/*.md` but a `README.md`,
     by path. The front matter is read as people write it (parse_page_front_matter). Needed are a
-    file name a ref can hold (pagefile.CORRECTION_REF), `topics` (a list of topic paths), a date
+    file name a ref can hold (pagefile.CORRECTION_REF), `topics` (a list of topic ids), a date
     (`chat_date`, else the one the file name starts with; without a time the end of that day) and
-    a text; one that sets aside needs `conflict` or `title` instead of the text. A `chat_date`
+    a text; one that sets aside needs a `title` instead of the text. One dated after `today`
+    (YYYY-MM-DD) waits for its day: every chat until then would be older and rebuild the page. A `chat_date`
     with a time zone is put in UTC, as the chats' are, so that they sort together. The title is
     the file name without one, the `chat_id` the path. A symbolic link is never opened; it is
     named once, by the link. A reason never names a machine path."""
@@ -100,6 +117,7 @@ def scan_corrections(repo: Path) -> Corrections:
     records: list[ChatRecord] = []
     dismissed: list[Dismissal] = []
     problems: list[tuple[str, str]] = []
+    unusable: list[str] = []
     for path, file in _files(repo):
         try:
             text = read_wiki_file(repo, file)
@@ -108,67 +126,113 @@ def scan_corrections(repo: Path) -> Corrections:
             link = (first_link(repo, file) or path, str(exc))
             if link not in problems:
                 problems.append(link)
+            unusable.append(path)
             continue
         except (*READ_ERRORS, _Unusable) as exc:
             problems.append((path, os_reason(exc) if isinstance(exc, OSError) else str(exc)))
+            unusable.append(path)
             continue
         correction, author = found
+        if today is not None and correction.chat_date[:10] > today:
+            problems.append((path, f"dated {correction.chat_date[:10]}; not used before that day"))
+            continue
         if not author:
             problems.append((path, "no author; it counts all the same"))
         if isinstance(correction, Dismissal):
             dismissed.append(correction)
         else:
             records.append(correction)
-    return Corrections(tuple(records), tuple(dismissed), tuple(problems))
+    return Corrections(tuple(records), tuple(dismissed), tuple(problems),
+                       tuple(unusable))
 
 
 def set_aside(conflicts: Sequence[Conflict], dismissals: Sequence[Dismissal],
-              day_of: Mapping[str, str]) -> tuple[Conflict, ...]:
-    """`conflicts` without those one of `dismissals` covers (Dismissal.covers)."""
-    return tuple(conflict for conflict in conflicts
-                 if not any(found.covers(conflict, day_of) for found in dismissals))
+              day_of: Mapping[str, str], spared: Mapping[str, Collection[str]]
+              ) -> tuple[tuple[Conflict, ...], dict[str, set[str]]]:
+    """`conflicts` without those `dismissals` set aside, and what is to be spared from now on. The
+    dismissals of one title take off at most one entry together, the likeliest
+    (Dismissal.likeness); of two equally likely ones none, since asking again is better than
+    losing one silently. The entries that were like it too but stayed are spared: title -> their
+    subjects (subject_key both), beside those of `spared`, which only a dismissal of exactly their
+    subject takes. Without that the next run would take the next one."""
+    left = list(conflicts)
+    kept = {title: set(subjects) for title, subjects in spared.items()}
+    by_title: dict[str, list[Dismissal]] = {}
+    for found in dismissals:
+        by_title.setdefault(subject_key(found.title), []).append(found)
+    named = {subject_key(conflict.subject) for conflict in conflicts}
+    # An entry goes to the dismissal of its name first.
+    for title in sorted(by_title, key=lambda title: title not in named):
+        fits: list[tuple[Likeness, Conflict]] = []
+        for conflict in left:
+            like = max((like for found in by_title[title]
+                        if (like := found.likeness(conflict, day_of)) is not None), default=None)
+            if like is not None and (
+                    like[0] or subject_key(conflict.subject) not in kept.get(title, ())):
+                fits.append((like, conflict))
+        best = max((like for like, _ in fits), default=None)
+        if best is None or sum(like == best for like, _ in fits) > 1:
+            continue
+        gone = next(conflict for like, conflict in fits if like == best)
+        left = [conflict for conflict in left if conflict is not gone]
+        stay = {subject_key(conflict.subject) for _, conflict in fits if conflict is not gone}
+        if stay:
+            kept.setdefault(title, set()).update(stay)
+    return tuple(left), kept
 
 
-def take_answers(repo: Path, answers: Iterable[Answer], *, author: str,
-                 pack: LanguagePack) -> int:
-    """Write a correction by `author` for each of `answers` that has no file yet, with the
-    headings of `pack`; the number written. The file of an answer is
-    `_corrections/<day>-colliculus-<id without "q-">.md`; one for its id under any date, or with
-    its `chat_id` under any name, is never written again: it is the person's to edit. Nothing an
-    answer holds reaches a path, a heading or another key of the front matter: an id that is not
-    `q-` and a-z, 0-9, a topic that is no topic path, a date that is none and an empty subject or
-    text leave the answer out; subject and text are put on one line, a source that is no ref is
-    dropped. An OSError from writing propagates."""
+def subject_key(text: str) -> str:
+    """A subject as two are compared: on one line, case ignored."""
+    return one_line(unicodedata.normalize("NFC", text)).casefold()
+
+
+def take_answers(repo: Path, answers: Iterable[Answer], *, author: str, pack: LanguagePack,
+                 now: datetime | None = None, skipped: list[str] | None = None) -> int:
+    """Write a correction by `author` for each of `answers` that is new, with the headings of
+    `pack`; the number written. New is an answer without a file for its id, or one later than the
+    latest of them (_latest): the user changed their mind. It becomes one more file; the earlier
+    ones, which a person may have edited, stay as they are. Its name is
+    `_corrections/<day>-colliculus-<id without "q-">.md`, with `-2`, `-3` … while that is taken.
+    An answer dated after `now` (a clock that is ahead) gets `now`, its own date under `answered`.
+    Nothing an answer holds reaches a path, a heading or another key of the front matter: subject
+    and text are put on one line, a source that is no ref is dropped, and one with an id that is
+    not `q-` and a-z, 0-9, a topic that is no topic id, a date that is none or an empty subject or
+    text is left out and named in `skipped`. An OSError from writing propagates."""
     repo = Path(repo)
-    taken = {match.group(1) for _, file in _files(repo)
-             if (match := _ANSWER_FILE.fullmatch(file.name))}
-    taken |= {answer_id for _, answer_id in _spines(repo)}
-    written = 0
+    now = datetime.now(UTC) if now is None else now
+    valid: list[tuple[datetime, str, Answer]] = []
     for answer in answers:
-        match = _ANSWER_ID.fullmatch(answer.id)
-        if match is None or match.group(1) in taken or not TOPIC_PATH.fullmatch(answer.topic):
-            continue
-        subject = _line(answer.subject)
-        text = None if answer.text is None else _line(answer.text)
         try:
-            _when(answer.date)
-            day = datetime.fromisoformat(answer.date).date().isoformat()
-        except ValueError:
+            valid.append((*_checked(answer), answer))
+        except _Unusable as exc:
+            if skipped is not None:
+                skipped.append(f"{_line(answer.id)[:40]}: {exc}")
+    latest = _latest(repo)
+    written = 0
+    for moment, answer_id, answer in sorted(valid, key=lambda entry: entry[0]):
+        if answer_id in latest and moment <= latest[answer_id]:
             continue
-        if not subject or text == "":
-            continue
-        front = {"author": author, "title": subject, "chat_date": answer.date,
+        latest[answer_id] = moment
+        local = datetime.fromisoformat(answer.date.strip())
+        ahead = moment > now
+        if ahead:
+            local = now.astimezone(local.tzinfo or UTC)
+        day = local.date().isoformat()
+        subject = _line(answer.subject)
+        front = {"author": author, "title": subject,
+                 "chat_date": local.isoformat(timespec="seconds") if ahead else answer.date,
                  "topics": [answer.topic], "chat_id": f"{_ID_PREFIX}{answer.id}",
                  "conflict": [ref for ref in answer.sources if re.fullmatch(SOURCE_REF, ref)]}
-        if text is None:
+        if ahead:
+            front[_ANSWERED] = answer.date
+        if answer.text is None:
             front["dismissed"] = True
         head = "".join(front_matter_line(key, value) + "\n" for key, value in front.items())
-        heading = pack.dismissed if text is None else pack.decisions
-        body = (f"# {subject}\n\n{one_line(pack.correction)} · {day}\n\n"
-                f"## {one_line(heading)}\n\n- {subject if text is None else text}\n")
-        write_file(repo / FOLDER / f"{day}-colliculus-{match.group(1)}.md",
+        heading = pack.dismissed if answer.text is None else pack.decisions
+        body = (f"# {subject}\n\n{one_line(pack.correction)} · {day}\n\n## {one_line(heading)}\n\n"
+                f"- {subject if answer.text is None else _line(answer.text)}\n")
+        write_file(_free(repo / FOLDER, f"{day}-colliculus-{answer_id}"),
                    f"---\n{head}---\n\n{body}", repo=repo)
-        taken.add(match.group(1))
         written += 1
     return written
 
@@ -177,7 +241,33 @@ def own_files(repo: Path) -> list[str]:
     """The corrections Spine wrote (take_answers: their `chat_id` says so), by path: a run commits
     them, also those of an earlier run that ended before its commit. The others are a person's to
     commit."""
-    return [path for path, _ in _spines(Path(repo))]
+    return [path for path, front in _heads(Path(repo)) if front is not None and _is_spines(front)]
+
+
+def deleted_files(repo: Path) -> list[str]:
+    """The corrections Spine wrote that git tracks in the working copy `repo` but a person deleted
+    there: a run commits that too. A person's own, or one staged as deleted, is theirs to
+    commit."""
+    gone = []
+    for path in _listed(repo, "--deleted"):
+        done = git.run(repo, "show", f":{path}")
+        try:
+            front = parse_page_front_matter(done.stdout) if done.returncode == 0 else {}
+        except READ_ERRORS:
+            continue
+        if _is_spines(front):
+            gone.append(path)
+    return gone
+
+
+def untracked_files(repo: Path) -> list[str]:
+    """The files in `_corrections/` of the working copy `repo` git does not track."""
+    return _listed(repo, "--others")
+
+
+def _listed(repo: Path, which: str) -> list[str]:
+    out = git.output(repo, "ls-files", "-z", which, "--", FOLDER)
+    return sorted(name for name in out.split("\0") if name)
 
 
 class _Unusable(Exception):
@@ -192,15 +282,66 @@ def _files(repo: Path) -> Iterator[tuple[str, Path]]:
             yield f"{FOLDER}/{file.name}", file
 
 
-def _spines(repo: Path) -> Iterator[tuple[str, str]]:
-    """(path, the answer's id without `q-`) of every correction Spine wrote."""
+def _heads(repo: Path) -> Iterator[tuple[str, dict | None]]:
+    """(path, front matter) of every correction; None for one that cannot be read."""
     for path, file in _files(repo):
         try:
-            chat_id = parse_page_front_matter(read_wiki_file(repo, file)).get("chat_id")
+            yield path, parse_page_front_matter(read_wiki_file(repo, file))
         except READ_ERRORS:
+            yield path, None
+
+
+def _is_spines(front: Mapping[str, object]) -> bool:
+    return _string(front.get("chat_id")).startswith(_ID_PREFIX)
+
+
+def _latest(repo: Path) -> dict[str, datetime]:
+    """The moment of the latest file of every answer, by its id without `q-`: the id of the
+    `chat_id`, whatever the file is called now, else the one in the file name; the date of the
+    head (`chat_date`, or `answered` if later), else the day in the file name. A file whose date
+    cannot be read lets no answer pass."""
+    latest: dict[str, datetime] = {}
+    for path, front in _heads(repo):
+        name = path.rpartition("/")[2]
+        match = _ANSWER_FILE.fullmatch(name)
+        if front is not None and _is_spines(front):
+            answer_id = _string(front["chat_id"]).removeprefix(_ID_PREFIX).removeprefix("q-")
+        elif match is not None:
+            answer_id = match.group(1)
+        else:
             continue
-        if isinstance(chat_id, str) and chat_id.startswith(_ID_PREFIX):
-            yield path, chat_id.removeprefix(_ID_PREFIX).removeprefix("q-")
+        moment = _NEVER_OLDER
+        if front is not None:
+            day = _NAME_DATE.match(name)
+            dates = [front[key] for key in ("chat_date", _ANSWERED) if front.get(key)]
+            try:
+                moment = max(map(_moment, dates or ([day.group()] if day else [])),
+                             default=_NEVER_OLDER)
+            except ValueError:
+                pass
+        latest[answer_id] = max(moment, latest.get(answer_id, moment))
+    return latest
+
+
+def _checked(answer: Answer) -> tuple[datetime, str]:
+    """The moment of `answer` and its id without `q-`. Raises _Unusable (take_answers)."""
+    match = _ANSWER_ID.fullmatch(answer.id)
+    if match is None:
+        raise _Unusable("not an id")
+    if not is_topic_id(answer.topic):
+        raise _Unusable("its topic is no topic")
+    if not _line(answer.subject) or (answer.text is not None and not _line(answer.text)):
+        raise _Unusable("an empty subject or text")
+    try:
+        return _moment(answer.date), match.group(1)
+    except ValueError:
+        raise _Unusable("its date is no ISO date") from None
+
+
+def _free(folder: Path, name: str) -> Path:
+    """The first of `<name>.md`, `<name>-2.md`, … in `folder` that is not there."""
+    tries = (folder / f"{name}{'' if n == 1 else f'-{n}'}.md" for n in count(1))
+    return next(file for file in tries if not os.path.lexists(file))
 
 
 def _read(path: str, text: str) -> tuple[ChatRecord | Dismissal, str]:
@@ -215,9 +356,9 @@ def _read(path: str, text: str) -> tuple[ChatRecord | Dismissal, str]:
     stem = path.rpartition("/")[2].removesuffix(".md")
     labels = front.get("topics")
     if not isinstance(labels, list) or not labels or not all(
-            isinstance(label, str) and TOPIC_PATH.fullmatch(normalize_label(label))
+            isinstance(label, str) and is_topic_id(normalize_label(label))
             for label in labels):
-        raise _Unusable("topics must be a list of topic paths, as in topics: [\"home/workshop\"]")
+        raise _Unusable("topics must be a list of topics, as in topics: [\"home/workshop\"]")
     written = front.get("chat_date")
     if written in (None, ""):
         match = _NAME_DATE.match(stem)
@@ -234,9 +375,9 @@ def _read(path: str, text: str) -> tuple[ChatRecord | Dismissal, str]:
         refs = front.get("conflict") or []
         if not isinstance(refs, list) or not all(isinstance(ref, str) for ref in refs):
             raise _Unusable("conflict must be a list of sources")
-        if not refs and not title:
-            raise _Unusable("it sets nothing aside: neither conflict nor title")
-        return Dismissal(path, tuple(labels), frozenset(refs), title or stem, chat_date), author
+        if not title:
+            raise _Unusable("no title: it must be the subject of the contradiction")
+        return Dismissal(path, tuple(labels), frozenset(refs), title, chat_date), author
     if not body.strip():
         raise _Unusable("no text")
     return ChatRecord(chat_id=chat_id or path, path=path, title=title or stem,
@@ -275,8 +416,20 @@ def _string(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def _subject(text: str) -> str:
-    return one_line(text).casefold()
+def _moment(written: object) -> datetime:
+    """The date `written` as _when reads it, to compare; without a time zone it counts as UTC."""
+    when = datetime.fromisoformat(_when(written))
+    return when if when.tzinfo is not None else when.replace(tzinfo=UTC)
+
+
+def _words(text: str) -> set[str]:
+    """The words of `text`, case ignored, without source markers."""
+    return set(re.findall(r"[^\W_]+", subject_key(CITE.sub(" ", text))))
+
+
+def _alike(a: str, b: str) -> bool:
+    """Whether two words are one, or forms of one: the first five letters are the same."""
+    return a == b or (len(a) >= 5 and a[:5] == b[:5])
 
 
 def _line(text: str) -> str:
