@@ -1,8 +1,8 @@
 # A real build backend: uv installs the project (and its entry points spine and spine-app) into
 # its environment instead of treating it as a virtual project.
 [build-system]
-requires = ["setuptools>=77"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
 
 [project]
 name = "drthimble-spine"
@@ -62,22 +62,14 @@ spine = "spine.cli:main"
 [project.gui-scripts]
 spine-app = "spine_app.launcher:main"
 
-# Two packages ship, spine (the core) and spine_app (the local app), both matched by spine*;
-# knowledge/ sits next to them in the flat layout.
-[tool.setuptools.packages.find]
-include = ["spine*"]
+# Two packages ship, spine (the core) and spine_app (the local app), each with all its files: the
+# code, the prompts, the templates, the wiki's language packs, the app's static files and texts.
+[tool.hatch.build.targets.wheel]
+packages = ["spine", "spine_app"]
 
-# The default prompts, the templates, the wiki's language packs, the app's static files
-# (its CSS, its script, the vendored htmx, the logo and its .ico), its catalogs of texts and the
-# files copied into a wiki are data files, not code.
-[tool.setuptools.package-data]
-"spine.enrich" = ["prompts/*.md", "thinking_off.json"]
-"spine.facts" = ["prompts/*.md"]
-"spine.wiki" = ["templates/*.md", "templates/*.toml", "prompts/*.md", "lang/*/*.md",
-                "lang/*/*.toml"]
-"spine_app.web" = ["templates/*.html", "static/*.css", "static/*.js", "static/*.svg",
-                  "static/*.ico"]
-"spine_app.i18n" = ["*.toml"]
+# The sdist holds what the wheel is built from, and the tests.
+[tool.hatch.build.targets.sdist]
+only-include = ["spine", "spine_app", "tests"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
