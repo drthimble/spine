@@ -61,6 +61,7 @@ def valid_result(**overrides) -> dict:
             {"raw": "ai/hindsight", "role": "secondary"},
         ],
         "summary": "Prose, 150-400 words, chronological within the chat.",
+        "user_questions": ["Where should the summaries live?"],
         "decisions": [{"topic": "ai/topic-layer", "text": "Summaries live in git, no own database",
                        "supersedes": None}],
         "state_changes": [{"topic": "ai/hindsight", "before": "Knowledge Pages planned",
