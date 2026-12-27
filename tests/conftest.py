@@ -146,6 +146,20 @@ def posix_like_test_files():
         yield
 
 
+@pytest.fixture(scope="session", autouse=True)
+def no_real_colliculus():
+    """No test ever asks a Colliculus installed on this machine: a run that would (spine.toml with
+    [app] colliculus = true) gets an error unless the test hands in an answer."""
+    from spine import colliculus
+
+    def refuse() -> bytes:
+        raise colliculus.ColliculusError("not in the tests")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(colliculus, "run_corrections", refuse)
+        yield
+
+
 def pytest_collection_modifyitems(items):
     """Skips on Windows the tests of what Windows has not (tests/posix_only.py)."""
     if sys.platform != "win32":

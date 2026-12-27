@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import logging
 import os
-import shutil
 import subprocess
 import sys
 import threading
@@ -26,6 +25,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from spine.errtext import os_reason
+from spine.programs import find_program, no_window
 from spine_app.app_table import AppSettings
 from spine_app.i18n import text_key
 
@@ -57,17 +57,9 @@ class Companion:
         self._idle.set()
 
     def find(self, argv0: str | None = None) -> Path | None:
-        """The program `command` (on Windows with .exe): the one in the folder of the app's own
-        program `argv0` (default sys.argv[0]), where uv puts all tools, else the one on PATH (the
-        folder is often missing from PATH when the app runs from its bundle); None when the
-        companion is not installed. The folder is the one of `argv0` as called, not of the file a
-        link points to: uv's folder holds links into the tools' environments."""
-        name = f"{self.command}.exe" if sys.platform == "win32" else self.command
-        own = Path(sys.argv[0] if argv0 is None else argv0).absolute().parent / name
-        if own.is_file():
-            return own
-        found = shutil.which(self.command)
-        return None if found is None else Path(found)
+        """The companion's program, next to the app's own (`argv0`, default sys.argv[0]) or on PATH
+        (spine.programs.find_program); None when the companion is not installed."""
+        return find_program(self.command, argv0)
 
     def running_url(self, exe: Path) -> str | None:
         """The start URL of the running companion (`app --url`); None when none runs, or when the
@@ -75,7 +67,7 @@ class Companion:
         try:
             done = subprocess.run([str(exe), "app", "--url"], stdin=subprocess.DEVNULL,
                                   capture_output=True, check=False, text=True, encoding="utf-8",
-                                  errors="replace", timeout=STATUS_TIMEOUT, **_no_window())
+                                  errors="replace", timeout=STATUS_TIMEOUT, **no_window())
         except (subprocess.TimeoutExpired, OSError):
             return None
         url = done.stdout.strip()
@@ -156,7 +148,7 @@ class Companion:
         try:
             done = subprocess.run([str(exe), "app", "--quit"], stdin=subprocess.DEVNULL,
                                   capture_output=True, check=False, text=True, encoding="utf-8",
-                                  errors="replace", timeout=QUIT_TIMEOUT, **_no_window())
+                                  errors="replace", timeout=QUIT_TIMEOUT, **no_window())
         except subprocess.TimeoutExpired as exc:
             raise CompanionError(
                 f"{exe} app --quit did not end within {QUIT_TIMEOUT:g} s") from exc
@@ -198,11 +190,6 @@ def _spawn_detached(argv: list[str], log: BinaryIO, title: str) -> subprocess.Po
         logger.warning("%s starts within Spine's job (no breakaway: %s); it may end "
                        "with Spine", title, os_reason(exc))
         return subprocess.Popen(argv, creationflags=flags, **kwargs)
-
-
-def _no_window() -> dict:
-    """Popen's arguments for a call of a moment: on Windows without a console window."""
-    return {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
 
 
 # In the order the pages show them.

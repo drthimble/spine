@@ -50,6 +50,16 @@ _CHILD_ENV = {"PYTHONUTF8": "1", MESSAGES_ENV: "json"}
 log = logging.getLogger(__name__)
 
 
+def _child_env(**more: str) -> dict[str, str]:
+    """The environment of a child: the app's, _CHILD_ENV and `more`, and the folder of the app's
+    own program at the end of PATH. uv puts Colliculus' program there, which a run asks
+    (spine/colliculus.py); the child itself is `python -m spine` and does not know the folder."""
+    env = dict(os.environ, **_CHILD_ENV, **more)
+    own = str(Path(sys.argv[0]).absolute().parent)
+    env["PATH"] = os.pathsep.join(filter(None, (env.get("PATH"), own)))
+    return env
+
+
 class Busy(Exception):
     """A job is running; the runner starts no second one and grants no hold (Runner.hold)."""
 
@@ -351,7 +361,7 @@ class Runner:
         with self._lock:
             if job._cancel_requested:
                 return None, False
-        env = dict(os.environ, **_CHILD_ENV, PYTHONUNBUFFERED="1")
+        env = _child_env(PYTHONUNBUFFERED="1")
         kwargs: dict = {}
         if sys.platform == "win32":
             kwargs["creationflags"] = (subprocess.CREATE_NO_WINDOW
@@ -498,7 +508,7 @@ def run_spine(config_path: Path, argv: Sequence[str], *, stdin: str = "", timeou
     try:
         done = subprocess.run(
             [*command, *argv, "--config", str(config_path)], cwd=config_path.parent,
-            env=dict(os.environ, **_CHILD_ENV), input=stdin.replace("\r\n", "\n"),
+            env=_child_env(), input=stdin.replace("\r\n", "\n"),
             capture_output=True, check=False, text=True, encoding="utf-8", errors="replace",
             timeout=timeout, **kwargs)
     except subprocess.TimeoutExpired:
