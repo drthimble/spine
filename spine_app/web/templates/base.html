@@ -54,7 +54,8 @@
        asks the app on the click. The icons draw lines only (no fill), so they look the same on any
        background; one exception: the link to a companion shows its logo, <key>-favicon.svg, which
        picks day or night itself (base.css: .app-logo). That file is a copy of the app's own
-       (src/<key>/interfaces/web/static/), byte for byte: copy it again when its icon changes. #}
+       (Thalamus' src/thalamus/interfaces/web/static/, Colliculus' colliculus_app/web/static/), byte
+       for byte: copy it again when its icon changes. #}
     {% set open_approvals = approvals_nav() %}
     {% set open_facts = facts_nav() %}
     <nav class="nav">
