@@ -27,6 +27,17 @@ $topics
   in the previous summary's wording (in $language); add what is new; where it differs from
   your own reading, follow it unless the chat clearly contradicts it. Its headings and lists
   are the chat file's layout: summary stays prose, every field follows these rules.
+- user_questions: what the user wanted to know in this chat, at most three, the most lasting
+  first. Each is one short question in $language that is understood without the chat. It names
+  what the user was after, not the one product or case at hand: "Is there a better cordless drill
+  for me by now?", not "Is model X better than model Y?". Stay close to the user's own words.
+  Leave out work orders, debugging, how to operate a program, and what only the assistant asked.
+  An empty list is a fine answer.
+- open_questions: what this chat leaves open for the user, each as one sentence that is
+  understood without the chat: a recommendation the user neither took up nor declined, a choice
+  made only for now and what it waits for, a question nobody answered. Leave out the next steps
+  of work that is simply going on. A recommendation the user did not react to is never a
+  decision. An empty list is a fine answer.
 - decisions, state_changes, rejected: only what the user decided, confirmed or rejected.
   supersedes names the earlier decision this one replaces, or is null.
 - The topic of every entry in decisions, state_changes, rejected and hard_facts is one of this
