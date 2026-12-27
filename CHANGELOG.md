@@ -6,6 +6,16 @@ in Dr.Thimble's docs); each entry says which Thalamus it works with.
 
 ## Unreleased
 
+- **Every chat is summarized once more.** The summary has a new field, the user's questions: what
+  you wanted to know in the chat, shown in the chat file as "User questions". So the next run with
+  the language model sends every chat to it again, at the cost of a full run. In the app, best
+  start it yourself right after the update: **Redo every summary** (under Processing) also
+  rewrites the chat files. On the command line: `spine enrich`, `spine wiki rewrite`,
+  `spine sync`. Your corrections go along as the previous summary.
+- The prompt now says what belongs into the open questions of a chat.
+- With prompt files of your own (`[enrich] prompt`, `merge_prompt`), copy the rules for
+  `user_questions` and `open_questions` from the shipped ones. With a language pack of your own,
+  add `$user_questions` to its `chat.md`; without it the section is missing.
 - Corrected in the app's help and the docs: the official claude.ai export may lack the text of
   attached files for older chats, also in a new export of "all". They said that every export since
   December 2026 has it.
