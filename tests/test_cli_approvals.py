@@ -1,9 +1,12 @@
 # tests/test_cli_approvals.py
+import dataclasses
 from pathlib import Path
 
 from spine import wiring
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.cli import main
+from spine.enrich.schema import ENRICH_VERSION
+from spine.enrich.store import EnrichStore
 from spine.log import EventLog
 from spine.runlog import RunLog
 from spine.sink.cursor import CursorStore
@@ -926,6 +929,31 @@ def test_show_of_a_summary_sink_prints_the_document_it_would_get(tmp_path, monke
         "content": body, "document_id": f"{base_doc}#summary",
         "context": summary_context(_AUTHOR, title), "timestamp": ts, "tags": ["garden"]}]
     assert all(client.calls == [] for client in clients)
+
+
+@needs_git
+def test_show_for_a_manual_home_wiki_takes_a_result_of_an_older_shape(tmp_path, capsys):
+    """A stored result from before a field was added (ENRICH_VERSION 7 has no `user_questions`)
+    is stale: `--show` for a home wiki with approval = "manual" says so and never fills the
+    chat template with it, which would be a KeyError."""
+    db, cfg = tmp_path / "a.db", tmp_path / "spine.toml"
+    log = EventLog(db)
+    ingest_copy(BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    old = put_enrichment(db, log, doc, version=ENRICH_VERSION - 1)
+    log.close()
+    result = {key: value for key, value in old.result.items() if key != "user_questions"}
+    store = EnrichStore(db)
+    store.put(dataclasses.replace(old, result=result))
+    store.close()
+    cfg.write_text(f'db = "{db}"\nauthor = "{_AUTHOR}"\n[sinks.wiki]\nprovider = "wiki"\n'
+                   f'repo = "{tmp_path / "wiki"}"\napproval = "manual"\n'
+                   + enrich_beside(tmp_path), encoding="utf-8")
+    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    capsys.readouterr()
+    assert main(["approvals", "--sink", "wiki", "--show", doc, "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out == (
+        f"(not summarized yet: {doc}: the stored enrichment is not current)\n")
 
 
 @needs_git
