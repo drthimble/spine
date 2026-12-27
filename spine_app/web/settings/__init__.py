@@ -3,9 +3,9 @@ section, on four pages (PARTS), each a module with its blueprint of the same nam
 (GET /settings/<part>) and its forms' routes: `sources` (the sources and the raw-file archive),
 `processing` (the tags, and the language model with [app]'s batch size), `sinks` (the author,
 the wikis, the Hindsight banks and their tags) and `data` (backup and restore, the switches
-that start the companion apps with Spine, and where the instance keeps its files). A secondary tab
-bar links the four; a page whose cards need something carries a red chip there that names what (attention:
-its reasons, _attention_parts: their text). This module has GET /settings, which goes to the page
+that start the companion apps with Spine, and where the instance keeps its files). A secondary
+tab bar links the four; a page whose cards need something carries a red chip there that names
+what (attention: its reasons, _attention_parts: their text). This module has GET /settings, which goes to the page
 that needs something (needs_attention) or the first one, the checks ("Check", which go back to the
 page of their section) and what the forms share.
 
