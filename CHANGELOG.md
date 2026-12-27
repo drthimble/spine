@@ -6,6 +6,10 @@ in Dr.Thimble's docs); each entry says which Thalamus it works with.
 
 ## Unreleased
 
+- **Colliculus** is a second companion app beside Thalamus: it finds the questions worth talking about
+  in your chats, and your agent asks you. The switch **Start Colliculus with Spine** (Data &
+  instance, `[app] colliculus`, off by default) starts it with Spine and shows it in the card
+  **Companion apps** and in the sidebar.
 - **Every chat is summarized once more.** The summary has a new field, the user's questions: what
   you wanted to know in the chat, shown in the chat file as "User questions". So every chat
   goes to the language model again, at the cost of a full run, and the topic pages whose chats
