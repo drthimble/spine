@@ -200,6 +200,8 @@ class Config:
     hindsight: dict[str, dict] = field(default_factory=dict)
     enrich: EnrichConfig | None = None
     archive: ArchiveConfig | None = None  # None: no [archive], nothing is archived
+    # [app] colliculus = true: Colliculus is in use, so a wiki run asks it for the user's answers.
+    colliculus: bool = False
     # The folder of the own language packs (LANGUAGES_DIR next to spine.toml; config_from_text
     # sets it); a Config built without a file has None: the shipped packs only.
     languages: str | None = None
@@ -309,7 +311,8 @@ def _server_address(url: str) -> str:
 _TOP_LEVEL_KEYS = frozenset({
     "db", "author", "author_email", "sources", "sinks", "wikis", "hindsight", "enrich",
     "archive",
-    "app",          # the local app's table (spine_app): the core checks it is a table, not its keys
+    "app",          # the local app's table (spine_app): the core checks it is a table, not its
+                    # keys, and takes only `colliculus` from it (Config.colliculus)
 })
 # The [[sources]] keys of a source that fetches its exports (a format whose normalizer has
 # `fetch`), in the order config.source_fetch_needs_url looks for one given without `url`.
@@ -1065,12 +1068,14 @@ def config_from_text(text: str, path) -> Config:
     enrich = _parse_enrich(data["enrich"], config_dir) if "enrich" in data else None
     archive = _parse_archive(data["archive"], config_dir) if "archive" in data else None
 
-    # [app] holds the local app's settings; spine_app reads and checks them, Config has no field.
-    if not isinstance(data.get("app", {}), dict):
+    # [app] holds the local app's settings; spine_app reads and checks them. Config has only its
+    # `colliculus`, and anything but true is off here.
+    app = data.get("app", {})
+    if not isinstance(app, dict):
         raise ConfigError("config.app_not_table")
 
     return Config(db=db, author=author, author_email=author_email,
                   sources=sources,
                   sinks=sinks, wikis=connections["wikis"], hindsight=connections["hindsight"],
-                  enrich=enrich, archive=archive,
+                  enrich=enrich, archive=archive, colliculus=app.get("colliculus") is True,
                   languages=anchor_path(LANGUAGES_DIR, config_dir))

@@ -23,18 +23,21 @@ now; the entries of chats this instance does not know (another instance of the a
 the instance that decides the wiki's facts (its maintainer) every run then reads all authors'
 files and reconciles the basket (spine/facts/run.py): proposals for the human pages, nothing
 written to the wiki.
+A run that builds the pages first takes over what the user answered in Colliculus, as corrections
+(`_corrections/`, spine/wiki/corrections.py).
 The walkthrough is docs/wiki.md."""
 from __future__ import annotations
 
 import os
 import re
 import sqlite3
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import closing
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
+from spine.colliculus import ColliculusError
 from spine.enrich.store import Enrichment, enriched_before, is_current
 from spine.errtext import os_reason
 from spine.facts.candidates import candidates_of
@@ -53,6 +56,7 @@ from spine.wiki.chatfile import (READ_ERRORS, ChatFile, ChatNotDeliverable, Chat
                                  chat_head, chat_labels, chat_paths, home_chat_file, is_theirs,
                                  keep_split_labels, not_deliverable, relabel_chats,
                                  render_chat_file, rewrite_topics, scan_chats)
+from spine.wiki.corrections import Answer, own_files, take_answers
 from spine.wiki.frontmatter import front_matter_end, parse_front_matter
 from spine.wiki.git import Author, WikiRepoError
 from spine.wiki.pagefile import SCHEMA_MD, render_wiki_schema
@@ -117,7 +121,10 @@ class WikiSink:
       every run writes the author's facts file `_facts/<author>.json` first
       (_share_facts), and with the setup's `client` and `db` (this instance decides the facts)
       every finish runs the basket (_facts_step). Every commit takes the facts file along;
-      `delete` takes a deleted chat's facts out of it."""
+      `delete` takes a deleted chat's facts out of it.
+    - `answers()` (colliculus.read_answers; None: nobody is asked): the user's answers to
+      contradictions by the name of their wiki, asked once by every run that builds the pages
+      (_take_answers)."""
     enrichment = "required"
 
     def __init__(self, repo: str | Path, *,
@@ -128,9 +135,11 @@ class WikiSink:
                  home: str | Path | None = None, author: str,
                  commit_author: Author | None = None, name: str = "wiki",
                  forge: str | None = None, accepts_chats: bool = True,
-                 facts: FactsSetup | None = None) -> None:
+                 facts: FactsSetup | None = None,
+                 answers: Callable[[], Mapping[str, Sequence[Answer]]] | None = None) -> None:
         self.repo = Path(repo)
         self.facts = facts
+        self._answers = answers
         # The gate's verdict on a chat (use_gate); None: the facts file is not written. And
         # whether this instance knows a chat (its SSOT): the others' entries stay in the file.
         self._verdict: Callable[[str], Verdict] | None = None
@@ -493,12 +502,14 @@ class WikiSink:
 
     def _finish(self, force: Collection[str] | object) -> dict:
         """The end of a run, with update_pages' `force` (`()`, topic ids, or ALL): sync the copies
-        (_sync_from_home, with `home`), run the facts step (_facts_step), then the page step,
-        the derived files and one commit `spine: <chats>; …` that takes the facts file along.
+        (_sync_from_home, with `home`), run the facts step (_facts_step), take over the answers
+        from Colliculus (_take_answers), then the page step, the derived files and one commit
+        `spine: <chats>; …` that takes the facts file along, the corrections Spine wrote
+        (corrections.own_files) and those a split gave another topic (PagesReport.corrections).
         Without a page setup only the chats are committed (_commit_chats). Returns the chat
         counts (_chats), the wiki's and the page step's counts and LLM calls, `committed`,
-        `page_failures` ("<topic>: <reason>", coded), `foreign` (_foreign_paths), the facts
-        step's details, then publish's or `publish_error` (a failed publish keeps the counts;
+        `page_failures` ("<topic>: <reason>", coded), `foreign` (_foreign_paths), the details of
+        the facts step and of the answers, then publish's or `publish_error` (a failed publish keeps the counts;
         the next run retries it)."""
         try:
             root = check_repo(self.repo)
@@ -506,6 +517,7 @@ class WikiSink:
             shared = self._facts_step(root)
             if self.pages is None:
                 return self._commit_chats(root, synced, shared)
+            shared |= self._take_answers(root)
             today = self._day()
             state = read_state(root, self.rules, today)
             report, state = update_pages(root, state, self.rules, self.pages, today=today,
@@ -521,7 +533,8 @@ class WikiSink:
                        f"{candidates} candidates")
             committed = commit_all(root, message, author=self._commit_author,
                                    pages=[*self._topic_pages(root, report), *readmes],
-                                   own=self._own_files())
+                                   own=[*self._own_files(), *own_files(root),
+                                        *report.corrections])
             tally = report.tally
             details = {**counts, "chats": len(state.chats),
                        "unreadable": len(state.unreadable), "topics": topics,
@@ -575,6 +588,22 @@ class WikiSink:
         (file_problem). Only the author's instances write it; commit_all leaves it out while
         git does not know it."""
         return [] if file_problem(self._author) is not None else [facts_path(self._author)]
+
+    def _take_answers(self, root: Path) -> dict:
+        """Ask Colliculus (`answers`) and write a correction for each new answer about this wiki
+        (corrections.take_answers): {"corrections": the number written}, {} when nobody is asked.
+        Only a run that builds the pages asks, so only the maintainer's: an answer without a text
+        takes the entry off the page for everybody. A failure never stops the run: it is
+        `corrections_error`, the reason, and the next run asks again."""
+        if self._answers is None:
+            return {}
+        try:
+            return {"corrections": take_answers(root, self._answers().get(self.name, ()),
+                                                author=self._author, pack=self.pages.pack)}
+        except ColliculusError as exc:
+            return {"corrections_error": str(exc)}
+        except OSError as exc:
+            return {"corrections_error": f"cannot write a correction: {os_reason(exc)}"}
 
     def _facts_step(self, root: Path) -> dict:
         """The facts step of a run: the author's facts file (_share_facts), then, with the

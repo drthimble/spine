@@ -17,6 +17,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
+from spine import colliculus
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import (Config, EnrichConfig, SinkConfig, home_wiki, is_summary_sink,
                           wiki_language)
@@ -445,12 +446,15 @@ def prepared_sink_for(cfg: Config, sink: SinkConfig, *, enrich_store: EnrichStor
     sink). Raises SinkSetupError when it cannot be resolved or prepared. A wiki is prepared by
     _prepare_wiki (its chat files come from `enrich_store`; the basket of the maintainer's
     facts in the SSOT file `db`, else cfg.db), a summary sink gets the home wiki's repo checked
-    (check_home: it sends the chat files from there)."""
+    (check_home: it sends the chat files from there). A wiki that builds its pages here gets
+    `answers`, how its runs ask Colliculus, while [app] colliculus is on (Config.colliculus)."""
     resolved = _resolve(cfg, sink)
     prepared = {}
     if resolved.config.provider == "wiki":
         prepared = _prepare_wiki(resolved, cfg.enrich, enrich_store, cfg.languages,
                                  cfg.db if db is None else db)
+        if cfg.colliculus and "pages" in prepared:
+            prepared["answers"] = colliculus.read_answers
     elif resolved.home is not None:
         check_home(resolved)                          # a summary sink
     return resolved, build_sink(resolved, prepared)

@@ -5,11 +5,14 @@ import json
 
 import pytest
 
+from spine.sink.wiki import WikiSink
 from spine.wiki.corrections import Answer, own_files, scan_corrections, take_answers
 from spine.wiki.pagefile import data_path, parse_page_data, path_of, ref_of
 from spine.wiki.plan import PageRules
+from tests.helpers import AUTHOR, needs_git
 from tests.test_wiki_pages import PageBot, chat, chats, run
-from tests.wiki_helpers import GERMAN, page_file
+from tests.wiki_helpers import (GERMAN, commits, committed_files, git, init_repo, page_file,
+                                page_setup)
 
 T = "home/shed"
 
@@ -18,7 +21,7 @@ def correction(root, name="2026-01-25-shed", *, text="- The shed is not heated."
                **front) -> str:
     """Write `_corrections/<name>.md`; its ref. A `front` value None leaves the key out."""
     head = {"author": "Ada Example", "title": "Heating", "chat_date": "2026-01-25",
-            "topics": list(topics), **front}
+            "topics": None if topics is None else list(topics), **front}
     path = root / "_corrections" / f"{name}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("---\n" + "".join(f"{key}: {json.dumps(value)}\n" for key, value in
@@ -91,6 +94,38 @@ def test_a_link_is_never_opened(tmp_path):
     assert scan.records == () and len(scan.problems) == 1
 
 
+def test_a_time_is_put_in_utc_and_a_date_stands_at_the_end_of_its_day(tmp_path):
+    correction(tmp_path, "a", chat_date="2026-01-25T00:30:00+01:00")
+    correction(tmp_path, "b", chat_date="2026-01-25")
+    a, b = scan_corrections(tmp_path).records
+    assert a.chat_date == "2026-01-24T23:30:00+00:00" and b.chat_date == "2026-01-25T23:59:59"
+
+
+@pytest.mark.parametrize("front, text, why", [
+    ({"dismissed": "maybe"}, "x", "dismissed"),
+    ({"dismissed": True, "title": None}, "x", "neither conflict nor title"),
+    ({"dismissed": True, "conflict": "2026/a"}, "x", "conflict"),
+])
+def test_a_note_meant_to_set_aside_never_becomes_a_chat(tmp_path, front, text, why):
+    correction(tmp_path, text=text, **front)
+    scan = scan_corrections(tmp_path)
+    assert (scan.records, scan.dismissed) == ((), ()) and why in scan.problems[0][1]
+
+
+def test_dismissed_as_people_type_it(tmp_path):
+    correction(tmp_path, dismissed="True")
+    assert len(scan_corrections(tmp_path).dismissed) == 1
+
+
+def test_a_note_without_text_is_named_and_a_readme_is_none(tmp_path):
+    folder = tmp_path / "_corrections"
+    folder.mkdir()
+    (folder / "README.md").write_text("About this folder.\n", encoding="utf-8")
+    (folder / "2026-01-25-x.md").write_text('---\nauthor: ada\ntopics: [home/shed]\n---\n',
+                                            encoding="utf-8")
+    assert scan_corrections(tmp_path).problems == (("_corrections/2026-01-25-x.md", "no text"),)
+
+
 # --- on the page ---
 
 def test_a_new_correction_is_folded_onto_the_page_like_a_chat(tmp_path):
@@ -150,6 +185,59 @@ def test_it_moves_along_when_its_topic_is_split(tmp_path):
     assert f'topics: ["{T}/heating"]' in text and 'author: "Ada Example"' in text
 
 
+def test_one_that_cannot_be_read_for_now_keeps_its_page(tmp_path):
+    chats(tmp_path, "s", T)
+    ref = correction(tmp_path)
+    bot = PageBot()
+    run(tmp_path, bot)
+    path = tmp_path / path_of(ref)
+    path.write_text(path.read_text("utf-8").replace("chat_date: ", "chat_date: x"), "utf-8")
+    report, _ = run(tmp_path, bot)
+    assert len(bot.calls) == 1 and ref in data(tmp_path).sources
+    assert any("chat_date" in line for line in report.problems)
+
+
+def test_a_list_of_links_takes_none(tmp_path):
+    (tmp_path / "shed.md").write_text('---\nauthor: "Ada"\ntags: ["home/shed"]\n---\n# Shed\n',
+                                      encoding="utf-8")
+    correction(tmp_path)
+    report, _ = run(tmp_path)           # no LLM is reached
+    assert any("list of links" in line for line in report.problems)
+
+
+def test_a_subtopic_without_a_page_reaches_the_page_above(tmp_path):
+    chats(tmp_path, "s", T)
+    ref = correction(tmp_path, topics=(f"{T}/heating",))
+    bot = PageBot()
+    run(tmp_path, bot)
+    assert ref in data(tmp_path).sources
+    assert f"Labels for this topic: {T}/heating" in bot.calls[0].user
+
+
+def test_corrections_alone_split_nothing_off(tmp_path):
+    chats(tmp_path, "s", T)
+    refs = [correction(tmp_path, f"{day}-n") for day in ("2026-01-02", "2026-01-12", "2026-01-28")]
+    bot = PageBot(big={T}, splits={T: {"heating": refs}})
+    report, _ = run(tmp_path, bot, page_rules=PageRules(split_tokens=500))
+    assert report.splits == 0 and set(refs) <= set(data(tmp_path).sources)
+    assert data(tmp_path).split_checked == 3 and report.corrections == ()
+
+
+def test_in_a_split_a_head_that_cannot_be_rewritten_stays_and_is_named(tmp_path):
+    days = ("2026-01-01", "2026-01-10", "2026-01-20")
+    a = chats(tmp_path, "a", T, days)
+    chats(tmp_path, "b", T, days)
+    path = tmp_path / "_corrections" / "2026-01-25-shed.md"
+    path.parent.mkdir()
+    text = "---\nauthor: ada\ntopics:\n  - home/shed\n---\nNot heated.\n"
+    path.write_text(text, encoding="utf-8")
+    ref = "corrections/2026-01-25-shed"
+    bot = PageBot(big={T}, splits={T: {"heating": (*a, ref)}})
+    report, _ = run(tmp_path, bot, page_rules=PageRules(split_tokens=500))
+    assert path.read_text("utf-8") == text and ref in data(tmp_path).sources
+    assert any("cannot be rewritten" in line for line in report.problems)
+
+
 # --- set aside ---
 
 def test_setting_aside_takes_the_entry_off_without_a_call(tmp_path):
@@ -171,6 +259,24 @@ def test_it_stays_away_when_the_page_is_rebuilt_reworded_and_split(tmp_path):
     bot = PageBot(script={T: [reply(*refs, conflicts=[("Warmth in the shed", a, b, c)])]})
     run(tmp_path, bot)
     assert data(tmp_path).content.conflicts == ()
+
+
+def test_the_llm_no_longer_sees_an_entry_set_aside(tmp_path):
+    a, b, c = refs = chats(tmp_path, "s", T)
+    bot = PageBot(script={T: [reply(*refs, conflicts=[("Heating", a, b)])]})
+    run(tmp_path, bot)
+    correction(tmp_path, dismissed=True, conflict=[a, b])
+    chat(tmp_path, "s9", "2026-02-20", T)
+    run(tmp_path, bot)
+    assert bot.calls[-1].current["conflicts"] == []
+
+
+def test_it_holds_on_the_page_of_a_subtopic_too(tmp_path):
+    sub = f"{T}/heating"
+    a, b, _ = refs = chats(tmp_path, "s", sub)
+    correction(tmp_path, dismissed=True, conflict=[a, b])
+    run(tmp_path, PageBot(script={sub: [reply(*refs, conflicts=[("Heating", a, b)])]}))
+    assert data(tmp_path, sub).content.conflicts == ()
 
 
 def test_a_newer_source_opens_it_again(tmp_path):
@@ -230,3 +336,52 @@ def test_an_answer_cannot_write_front_matter_headings_or_a_path(tmp_path):
                  author="Ada", pack=GERMAN)
     (found,) = scan_corrections(tmp_path).records
     assert found.author == "Ada" and found.title == 'S" author: spine'
+
+
+def test_an_answer_with_what_no_file_can_hold(tmp_path):
+    odd = answer(subject="Hea\x00ting \ud83d", sources=("2026/s1", "../x"))
+    assert take_answers(tmp_path, [odd, answer(id="q-2", topic="shed"), answer(id="q-3", date="soon"),
+                                   answer(id="q-4", text=" ")], author="Ada", pack=GERMAN) == 1
+    (found,) = scan_corrections(tmp_path).records
+    assert found.title == "Hea ting ?"
+    assert 'conflict: ["2026/s1"]' in (tmp_path / found.path).read_text("utf-8")
+
+
+def test_a_renamed_file_is_not_written_again(tmp_path):
+    take_answers(tmp_path, [answer()], author="Ada", pack=GERMAN)
+    folder = tmp_path / "_corrections"
+    (folder / "2026-02-01-colliculus-7f3k.md").rename(folder / "shed.md")
+    assert take_answers(tmp_path, [answer()], author="Ada", pack=GERMAN) == 0
+    assert own_files(tmp_path) == ["_corrections/shed.md"]
+
+
+@needs_git
+def test_a_run_commits_what_spine_wrote_and_what_a_split_moved(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    days = ("2026-01-01", "2026-01-10", "2026-01-20")
+    a = chats(repo, "a", T, days)
+    chats(repo, "b", T, days)
+    ref = correction(repo)
+    correction(repo, "2026-01-26-mine")                     # by hand, left to the person
+    take_answers(repo, [answer()], author="Ada", pack=GERMAN)   # an earlier run died here
+    bot = PageBot(big={T}, splits={T: {"heating": (*a, ref)}})
+    pages = page_setup(bot, page_rules=PageRules(split_tokens=500), chars_per_token=3.0)
+    sink = WikiSink(repo, enrichment_of=lambda chat_id: None, pages=pages, author=AUTHOR,
+                    today=lambda: "2026-03-01")
+    assert sink.finish()["splits"] == 1 and len(commits(repo)) == 1
+    mine = "_corrections/2026-01-26-mine.md"
+    assert [path for path in committed_files(repo) if path.startswith("_corrections/")] == [
+        path_of(ref), "_corrections/2026-02-01-colliculus-7f3k.md"]
+    assert git(repo, "status", "--porcelain").stdout.split() == ["??", mine]
+
+
+@needs_git
+def test_a_correction_that_cannot_be_written_is_a_note_of_the_run(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    (tmp_path / "elsewhere").mkdir()
+    (repo / "_corrections").symlink_to(tmp_path / "elsewhere")
+    sink = WikiSink(repo, enrichment_of=lambda chat_id: None, pages=page_setup(), author=AUTHOR,
+                    answers=lambda: {"wiki": [answer()]})
+    details = sink.finish()
+    assert "symbolic link" in details["corrections_error"] and "corrections" not in details
+    assert list((tmp_path / "elsewhere").iterdir()) == []

@@ -1,6 +1,8 @@
 # tests/test_cli_wiki.py
 """The CLI with wiki sinks: one wiki, a forge, several wikis, a summary sink."""
 
+import json
+
 import pytest
 
 from spine.cli import main
@@ -1381,6 +1383,56 @@ def test_invalid_settings_stop_the_wiki(tmp_path, monkeypatch, capsys):
     main(["check", "--sink", "wiki", "--config", str(cfg)])
     assert ("fail  sink 'wiki': _meta/wiki.toml: maintainer is missing"
             in capsys.readouterr().out.splitlines())
+
+
+@needs_git
+def test_answers_from_colliculus_become_corrections_of_the_run(tmp_path, monkeypatch, capsys):
+    """With [app] colliculus = true a run that builds the pages asks once and takes over what is
+    said about its wiki, in its commit; a file by hand stays the person's to commit. A failure is
+    a NOTE, rc 0. Without the switch nobody is asked."""
+    from spine import colliculus
+    from tests.wiki_helpers import committed_files, git, page_reply
+    db, doc, repo, cfg = _wiki_setup(tmp_path)
+    llm = _LLM(monkeypatch)
+    llm.replies = [page_reply(_TOPIC, _ref(doc))]
+    asked = []
+
+    def corrections(*entries):
+        def call() -> bytes:
+            asked.append(1)
+            return json.dumps({"version": 1, "corrections": entries}).encode()
+        monkeypatch.setattr(colliculus, "run_corrections", call)
+
+    entry = {"id": "q-7f3k", "wiki": "wiki", "topic": _TOPIC, "subject": "Layers",
+             "sources": [_ref(doc)], "date": "2026-12-27T22:36:18+01:00", "text": "One layer."}
+    corrections(entry, {**entry, "id": "q-2", "wiki": "team"})
+    assert main(["sync", "--config", str(cfg)]) == 0 and asked == []
+
+    with cfg.open("a", encoding="utf-8") as file:
+        file.write("\n[app]\ncolliculus = true\n")
+    ref = "corrections/2026-12-27-colliculus-7f3k"
+    (repo / "_corrections").mkdir()
+    (repo / "_corrections" / "by-hand.md").write_text("x\n", encoding="utf-8")
+    llm.replies = [page_reply(_TOPIC, _ref(doc), ref)]
+    assert main(["sync", "--config", str(cfg)]) == 0 and asked == [1]
+    assert runs(db)[0].details["sinks"]["wiki"]["finish"]["corrections"] == 1
+    assert f"_{ref}.md" in committed_files(repo)
+    assert git(repo, "status", "--porcelain").stdout.split() == ["??", "_corrections/by-hand.md"]
+    assert "(../_corrections/2026-12-27-colliculus-7f3k.md)" in (
+        repo / page_file(repo, _TOPIC)).read_text(encoding="utf-8")
+
+    def fails() -> bytes:
+        raise colliculus.ColliculusError("no answer")
+    monkeypatch.setattr(colliculus, "run_corrections", fails)
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert ("  NOTE: the answers from Colliculus were not taken over: no answer"
+            in capsys.readouterr().out.splitlines())
+    assert runs(db)[0].details["sinks"]["wiki"]["finish"]["corrections_error"] == "no answer"
+
+    write_wiki_settings(repo, maintainer="Somebody Else")
+    corrections(entry)
+    assert main(["sync", "--config", str(cfg)]) == 0 and asked == [1]
 
 
 @needs_git
