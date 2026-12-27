@@ -21,6 +21,7 @@ vocabulary the wikis give the enrichment. Topic pages and language packs are in
 │   ├── paths.toml          # where each topic page lies, generated
 │   ├── candidates.md       # the candidates with few chats, linked from INDEX.md, generated
 │   ├── review.md           # the review view, generated
+│   ├── set-aside.json      # what a dismissal must leave on a page, only where needed, generated
 │   └── pages/<topic>.json  # the content and the sources of each generated page
 ├── <folder>/<topic>-<suffix>.md   # a generated topic page, in a free folder, found by its head
 ├── _templates/<name>.md    # by hand, optional: templates for human pages
@@ -181,7 +182,7 @@ the next one.
 
 - **What spine commits:** the chat files that are its own (`chats/**/*.md`, not an adopted one),
   its topic pages at their path from `_meta/paths.toml` (a file that is gone or its own, never
-  an adopted page), `_meta/pages/**/*.json`, `_meta/paths.toml`, `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`,
+  an adopted page), `_meta/pages/**/*.json`, `_meta/paths.toml`, `_meta/set-aside.json`, `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`,
   `_meta/mapping.toml`,
   `_meta/candidates.md`, `_meta/review.md` the author's facts file `_facts/<author>.json` and the
   [corrections](wiki-pages.md#corrections) it wrote or gave another topic;
@@ -361,7 +362,8 @@ section shows at most `review_limit` lines, except "Unreadable chat files", "Unr
   waiting for a chat file that cannot be read);
 - **Page problems**: page data that cannot be read, a `see_also` entry that leads
   nowhere, a chat file under a name that is no chat file, a tag that is no topic path, `tags`
-  that is no list, a correction that cannot be used, has no `author` or whose topic has no page,
+  that is no list, a correction that cannot be used, is dated ahead, has no `author`, whose topic
+  has no page or that a page cites though git does not have it,
   and a `regen` on a topic that is a list of links.
 
 With a forge, review.md links the forge: every unreadable chat file, unreadable page, copy and page without author to the forge's editor

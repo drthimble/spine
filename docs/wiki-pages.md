@@ -218,20 +218,27 @@ topic with a page (an alias works). An entry that leads nowhere is left out and 
 A file in `_corrections/` settles a contradiction on a topic page. `SCHEMA.md` in every wiki shows
 how to write one by hand; the model gets it as an ordinary chat of its date, so all rules of
 [When a page is written](#when-a-page-is-written) apply: new, it is folded in; changed or deleted,
-the page is rebuilt. A date without a time counts as the end of that day. A correction makes no
+the page is rebuilt. A date without a time counts as the end of that day; a note dated ahead waits
+for its day. A correction makes no
 topic page, reaches only pages the model writes, and counts nowhere as a chat.
 
-With `dismissed: true` it only takes the contradiction off the page. Spine does that itself on
-every run, without the model: it drops the entry with the same sources, or at least two in common,
-or, when the file names none, with the same subject, on the page of the topic and of those above
-and below it. An entry that has gained a source from a later day stays.
+With `dismissed: true` it only takes the contradiction off the page. Spine does that itself,
+without the model, before a page is saved. A note takes off one contradiction, and only one that
+shares both its sources (the same, or at least two) and its words (the same subject, or more than
+half of the longer words of the note's `title`); without `conflict` only the same subject counts.
+Of several the likeliest goes; in doubt the entry stays. Others like it are remembered in
+`_meta/set-aside.json` and stay on later runs too. It works on the page of the topic and on those
+above and below it. A source of the same day as the note does not reopen the matter, one of a
+later day does.
 
 **From Colliculus:** while `[app] colliculus` is on, every run that builds the pages of a wiki
 (from the app or the command line) first asks Colliculus (`colli corrections`) for your answers to
-its contradictions and writes each as a file, once; what you change in it stays. The run's
-`corrections=<n>` says how many. If Colliculus is missing or does not answer, the run goes on and
-prints a `NOTE`. Spine commits the files it wrote and those a split gave another topic; what you
-write by hand you commit yourself. All instances that build pages need this release: an older
+its contradictions and writes each as a file, once; what you change in it stays, and a later
+answer to the same question is one more file. The run's `corrections=<n>` says how many. If
+Colliculus is missing or does not answer, or an answer cannot be used, the run goes on and prints
+a `NOTE`. Spine commits the files it wrote (also when you delete one) and those a split gave
+another topic; what you write by hand you commit yourself, and `_meta/review.md` names one that a
+page cites and git does not have. All instances that build pages need this release: an older
 Spine skips the folder and rebuilds pages without it.
 
 ### Splitting a page

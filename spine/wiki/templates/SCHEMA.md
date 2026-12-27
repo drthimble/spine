@@ -35,6 +35,7 @@ _meta/mapping.toml              where spine put every other topic label
 _meta/paths.toml                where each topic page lies, written by spine
 _meta/review.md                 what wants a look: new topics, merges, pages written, problems
 _meta/candidates.md             the topic candidates with few chats, linked from INDEX.md
+_meta/set-aside.json            only where needed: contradictions like one taken off, but kept
 _meta/pages/<topic>.json        the content and the sources of each generated page
 _corrections/<name>.md          short notes that settle a contradiction on a topic page (below)
 _facts/<author>.json            the facts a person shares with this wiki (accepts facts), spine's
@@ -149,20 +150,23 @@ topics: ["home/workshop"]
 The workshop is no longer heated.
 ```
 
-`topics` is the `topic_id` of the page (at least two segments), on one line in brackets; `author`
+`topics` is the `topic_id` of the page, on one line in brackets; `author`
 says who settled it. Without `chat_date` the date at the start of the file name counts
 (`2026-12-27-workshop.md`). A file name has only the letters a to z (either case), digits, `-`, `_`
 and `.`. The topic page takes the note in on the next run, as a chat of that date: it overrules
-what is older, and a newer chat overrules it. It counts nowhere as a chat, and it never overrules
+what is older, and a newer chat overrules it. A note dated ahead is not used before its day.
+Commit your file: a page links it. It counts nowhere as a chat, and it never overrules
 a page of a person: edit that page instead.
 
 To take a contradiction off the page without saying what holds, add `dismissed: true` and give its
-subject as the `title`, or its sources as `conflict: ["2026/hermes-c80d2500", "@home/shed.md"]`
-(written as under "Citing sources"). Two sources in common are enough, so another contradiction
-between the same two goes as well. It comes back when a newer source joins it.
+subject as the `title`. To recognise it also when spine words it differently, add its sources, as in
+`conflict: ["2026/hermes-c80d2500", "@home/shed.md"]` (written as under "Citing sources").
+A note takes off one contradiction, and only one that shares both its sources and its words; in
+doubt the entry stays. A source of the same day as the note does not reopen the matter, one of a
+later day does.
 
-spine writes such files itself from your answers in Colliculus and never changes them afterwards;
-only when a topic is split does it put the new topic into `topics`. A file it cannot use is
+spine writes such files itself from your answers in Colliculus and never changes them afterwards
+(a later answer to the same question is one more file); only when a topic is split does it put the new topic into `topics`. A file it cannot use is
 named in `_meta/review.md` under "Page problems". When you change or delete a note, the page is
 rebuilt; a contradiction taken off with `dismissed: true` can come back once its file is gone.
 
