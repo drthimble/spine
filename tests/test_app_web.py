@@ -1340,7 +1340,7 @@ def test_sidebar_with_invalid_app_table(client, inst, secret, thalamus_calls, fa
 # --- Colliculus beside Thalamus ----------------------------------------------------------------
 
 BOTH_ON = CONFIGURED + "[app]\nthalamus = true\ncolliculus = true\n"
-COLLICULUS_ROW = "Colliculus: findet die Fragen, über die es sich zu sprechen lohnt"
+COLLICULUS_ROW = "Colliculus: Fragen, über die es sich zu sprechen lohnt"
 
 
 @pytest.fixture
@@ -1372,7 +1372,7 @@ def test_colliculus_alone(client, inst, secret, both):
     link = page.one('nav a[href="/colliculus"]')
     assert (link.text, link["target"], link["rel"]) == ("Colliculus ↗", "_blank", "noreferrer")
     row = _app_rows(english_page(in_english(client).get(f"{BASE}/")))["colliculus"]
-    assert row.one(".t").text == "Colliculus: finds the questions worth talking about"
+    assert row.one(".t").text == "Colliculus: questions worth talking about"
 
 
 def test_both_apps_each_in_its_own_state(client, inst, secret, both, monkeypatch):

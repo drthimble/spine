@@ -52,7 +52,7 @@ The overview shows the instance at a glance:
   chats without one) for a tag filter, "all chats" for a sink that takes everything, and
   "names the author". A radar sink, which has no form, shows its name alone.
 - **Companion apps**, the apps that come with Spine, one row each: "**Thalamus**: MCP server for
-  your agents' memory" and "**Colliculus**: finds the questions worth talking about". A row shows
+  your agents' memory" and "**Colliculus**: questions worth talking about". A row shows
   only while the app's switch is on (**Start Thalamus with Spine**, **Start Colliculus with
   Spine**: `[app] thalamus` and `colliculus`, see
   [Data & instance](app-settings.md#data--instance)); with none on there is no card. Each load of

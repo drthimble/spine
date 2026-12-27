@@ -99,7 +99,7 @@ no_output = "no output, see {log}"
 # What each is, after its name.
 [apps.purpose]
 thalamus = "MCP server for your agents' memory"
-colliculus = "finds the questions worth talking about"
+colliculus = "questions worth talking about"
 
 # Why a change of spine.toml was refused before the core's check (spine_app/config_edit.py).
 [config_edit]

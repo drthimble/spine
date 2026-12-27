@@ -99,7 +99,7 @@ no_output = "keine Ausgabe, siehe {log}"
 # Was jede ist, nach ihrem Namen.
 [apps.purpose]
 thalamus = "MCP-Server für das Gedächtnis deiner Agenten"
-colliculus = "findet die Fragen, über die es sich zu sprechen lohnt"
+colliculus = "Fragen, über die es sich zu sprechen lohnt"
 
 # Warum eine Änderung der spine.toml vor der Prüfung des Kerns abgelehnt wurde
 # (spine_app/config_edit.py).

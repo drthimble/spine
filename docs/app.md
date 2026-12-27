@@ -129,7 +129,7 @@ The main labels:
 | View · Approve · Reject · Approve selected · Reject selected | Ansehen · Freigeben · Ablehnen · Ausgewählte freigeben · Ausgewählte ablehnen |
 | Delete selected … · Delete … · Delete permanently | Ausgewählte löschen … · Löschen … · Endgültig löschen |
 | Download · Upload · Restore · Restore now | Herunterladen · Hochladen · Wiederherstellen · Endgültig wiederherstellen |
-| Overview card Companion apps: Thalamus: MCP server for your agents' memory, Colliculus: finds the questions worth talking about · Open ↗ · Start · Stop | Karte Begleit-Apps: Thalamus: MCP-Server für das Gedächtnis deiner Agenten, Colliculus: findet die Fragen, über die es sich zu sprechen lohnt · Öffnen ↗ · Starten · Stoppen |
+| Overview card Companion apps: Thalamus: MCP server for your agents' memory, Colliculus: questions worth talking about · Open ↗ · Start · Stop | Karte Begleit-Apps: Thalamus: MCP-Server für das Gedächtnis deiner Agenten, Colliculus: Fragen, über die es sich zu sprechen lohnt · Öffnen ↗ · Starten · Stoppen |
 | A chat's state: new · changed · approved · rejected | neu · geändert · freigegeben · abgelehnt |
 
 ## Quitting, and starting again
