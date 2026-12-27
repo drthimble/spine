@@ -371,8 +371,8 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
     First it removes the copies of the SSOT an earlier app left (remove_ssot_copies), sets up the
     home wiki (home_wiki.ensure_home_wiki; a message of it, or an error it raises, is logged, its
     waiting for an author as information) and starts the companion apps [app] switches on, without
-    waiting for them (_start_companions). Once it listens, it writes app.json ({"port", "pid", "instance"}) and calls on_ready with the port it
-    got. At the end it stops waitress's worker threads, closes the server, removes app.json if it
+    waiting for them (_start_companions). Once it listens, it writes app.json ({"port", "pid",
+    "instance"}) and calls on_ready with the port it got. At the end it stops waitress's worker threads, closes the server, removes app.json if it
     still holds this process's pid (a later start may have written its own), shuts the app's Runner
     down (a job still running is cancelled with its child) and puts the signal handlers it replaced
     back. A port it cannot bind, or an app.json it cannot write, is an OSError."""
