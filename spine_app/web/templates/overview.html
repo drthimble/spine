@@ -177,7 +177,7 @@
     {% set waits = row.installed and row.starting and not row.url %}
     <div class="row" id="{{ app.key }}" data-app="{{ app.key }}"{% if waits %} hx-get="{{ url_for('overview.page') }}" hx-trigger="every 1s" hx-select="#{{ app.key }}" hx-swap="outerHTML"{% endif %}>
       <div class="grow">
-        <div class="t"><img class="app-logo" src="{{ url_for('static', filename=app.key ~ '-favicon.svg') }}" alt=""><b>{{ app.title }}</b>: {{ t(app.purpose) }}</div>
+        <div class="t"><picture><source srcset="{{ url_for('static', filename=app.key ~ '-logo.svg') }}" media="(prefers-color-scheme: dark)"><img class="app-logo" src="{{ url_for('static', filename=app.key ~ '-day.svg') }}" alt=""></picture><b>{{ app.title }}</b>: {{ t(app.purpose) }}</div>
         {% if app == failed %}{% call note("warn", inset=true, alert=true) %}<p>{{ why.splitlines()|join("<br>"|safe) }}</p>{% endcall %}{% endif %}
         {% if not row.installed %}
         {{ note("info", text=t("apps.not_installed", name=app.title), inset=true) }}

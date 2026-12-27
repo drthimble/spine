@@ -1011,11 +1011,14 @@ def _thalamus_card(page: Node) -> Node:
 
 
 def _assert_thalamus_logo(node: Node) -> None:
-    """`node` shows Thalamus' logo (the copy of its favicon, day or night itself) and no line
+    """`node` shows Thalamus' logo (copies of its day icon and night logo) and no line
     icon; alt="", the text beside it names the app."""
     img = node.one("img")
     assert (img["class"], img["src"], img["alt"]) == (
-        "app-logo", "/static/thalamus-favicon.svg", "")
+        "app-logo", "/static/thalamus-day.svg", "")
+    night = node.one("source")
+    assert (night["srcset"], night["media"]) == (
+        "/static/thalamus-logo.svg", "(prefers-color-scheme: dark)")
     assert node.first("svg") is None
 
 
@@ -1378,9 +1381,11 @@ def test_colliculus_alone(client, inst, secret, both):
     assert key == row["id"] == "colliculus"
     assert row.one(".t").text == COLLICULUS_ROW
     img = row.one("img")
-    assert (img["class"], img["src"]) == ("app-logo", "/static/colliculus-favicon.svg")
-    with client.get(f"{BASE}{img['src']}") as response:
-        assert response.status_code == 200
+    assert (img["class"], img["src"]) == ("app-logo", "/static/colliculus-day.svg")
+    assert row.one("source")["srcset"] == "/static/colliculus-logo.svg"
+    for path in (img["src"], row.one("source")["srcset"]):
+        with client.get(f"{BASE}{path}") as response:
+            assert response.status_code == 200
     assert row.one(".d").text == "Colliculus läuft nicht oder antwortet nicht."
     assert _card_buttons(row) == [("Starten", "/colliculus/start#colliculus")]
     assert _thalamus_link(page) is None
@@ -2401,11 +2406,12 @@ def test_two_cards_side_by_side_come_from_the_shared_stylesheet():
 
 
 def test_thalamus_logo_is_served(client):
-    # The copy of Thalamus' favicon the sidebar and the card "Companion apps" show.
-    response = client.get(f"{BASE}/static/thalamus-favicon.svg")    # no cookie needed
-    assert response.status_code == 200 and response.mimetype == "image/svg+xml"
-    assert response.get_data(as_text=True).startswith("<svg ")
-    response.close()
+    # The copies of Thalamus' icons the sidebar and the card "Companion apps" show.
+    for name in ("thalamus-day.svg", "thalamus-logo.svg"):
+        response = client.get(f"{BASE}/static/{name}")    # no cookie needed
+        assert response.status_code == 200 and response.mimetype == "image/svg+xml"
+        assert response.get_data(as_text=True).startswith("<svg ")
+        response.close()
 
 
 def test_every_page_loads_the_shared_stylesheet_before_its_own(client, secret):
