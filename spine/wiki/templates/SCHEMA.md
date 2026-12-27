@@ -114,10 +114,11 @@ page. spine never splits it into subtopics: a split moves chat files only.
   pages of people it rests on (plain links, no ✓). A statement carries a ✓ and a link only when
   it is a verbatim quote of a page of a person; a reworded, cut-off or struck-through text never
   gets the ✓.
-- **"Widersprüche"** shows where sources disagree, each side with its source and date. The rank
-  decides the current state: a page of a person over a chat over a page of an agent. The
-  contradiction stays shown all the same. The same person changing a value over time is history,
-  not a contradiction.
+- **"Widersprüche"** shows what is still open: statements that cannot both hold, each side with
+  its source and date, also from chats of one person. The rank decides the current state: a page
+  of a person over a chat over a page of an agent; a person's page against one of the others is
+  always shown. Once a newer source says what holds, the contradiction leaves the page and the
+  change goes into the history.
 - A changed page of a person or an agent reaches its topic page on the next run, with one call
   per topic page and run, however many of its pages changed.
 

@@ -96,10 +96,13 @@ any path outside `chats/` and the folders starting with `_`, is a source of the 
   joins, the page is built anew (`new`).
 - **Otherwise** the page is a summary, built from chats and pages together, with "Checked" and
   "Contradictions" parts. **Rank when sources disagree: a page of a person over a chat over a page of
-  an agent.** The rank decides the current state; the contradiction stays shown under
-  "Contradictions" ("Widersprüche") with each side's source and date. The same person changing a value over time (their
-  chats, or a page's versions) is history, not a conflict. A person's page against a chat or an
-  agent page is always one.
+  an agent.** The rank decides the current state.
+  "Contradictions" ("Widersprüche") shows what is still open: statements that cannot both hold,
+  each side with its source and date, also when both come from chats of one person. What the
+  sources already settle (a corrected mistake, a decision a later one replaced) is history. A
+  person's page against a chat or an agent page is always shown. A contradiction is resolved by
+  talking about it, or by editing your page: once a newer chat or page says what holds, the next
+  run takes it off the page and notes the change in the history.
 - **`INDEX.md` and `README.md`** list these pages under their topic (`INDEX.md`) and, for a wiki
   without chats (one whose `accepts` lacks `chats`), count them where the chats would be;
   `README.md` links `chats/` only when the wiki has chats.

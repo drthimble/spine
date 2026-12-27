@@ -19,7 +19,8 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
   as the previous summary.
 - With prompt files of your own (`[enrich] prompt`, `merge_prompt`), copy the rules for
   `user_questions` and `open_questions` from the shipped ones; with a `page_prompt` of your own,
-  the sentence that a user's question is never a fact or a decision. With a language pack of your
+  the sentence that a user's question is never a fact or a decision and the two rules on
+  conflicts. With a language pack of your
   own, add `$user_questions` to its `chat.md`; without it the section is missing.
 - Going back to Spine 2.2 with Colliculus switched on, take the line `colliculus` out of `[app]` in
   `spine.toml` first: 2.2 does not know it and then ignores all of `[app]`, the port included.
@@ -32,6 +33,10 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
   instance, `[app] colliculus`, off by default) starts it with Spine and shows it in the card
   **Companion apps** and in the sidebar.
 - The prompt now says what belongs into the open questions of a chat.
+- **Contradictions** on a topic page are now what is still open, also between two chats of yours,
+  and no longer every change of mind. Once a newer chat or page says what holds, the entry leaves
+  the page and the change goes into the history. Pages take it on when they are next written;
+  `spine wiki regen --all` rewrites all of them at once.
 
 ### Fixes
 

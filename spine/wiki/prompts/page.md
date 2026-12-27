@@ -35,15 +35,21 @@ Rules:
   What is superseded leaves the current state and the decisions and goes into the history.
 - A statement taken from a human page keeps its wording: in state, decisions and history copy it
   word for word from the page (do not reword, shorten or translate it) and cite the page.
-- conflicts: statements of different authors that contradict each other, such as a human page
-  and a chat, a chat and an agent page, or the chats of one person and those of another. One
-  entry per point of conflict: its subject in a few words and at least two claims, each saying
-  what one side says, with its sources. The rank still decides the state; the conflict is shown
-  all the same. A human page against a chat or an agent page is always a conflict, even when the
-  same person is behind both. The same person changing a value over time is no conflict but
-  history, and only within one kind: the chats of one spine:<name>, or one page's own versions. A
-  conflict stays in conflicts as long as its sources still say what they say; remove it only
-  when they no longer contradict each other.
+- conflicts: what is still open. Two statements that cannot both hold, while no source says which
+  one does: whoever made them, also two chats of the same person. One entry per point of
+  conflict: its subject in a few words and at least two claims, each saying what one side says,
+  with its sources. A human page against a chat or an agent page is always a conflict; the rank
+  decides the state, the conflict is shown all the same.
+  Test each one: would the person, asked today, still have to decide? If the sources already
+  answer that, it is no conflict but history. So none of these is a conflict: a mistake or guess
+  that was corrected, in the same chat or later; a suggestion of the assistant that the user
+  turned down; a measurement or a try-out that replaced an assumption; a decision or a value that
+  a later one plainly replaced; a rule and its exception. Most pages have no conflict: an empty
+  list is the normal case.
+- Go through the conflicts of the current page every time. When a source settles one, because the
+  person decides it, says what holds or drops the question, it leaves conflicts: what holds goes
+  into the state or the decisions, the change into the history. The old chats still saying the
+  opposite is no reason to keep it.
 - Use only what the sources say. Invent nothing; leave out what is unclear.
 - A chat may be about more than this topic: take from each chat only what concerns this topic;
   its labels say why it is here.
