@@ -52,8 +52,9 @@ the one at the top it leaves only if its front matter names a person as `author`
 
 ## Chat files
 
-A chat file holds the chat's summary, decisions, state changes, rejected options and open
-questions; it carries no hard facts. Its front matter has `author: "spine:<name>"`, `<name>`
+A chat file holds the chat's summary, the user's questions (what they wanted to know, never a
+fact or a decision), decisions, state changes, rejected options and open questions; it carries
+no hard facts. Its front matter has `author: "spine:<name>"`, `<name>`
 being the person whose chat it is (the `author` of their spine), `chat_id`, `source`, `title`,
 `chat_date`, `updated` (the date of the chat's last message), `content_fingerprint`, `tags` and
 `topics`, the chat's topic labels.

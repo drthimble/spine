@@ -2,10 +2,10 @@
 section, on four pages (PARTS), each a module with its blueprint of the same name, its page
 (GET /settings/<part>) and its forms' routes: `sources` (the sources and the raw-file archive),
 `processing` (the tags, and the language model with [app]'s batch size), `sinks` (the author,
-the wikis, the Hindsight banks and their tags) and `data` (backup and restore, the switch that
-starts Thalamus with the app, and where the instance keeps its files). A secondary tab bar links
-the four; a page whose cards need something carries a red chip there that names what (attention:
-its reasons, _attention_parts: their text). This module has GET /settings, which goes to the page
+the wikis, the Hindsight banks and their tags) and `data` (backup and restore, the switches
+that start the companion apps with Spine, and where the instance keeps its files). A secondary
+tab bar links the four; a page whose cards need something carries a red chip there that names
+what (attention: its reasons, _attention_parts: their text). This module has GET /settings, which goes to the page
 that needs something (needs_attention) or the first one, the checks ("Check", which go back to the
 page of their section) and what the forms share.
 
@@ -40,6 +40,7 @@ import flask
 
 from spine.errtext import os_reason
 from spine_app.actions import Plan, one_step
+from spine_app.companions import COMPANIONS
 from spine_app.config_edit import ConfigRejected, edit_config
 from spine_app.i18n import text_key
 from spine_app.instance import Instance
@@ -57,7 +58,7 @@ bp = flask.Blueprint("settings", __name__)
 PARTS = {"sources": (text_key("settings.parts.sources"), ("sources", "archive")),
          "processing": (text_key("settings.parts.processing"), ("tags", "enrich")),
          "sinks": (text_key("settings.parts.sinks"), ("author", "wiki", "hindsight")),
-         "data": (text_key("settings.parts.data"), ("backup", "thalamus"))}
+         "data": (text_key("settings.parts.data"), ("backup", "thalamus", "colliculus"))}
 # The page of each card.
 PART_OF = {card: part for part, (_, cards) in PARTS.items() for card in cards}
 
@@ -72,7 +73,8 @@ ENRICH_CHECK_TITLE = text_key("settings.check_enrich")
 # The confirmation of a saved form (the key of its text): the redirect names the message by its
 # parameter and the section by its value; the page shows it for a known section only (no text of
 # the address goes into the page). [app]'s batch size is a field of the language model's form.
-SECTIONS = ("sources", "archive", "tags", "enrich", "author", "wiki", "hindsight", "thalamus")
+SECTIONS = ("sources", "archive", "tags", "enrich", "author", "wiki", "hindsight", "thalamus",
+            "colliculus")
 DONE = {"saved": text_key("settings.done.saved"), "uploaded": text_key("settings.done.uploaded"),
         "removed": text_key("settings.done.removed"),
         # at a sink's card: its tags, not the sink
@@ -85,11 +87,13 @@ DONE = {"saved": text_key("settings.done.saved"), "uploaded": text_key("settings
         "not_cloned": text_key("settings.done.not_cloned"),
         # a new source took the key file already there (sources.kept_key_file), with `?item=`
         "key_kept": text_key("settings.done.key_kept"),
-        # the Thalamus switch saved, and Thalamus started or stopped with it, or switched off
-        # with none running or answering (data.save_thalamus)
+        # a companion app's switch saved, and the app started or stopped with it, or switched off
+        # with none running or answering (data.save_companion)
         "started": text_key("settings.done.started"),
         "stopped": text_key("settings.done.stopped"),
         "not_running": text_key("settings.done.not_running")}
+_COMPANION_TITLES = {app.key: app.title for app in COMPANIONS}
+_COMPANION_DONE = {DONE[done] for done in ("started", "stopped", "not_running")}
 # The messages of `?error=<code>`: those of a job a save would have started, and that the home
 # wiki cannot be set up (processing.set_up_home_wiki; why stands in the log), not without an
 # author, or not now, as the runner is taken (those of the job: run_panel.job_error, every code of
@@ -184,7 +188,7 @@ def render(status: int = 200, section: str | None = None, message: str | None = 
         marked = field if at is None or place == at else ""
         refusal = Refusal(section, message or "", place, marked, inputs)
     errors = {section: message} if section else {}
-    done = {} if section else {card: _done_text(key, args, view)
+    done = {} if section else {card: _done_text(card, key, args, view)
                                for card, key in _confirmations(args).items()}
     error = None if section else _error_text(args.get("error", ""))
     # The message of the save stands at its card (the first one confirmed), else at the top.
@@ -324,10 +328,15 @@ def _error_text(code: str) -> str | None:
     return job_error(code) or (t(ERRORS[code]) if code in ERRORS else None)
 
 
-def _done_text(key: str, args, view: SettingsView) -> str:
-    """The confirmation of the key `key` (of DONE): that of a new source which took the key file
-    already there names that file (sources.kept_key_file of `?item=`), or is a plain "saved"
-    when the address names no such source."""
+def _done_text(card: str, key: str, args, view: SettingsView) -> str:
+    """The confirmation of the key `key` (of DONE) at `card`: that of a companion app's card names
+    the app; that of a new source which took the key file already there names that file
+    (sources.kept_key_file of `?item=`), or is a plain "saved" when the address names no such
+    source."""
+    if card in _COMPANION_TITLES:
+        return t(key, name=_COMPANION_TITLES[card])
+    if key in _COMPANION_DONE:              # of no other card: an address typed by hand
+        return t(DONE["saved"])
     if key != DONE["key_kept"]:
         return t(key)
     file = sources.kept_key_file(view, args.get("item", ""))

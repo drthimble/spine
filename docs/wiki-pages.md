@@ -329,9 +329,10 @@ A file that cannot be read or is invalid skips the wiki before anything is writt
 - **The chat template** belongs to the home wiki; every other wiki copies its chat files. The
   home wiki takes the `chat.md` of the pack of `[enrich] language`, the language of the
   summaries. Placeholders: `$summary`
-  (required), `$title`, `$source`, `$chat_date`, `$decisions`, `$state_changes`, `$rejected`,
-  and `$open_questions`. A chat file holds no hard facts (`$hard_facts` is an unknown placeholder
-  and a template error). A new template applies to the chat files written from then on.
+  (required), `$title`, `$source`, `$chat_date`, `$user_questions`, `$decisions`,
+  `$state_changes`, `$rejected` and `$open_questions`. A chat file holds no hard facts
+  (`$hard_facts` is an unknown placeholder and a template error). A new template applies to the
+  chat files written from then on.
 - **The page template's** placeholders are `$title`, `$overview`, `$chat_count`, `$first`,
   `$last`, `$related`, `$contents`, `$state`, `$sections`, `$subtopics`, `$decisions`,
   `$rejected`, `$history`, `$sources`, `$checked` (the line of checked pages) and `$conflicts`;

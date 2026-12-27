@@ -1,5 +1,5 @@
-{# The settings' page Data & instance (web.settings.data): its help, the Backup card, the
-   Thalamus card and the Instance card. "Download" waits for `spine backup --only <the ticked
+{# The settings' page Data & instance (web.settings.data): its help, the Backup card, a
+   card per companion app and the Instance card. "Download" waits for `spine backup --only <the ticked
    parts>` and sends the zip; the tick of the home wiki is greyed, and not ticked, with the
    core's reason when the instance has none to save (`no_wiki_part`); without a tick app.js
    locks the button (data-needs-tick), and the server refuses it too. "Upload" takes a backup
@@ -46,23 +46,27 @@
     <p>{{ t("settings.data.limit_html", limit=upload_limit) }}</p>
   </div>
 {% endcall %}
-{# The Thalamus switch ([app] thalamus: `thalamus_on`): the box sends `on` only while ticked.
-   Without Thalamus (`thalamus_installed`) the card says so (unless a refusal stands there: it
-   says so already, or says what else is wrong), and the box is greyed unless it is on (it can
-   always be switched off). What a start or stop could not do is Thalamus' output
-   under its heading, the first line of the refusal: shown line by line. #}
-{% call settings_card("thalamus", t("settings.thalamus.title"), t("settings.thalamus.on") if thalamus_installed and thalamus_on else t("settings.thalamus.off") if thalamus_installed else t("settings.thalamus.not_installed")) %}
-  {% if refusal and refusal.at == "thalamus" %}{% call note("warn", inset=true, id="thalamus_error", alert=true) %}<p>{{ refusal.message.splitlines()|join("<br>"|safe) }}</p>{% endcall %}{% endif %}
-  {%- if done.thalamus %}{{ note("ok", text=done.thalamus, inset=true) }}{% endif %}
-  {% if not thalamus_installed and not (refusal and refusal.at == "thalamus") %}{{ note("info", text=t("thalamus.not_installed"), inset=true) }}{% endif %}
-  <form class="row form" method="post" action="{{ url_for('data.save_thalamus', _anchor='thalamus') }}"><fieldset{% if off or not (thalamus_installed or thalamus_on) %} disabled{% endif %}>
-    <label class="field check"><input type="checkbox" name="on"{% if thalamus_on %} checked{% endif %}> {{ t("settings.thalamus.switch") }}</label>
+{# A card per companion app (`companions`) with its switch ([app] <key>, `on`): the box sends `on`
+   only while ticked. Without the app (`installed`) the card says so (unless a refusal stands
+   there: it says so already, or says what else is wrong), and the box is greyed unless it is on
+   (it can always be switched off). What a start or stop could not do is the app's output under
+   its heading, the first line of the refusal: shown line by line. #}
+{% for row in companions %}
+{% set app = row.app %}
+{% set refused = refusal and refusal.at == app.key %}
+{% call settings_card(app.key, app.title, t("settings.apps.on") if row.installed and row.on else t("settings.apps.off") if row.installed else t("settings.apps.not_installed")) %}
+  {% if refused %}{% call note("warn", inset=true, id=app.key ~ "_error", alert=true) %}<p>{{ refusal.message.splitlines()|join("<br>"|safe) }}</p>{% endcall %}{% endif %}
+  {%- if done[app.key] %}{{ note("ok", text=done[app.key], inset=true) }}{% endif %}
+  {% if not row.installed and not refused %}{{ note("info", text=t("apps.not_installed", name=app.title), inset=true) }}{% endif %}
+  <form class="row form" method="post" action="{{ url_for('data.save_companion', key=app.key, _anchor=app.key) }}"><fieldset{% if off or not (row.installed or row.on) %} disabled{% endif %}>
+    <label class="field check"><input type="checkbox" name="on"{% if row.on %} checked{% endif %}> {{ t("settings.apps.switch", name=app.title) }}</label>
     <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
   </fieldset></form>
   <div class="help" data-help>
-    <p>{{ t("settings.thalamus.help") }}</p>
+    <p>{{ t(app.help) }}</p>
   </div>
 {% endcall %}
+{% endfor %}
 {% call card(t("settings.data.instance"), card="instance", id="instance") %}
   <div class="row"><div class="grow"><div class="t">{{ t("settings.data.version.title") }}</div><div class="d list">{{ t("settings.data.version.text") }}</div><div class="d list">{{ "–" if spine_release is none else t("settings.data.version.build", release=spine_release, build=spine_build) if spine_build else t("settings.data.version.release", release=spine_release) }}</div></div></div>
   {% for label, path, what in ((t("settings.data.files.home"), instance_home, t("settings.data.files.home_text")), (t("settings.data.files.config"), config_path, t("settings.data.files.config_text")), (t("settings.data.files.db"), db_path, t("settings.data.files.db_text")), (t("settings.data.files.logs"), logs_dir, t("settings.data.files.logs_text"))) %}

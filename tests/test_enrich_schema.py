@@ -42,9 +42,9 @@ def _known(topics: list[dict], known: bool = False) -> list[dict]:
 
 def test_valid_result_is_normalised_in_schema_order():
     out = validate_result(valid_result(), TAGS)
-    assert list(out) == ["schema_version", "title", "tags", "topics", "summary", "decisions",
-                         "state_changes", "rejected", "open_questions", "hard_facts"]
-    assert out["schema_version"] == SCHEMA_VERSION == 2
+    assert list(out) == ["schema_version", "title", "tags", "topics", "summary", "user_questions",
+                         "decisions", "state_changes", "rejected", "open_questions", "hard_facts"]
+    assert out["schema_version"] == SCHEMA_VERSION == 3
     expected = valid_result()
     expected["topics"] = _known(expected["topics"])
     assert {k: v for k, v in out.items() if k != "schema_version"} == expected
@@ -185,6 +185,19 @@ def test_unknown_keys_are_dropped():
     assert out["decisions"][0] == {"topic": "ai/topic-layer",
                                    "text": "Summaries live in git, no own database",
                                    "supersedes": None}
+
+
+def test_user_questions_are_required_strings_without_blanks():
+    data = valid_result()
+    del data["user_questions"]
+    _raises(data, "user_questions: missing")
+    _raises(valid_result(user_questions="x"), "user_questions: must be a list")
+    _raises(valid_result(user_questions=["ok", 3]), "user_questions[1]: must be a string")
+    out = validate_result(valid_result(user_questions=["Is it worth it?", " \n", ""]), TAGS)
+    assert out["user_questions"] == ["Is it worth it?"]
+    assert validate_result(valid_result(user_questions=[]), TAGS)["user_questions"] == []
+    four = ["a?", "b?", "c?", "d?"]     # the prompt asks for three at most; the code cuts nothing
+    assert validate_result(valid_result(user_questions=four), TAGS)["user_questions"] == four
 
 
 def test_missing_key_and_wrong_types_raise():
@@ -443,6 +456,7 @@ def test_response_format_constrains_tags_and_roles():
         assert all(v == {"type": "string"} for v in props[key]["items"]["properties"].values())
     assert props["title"] == props["summary"] == {"type": "string"}
     assert props["open_questions"] == {"type": "array", "items": {"type": "string"}}
+    assert props["user_questions"] == {"type": "array", "items": {"type": "string"}}
 
 
 def test_response_format_has_fact_enums():

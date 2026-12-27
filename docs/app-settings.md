@@ -10,7 +10,7 @@ The settings' pages of [the local app](app.md). Backup and restore, on the page
 | **Sources** | `/settings/sources` | **Sources**, **Archive raw data** |
 | **Processing** | `/settings/processing` | **Tags**, **Language model** |
 | **Sinks** | `/settings/sinks` | **Author**, **Wiki**, **Hindsight** |
-| **Data & instance** | `/settings/data` | **Backup**, **Thalamus**, **Instance** |
+| **Data & instance** | `/settings/data` | **Backup**, **Thalamus**, **Colliculus**, **Instance** |
 
 **Settings** in the sidebar opens the first page where something is still missing (its tab has a
 red chip that says what, titled **Needs attention**), else **Sources**. Each card but **Instance**
@@ -371,6 +371,10 @@ page: it is written into `spine.toml` by hand.
 **Backup** saves up to three parts of the instance in one zip, and restores them: see
 [Backup and restore](backup.md).
 
+**Thalamus** and **Colliculus**, the companion apps, have a card each, with the same switch. The
+following says it for Thalamus; for Colliculus read `colliculus` for the key, `colli` for the
+command and `logs/colliculus.log` for the log.
+
 **Thalamus** has the switch **Start Thalamus with Spine** (`[app] thalamus`, off by default).
 Thalamus lets Claude Desktop and Claude Code read your wikis and banks. Ticked and saved, the
 app writes `thalamus = true` into `[app]` and starts Thalamus at once
@@ -394,6 +398,12 @@ Quitting Spine never ends Thalamus: agents use it with the app closed as well. W
 (a development install) the card says **Thalamus is not installed; reinstall Spine with
 Dr.Thimble.** and the box is greyed; one switched on before can still be switched off. On
 Windows only the tests have done this so far.
+
+**Colliculus** has the switch **Start Colliculus with Spine** (`[app] colliculus`, off by
+default). Colliculus finds questions in the chats of your home wiki, and your agent talks about
+them with you. It needs a home wiki and a language model, and its first search reads all your
+chats, which may keep the language model busy for an hour. It reads one Spine: started from here,
+it takes this instance's `spine.toml`, also in place of another one it read before.
 
 **Instance** shows where the instance keeps its files: its folder (with `secrets/` and
 `wikis/`), `spine.toml`, the database and the logs. Its first row, **Version**, names Spine's

@@ -1,10 +1,10 @@
 # Enrichment (optional)
 
 One LLM call per chat (the whole chat, on the branch with the newest turn) yields its title,
-`tags`, `topics`, a `summary` (prose, 150–400 words, chronological), the decisions, state
-changes, rejected options, open questions and hard facts. JSON keys and slugs stay English; all
-prose is in `[enrich] language`, the id of a [language pack](wiki-pages.md#languages): `de` (the
-default), `en` or one of your own. The result is stored per chat in the `enrichments` table of
+`tags`, `topics`, a `summary` (prose, 150–400 words, chronological), the user's questions (what
+you wanted to know), the decisions, state changes, rejected options, open questions and hard
+facts. JSON keys and slugs stay English; all prose is in `[enrich] language`, the id of a
+[language pack](wiki-pages.md#languages): `de` (the default), `en` or one of your own. The result is stored per chat in the `enrichments` table of
 the SSOT file, never in `events`. How a run goes, step by step, is in
 [architecture.md](architecture.md#enrich-path-optional).
 

@@ -37,8 +37,8 @@ from spine.wiki.repo import LinkedFileError, first_link, read_wiki_file, write_f
 from spine.wiki.topics import ChatRecord, normalize_label
 
 # The placeholders of a chat template, in the order of the shipped ones; $summary is required.
-_PLACEHOLDERS = ("title", "source", "chat_date", "summary", "decisions", "state_changes",
-                 "rejected", "open_questions")
+_PLACEHOLDERS = ("title", "source", "chat_date", "summary", "user_questions", "decisions",
+                 "state_changes", "rejected", "open_questions")
 # The keys a chat file must have; those besides `topics` (and `title` and `author`, if present)
 # are strings. Whose a file is decides spine.wiki.authors: scan_chats leaves one without a chat
 # author (a human page).
@@ -67,8 +67,8 @@ class ChatFile:
 
 def load_chat_template(path) -> str:
     """Read a chat template (UTF-8) and check its string.Template placeholders: `$title`,
-    `$source`, `$chat_date`, `$summary`, `$decisions`, `$state_changes`, `$rejected`
-    and `$open_questions` (or `${title}` ...) are allowed, `$summary` must be used;
+    `$source`, `$chat_date`, `$summary`, `$user_questions`, `$decisions`, `$state_changes`,
+    `$rejected` and `$open_questions` (or `${title}` ...) are allowed, `$summary` must be used;
     `$$` is a literal `$`; braces need no escaping. Returns the text as written, placeholders not
     yet filled in. Raises TemplateFileError (spine.template) on a `$` that starts no placeholder,
     an unknown placeholder or a missing `$summary`; OSError and UnicodeDecodeError from reading
@@ -123,6 +123,7 @@ def render_chat_file(e: Enrichment, events: list[Event], template: str, *,
     body = Template(template).substitute(
         title=one_line(e.title), source=source, chat_date=e.chat_date[:10],
         summary=result["summary"],
+        user_questions=_lines(result["user_questions"], lambda question: f"- {question}"),
         decisions=_lines(result["decisions"], _decision),
         state_changes=_lines(result["state_changes"], _state_change),
         rejected=_lines(result["rejected"], _rejected),

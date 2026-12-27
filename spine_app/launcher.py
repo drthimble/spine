@@ -31,9 +31,9 @@ from logging.handlers import RotatingFileHandler
 from urllib.parse import quote
 
 from spine.errtext import os_reason
-from spine_app import thalamus
 from spine_app.actions import STOP_GRACE, Runner
 from spine_app.app_table import read_app_settings
+from spine_app.companions import switched_on
 from spine_app.instance import (Instance, InstanceError, InstanceLock, health_proof,
                                 load_or_create_secret, locate_instance, open_instance,
                                 read_secret, remove_ssot_copies, try_lock)
@@ -370,13 +370,13 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
     or SIGHUP: kill, a closed terminal or logging out stop it as a quit does (_stop_on_signals).
     First it removes the copies of the SSOT an earlier app left (remove_ssot_copies), sets up the
     home wiki (home_wiki.ensure_home_wiki; a message of it, or an error it raises, is logged, its
-    waiting for an author as information) and,
-    while [app] switches it on, starts Thalamus without waiting for it (_start_thalamus). Once
-    it listens, it writes app.json ({"port", "pid", "instance"}) and calls on_ready with the port it
-    got. At the end it stops waitress's worker threads, closes the server, removes app.json if it
-    still holds this process's pid (a later start may have written its own), shuts the app's Runner
-    down (a job still running is cancelled with its child) and puts the signal handlers it replaced
-    back. A port it cannot bind, or an app.json it cannot write, is an OSError."""
+    waiting for an author as information) and starts the companion apps [app] switches on, without
+    waiting for them (_start_companions). Once it listens, it writes app.json ({"port", "pid",
+    "instance"}) and calls on_ready with the port it got. At the end it stops waitress's worker
+    threads, closes the server, removes app.json if it still holds this process's pid (a later start
+    may have written its own), shuts the app's Runner down (a job still running is cancelled with
+    its child) and puts the signal handlers it replaced back. A port it cannot bind, or an app.json
+    it cannot write, is an OSError."""
     import waitress
     from spine_app import home_wiki
     from spine_app.web import create_app
@@ -394,7 +394,7 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
             log.info("%s", message)             # it waits; the settings ask for the author
         elif message is not None:
             log.warning("%s", message)
-    _start_thalamus(instance)
+    _start_companions(instance)
     once = threading.Lock()
 
     def shutdown() -> None:
@@ -440,20 +440,19 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
                 signal.signal(signum, signal.SIG_DFL if handler is None else handler)
 
 
-def _start_thalamus(instance: Instance) -> None:
-    """While [app] thalamus of `instance` is on, start Thalamus with its spine.toml included (a
-    running one takes the include over: thalamus.start) without waiting for it
-    (thalamus.start_in_background, which the overview's card shows meanwhile). Thalamus runs
-    detached and outlives the app. Not installed, or a start that fails, stops nothing: it goes
-    into the log, and the next start tries again."""
-    if not read_app_settings(instance.config_path).thalamus:
-        return
-    exe = thalamus.find_thalamus()
-    if exe is None:
-        log.warning("Thalamus is switched on but not installed; "
-                    "reinstall Spine with Dr.Thimble")
-        return
-    thalamus.start_in_background(exe, instance.config_path, instance.logs_dir)
+def _start_companions(instance: Instance) -> None:
+    """Start each companion app whose switch in [app] of `instance` is on (Thalamus, Colliculus)
+    with its spine.toml included (a running one takes the include over: Companion.start) without
+    waiting for it (Companion.start_in_background, which the overview's card shows meanwhile). It
+    runs detached and outlives the app. One not installed, or a start that fails, stops nothing: it
+    goes into the log, and the next start tries again."""
+    for app in switched_on(read_app_settings(instance.config_path)):
+        exe = app.find()
+        if exe is None:
+            log.warning("%s is switched on but not installed; reinstall Spine with Dr.Thimble",
+                        app.title)
+        else:
+            app.start_in_background(exe, instance.config_path, instance.logs_dir)
 
 
 def _stop_on_signals(stop: Callable[[], None]) -> dict[int, object]:

@@ -127,9 +127,9 @@ tags and the page calls (`llm.py`), confirming and rejecting a proposal (`decide
   sink's connection and bank (`<connection>/<bank>`), a radar's bank, a wiki's repo. **Retry
   list**: the chats a sink looks at again on its next sync (failed, waiting, approved).
 - **Replay**: a sync from the start of the log (`--replay`).
-- **Enrichment**: the LLM's result for one chat: title, tags, topics, summary, decisions and
-  facts. It is **current** when made from the chat as it is now with the current
-  `ENRICH_VERSION`. **Non-LLM mode**: no `[enrich]`.
+- **Enrichment**: the LLM's result for one chat: title, tags, topics, summary, the user's
+  questions, decisions and facts. It is **current** when made from the chat as it is now with the
+  current `ENRICH_VERSION`. **Non-LLM mode**: no `[enrich]`.
 - **Tag**: a broad domain from the **tag list** (`tags.txt`, merged with the wikis' own
   lists). A sink's `tags` filter names tags. **Topic**: a path below a tag
   (`ai/hermes`); a wiki writes one **topic page** per topic it has promoted.

@@ -19,9 +19,9 @@ from spine.enrich.vocabulary import Vocabulary
 # configuration and not covered, the shipped defaults included: a changed prompt file asks for
 # `spine enrich --all` (then `spine sync --replay --sink NAME`), like a change of model,
 # language or tag list.
-ENRICH_VERSION = 7
+ENRICH_VERSION = 8
 # Shape of the stored result; a change also bumps ENRICH_VERSION.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 # tag/topic[/subtopic...]: a tag, then one or more segments, each a lowercase slug. Any depth
 # is a topic path; how deep the enrichment may go is NEW_TOPIC_SEGMENTS.
 TOPIC_PATH = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)+$")
@@ -73,8 +73,9 @@ def validate_result(data: object, tags: TagList, vocabulary: Vocabulary | None =
     `schema_version`; unknown keys dropped at every level; duplicate tags and topics dropped
     (first wins); every topic marked `known` if its raw label is in `vocabulary` (never without
     one; a `known` from the LLM is ignored); the tag of every topic added to `tags`; a numeric
-    `hard_facts` value turned into a string; recalled hard facts dropped once checked, and a hard
-    fact only the assistant states or without a scope made "discussed" (FACT_STATUS).
+    `hard_facts` value turned into a string; blank `user_questions` dropped; recalled hard facts
+    dropped once checked, and a hard fact only the assistant states or without a scope made
+    "discussed" (FACT_STATUS).
 
     Lenient on topics, since one bad entry must not fail the whole chat: every topic path (of a
     topic and of a record) is cleaned first (_topic_path). A topic that is then no slug path,
@@ -94,6 +95,8 @@ def validate_result(data: object, tags: TagList, vocabulary: Vocabulary | None =
     warned = warnings if warnings is not None else []
     out["topics"] = _topics(_list(data, "topics"), tags, labels, warned)
     out["summary"] = _non_empty(_get(data, "summary"), "summary")
+    out["user_questions"] = [question for question in _strings(data, "user_questions")
+                             if question.strip()]
     out["decisions"] = _records(data, "decisions", out["topics"], warned)
     out["state_changes"] = _records(data, "state_changes", out["topics"], warned)
     out["rejected"] = _records(data, "rejected", out["topics"], warned)
@@ -142,6 +145,7 @@ def response_format(tags: TagList) -> dict:
         "topics": array(strict_object({"raw": string(),
                                        "role": {"type": "string", "enum": list(_ROLES)}})),
         "summary": string(),
+        "user_questions": array(string()),
         "decisions": array(record("decisions")),
         "state_changes": array(record("state_changes")),
         "rejected": array(record("rejected")),

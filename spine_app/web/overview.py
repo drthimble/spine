@@ -1,25 +1,27 @@
 """The overview (GET /) with "Update now" (POST /update), which runs as a job in the
-page's run panel, and, while [app] thalamus is on, the card "Companion apps", whose row Thalamus
-opens, starts (POST /thalamus/start) and stops (POST /thalamus/stop) it, and the sidebar's item
-"Thalamus" (thalamus_nav), which opens it through GET /thalamus. An instance the core rejects, or
-one without a source, is not set up yet: the overview sends the browser to the settings page."""
+page's run panel, and the companion apps (spine_app.companions) whose switch in [app] is on: the
+card "Companion apps" with a row for each, which opens, starts (POST /<key>/start) and stops
+(POST /<key>/stop) it, and the sidebar's items (companions_nav), which open them through
+GET /<key>. An instance the core rejects, or one without a source, is not set up yet: the overview
+sends the browser to the settings page."""
 from __future__ import annotations
 
 import shlex
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
 import flask
 
-from spine_app import thalamus
 from spine_app.actions import ActionError, Job, NoSource, update_command, update_plan_for
 from spine_app.app_table import read_app_settings
+from spine_app.companions import START_TIMEOUT, Companion, companion_of, switched_on
 from spine_app.i18n import text_key
 from spine_app.queries.overview import Overview, RunInfo, read_overview
+from spine_app.web.companion_switch import COMPANION_ROUTE, switch
 from spine_app.web.language import t
 from spine_app.web.run_panel import JOB_ERRORS, job_error, page_run, start_job
 from spine_app.web.state import app_state
-from spine_app.web.thalamus_switch import switch_thalamus
 
 bp = flask.Blueprint("overview", __name__)
 
@@ -42,9 +44,9 @@ COMMAND_LABELS = {
 # (overview.sink.held), never shown by its name.
 HELD_KEYS = {"enrichment": text_key("overview.sink.held_enrichment"),
              "home wiki": text_key("overview.sink.held_home")}
-# The card "Agent access": the heading over Thalamus' output when a start or stop failed.
-THALAMUS_NOT_STARTED = text_key("thalamus.not_started")
-THALAMUS_NOT_STOPPED = text_key("thalamus.not_stopped")
+# The card "Companion apps": the heading over an app's output when a start or stop failed.
+NOT_STARTED = text_key("apps.not_started")
+NOT_STOPPED = text_key("apps.not_stopped")
 
 
 @bp.get("/")
@@ -52,9 +54,9 @@ def page():
     return _overview()
 
 
-def _overview(thalamus_error: str = ""):
-    """The overview, with `thalamus_error` in Thalamus' row of "Companion apps" (422 then: a start or stop
-    of Thalamus failed). The start logic: an instance the core rejects, or one without a source,
+def _overview(failed: Companion | None = None, why: str = ""):
+    """The overview; with `failed`, `why` stands in that app's row of "Companion apps" (422 then: a
+    start or stop of it failed). The start logic: an instance the core rejects, or one without a source,
     is not set up yet; the settings page shows why and has the forms. A known error code goes
     along."""
     state = app_state()
@@ -77,76 +79,84 @@ def _overview(thalamus_error: str = ""):
         last_run_runs=runs_now(ov.last_run, run["job"]),
         starting_job=run["job"] if run_starts(ov.last_run, run["job"]) else None,
         error=job_error(error),
-        thalamus=_thalamus_card(state.config_path), thalamus_error=thalamus_error)
-    return (html, 422) if thalamus_error else html
+        companions=_companion_rows(state.config_path), failed=failed, why=why)
+    return (html, 422) if failed else html
 
 
-def _thalamus_card(config_path: Path) -> dict | None:
-    """Thalamus' row of the card "Companion apps": None while [app] thalamus is off (nothing asked of Thalamus then);
-    else whether Thalamus is installed, the start URL of the running one (None when it does
-    not run or does not answer in time: the card cannot tell the two apart), asked once, and
-    whether the app's own start of it has not ended yet (`starting`, thalamus.starting: the card
-    says so instead of offering "Start", and asks again until it has ended)."""
-    if not read_app_settings(config_path).thalamus:
-        return None
-    exe = thalamus.find_thalamus()
-    return {"installed": exe is not None,
-            "url": thalamus.running_url(exe) if exe is not None else None,
-            "starting": exe is not None and thalamus.starting()}
+def _companion_rows(config_path: Path) -> list[dict]:
+    """The rows of the card "Companion apps", one per app whose switch in [app] is on (none: no
+    card, and nothing asked of any app). The apps are asked at the same time: the page waits
+    STATUS_TIMEOUT at most, however many do not answer."""
+    apps = switched_on(read_app_settings(config_path))
+    if not apps:
+        return []
+    with ThreadPoolExecutor(len(apps)) as pool:
+        return list(pool.map(_companion_row, apps))
 
 
-def thalamus_nav() -> bool:
-    """Whether the sidebar has the item "Thalamus": [app] thalamus is on (off for an [app] the
-    app cannot use). Read from spine.toml only, never asking Thalamus: the sidebar is on every
-    page, GET /thalamus asks on the click."""
-    return read_app_settings(app_state().config_path).thalamus
+def _companion_row(app: Companion) -> dict:
+    """The row of `app`: whether it is installed, the start URL of the running one (None when it
+    does not run or does not answer in time: the row cannot tell the two apart), asked once, and
+    whether Spine's own start of it has not ended yet (`starting`: the row says so instead of
+    offering "Start", and asks again until it has ended)."""
+    exe = app.find()
+    return {"app": app, "installed": exe is not None,
+            "url": app.running_url(exe) if exe is not None else None,
+            "starting": exe is not None and app.starting()}
+
+
+def companions_nav() -> list[Companion]:
+    """The companion apps the sidebar links to: those whose switch in [app] is on (none for an
+    [app] the app cannot use). Read from spine.toml only, never asking an app: the sidebar is on
+    every page, GET /<key> asks on the click."""
+    return switched_on(read_app_settings(app_state().config_path))
 
 
 @bp.app_context_processor
 def navigation():
-    return {"thalamus_nav": thalamus_nav}
+    return {"companions_nav": companions_nav}
 
 
-@bp.get("/thalamus", endpoint="thalamus")
-def open_thalamus():
-    """The sidebar's item: the running Thalamus' start URL, asked once (at most
-    thalamus.STATUS_TIMEOUT) after the app's own start of it has ended (waited for up to
-    thalamus.START_TIMEOUT: the tab is a new one, and the app opens with Thalamus starting); the
-    card "Agent access" when it is not installed, does not run or does not answer, as it shows
-    that and "Start"; the overview while [app] thalamus is off."""
-    thalamus.wait_for_start()
-    card = _thalamus_card(app_state().config_path)
-    if card is None:
+@bp.get(f"/{COMPANION_ROUTE}")
+def open_companion(key: str):
+    """The sidebar's item: the start URL of the running app, asked once (at most STATUS_TIMEOUT)
+    after Spine's own start of it has ended (waited for up to START_TIMEOUT: the tab is a new one,
+    and Spine opens with the app starting); its row on the overview when it is not installed, does
+    not run or does not answer, as that shows it and "Start"; the overview while its switch is
+    off."""
+    app = companion_of(key)
+    app.wait_for_start(START_TIMEOUT)
+    if app not in companions_nav():
         return _to_page()
-    if card["url"] is not None:
-        return flask.redirect(card["url"], code=303)
-    return _to_page(_anchor="thalamus")
+    row = _companion_row(app)
+    if row["url"] is not None:
+        return flask.redirect(row["url"], code=303)
+    return _to_page(_anchor=key)
 
 
-@bp.post("/thalamus/start")
-def start_thalamus():
-    """Start Thalamus with spine.toml included (a running one takes it over:
-    thalamus.start), back to the card."""
-    return _thalamus_action(start=True)
+@bp.post(f"/{COMPANION_ROUTE}/start")
+def start_companion(key: str):
+    """Start the app with spine.toml included (a running one takes it over: Companion.start), back
+    to its row."""
+    return _companion_action(companion_of(key), start=True)
 
 
-@bp.post("/thalamus/stop")
-def stop_thalamus():
-    """Stop the running Thalamus (thalamus.stop), back to the card."""
-    return _thalamus_action(start=False)
+@bp.post(f"/{COMPANION_ROUTE}/stop")
+def stop_companion(key: str):
+    """Stop the running app (Companion.stop), back to its row."""
+    return _companion_action(companion_of(key), start=False)
 
 
-def _thalamus_action(start: bool):
-    """Start or stop Thalamus as the card asks, back to the card. Only while [app] thalamus is
-    on, as the card exists only then (a page from before the switch went off does nothing).
-    One that fails renders the overview at once (422) with the card's heading over Thalamus'
-    output in the card (switch_thalamus). Without Thalamus nothing happens: the card says it is
-    not installed."""
-    if read_app_settings(app_state().config_path).thalamus:
-        switched = switch_thalamus(start, THALAMUS_NOT_STARTED, THALAMUS_NOT_STOPPED)
+def _companion_action(app: Companion, start: bool):
+    """Start or stop `app` as its row asks, back to the row. Only while its switch is on, as the
+    row exists only then (a page from before the switch went off does nothing). One that fails
+    renders the overview at once (422) with the heading over the app's output in the row (switch).
+    Without the app nothing happens: the row says it is not installed."""
+    if app in companions_nav():
+        switched = switch(app, start, NOT_STARTED, NOT_STOPPED)
         if switched.error:
-            return _overview(thalamus_error=switched.error)
-    return _to_page(_anchor="thalamus")
+            return _overview(failed=app, why=switched.error)
+    return _to_page(_anchor=app.key)
 
 
 @bp.post("/update")

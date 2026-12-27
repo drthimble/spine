@@ -23,6 +23,9 @@ $topics
   not. role is "primary" for the main topic of the whole chat, otherwise "secondary".
 - The topic of every entry in decisions, state_changes, rejected and hard_facts is one of the
   merged topics, written exactly as its raw; "" if there are none.
+- user_questions: the questions of the whole chat, at most three, the most lasting first; make
+  one of those that ask the same. Keep a question a later part answers: the field says what the
+  user asked, not what is still open.
 - decisions, state_changes, rejected, open_questions, hard_facts: combine the parts' entries and
   drop duplicates. If a later part replaces a decision of an earlier part, list only the later
   decision, with supersedes naming the earlier one. Drop open questions a later part answers.

@@ -242,7 +242,7 @@ timeout = 120                            # seconds per request (default 120)
 
 # --- The enrichment: [enrich] ------------------------------------------------------------------
 # The LLM enrichment (docs/enrichment.md). One call per chat against an OpenAI-compatible
-# endpoint gives its title, tags, topics, summary, decisions and facts.
+# endpoint gives its title, tags, topics, summary, the user's questions, decisions and facts.
 # `spine enrich`, and `--enrich` on ingest, import and run, use it. Without [enrich] nothing is
 # enriched, and a sync skips a wiki or a sink with `tags` with an error. A new `language`
 # applies to new and growing chats. To redo every summary after changing the model, `language`,
@@ -312,3 +312,4 @@ timeout = 120                            # seconds per request (default 120)
 # enrich_batch = 25                       # chats one click on "Update now" enriches, 1-10000 (default 25)
 # summary_versions = 10                   # earlier versions a chat's page lists, 1-100 (default 10)
 # thalamus = false                        # start Thalamus (agents' access to your wikis and banks) with the app (default false)
+# colliculus = false                      # start Colliculus (questions worth talking about, from your chats) with the app (default false)
