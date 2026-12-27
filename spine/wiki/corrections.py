@@ -90,7 +90,7 @@ class Answer:
 def scan_corrections(repo: Path) -> Corrections:
     """Read the corrections of the wiki at `repo`: every `_corrections/*.md` but a `README.md`,
     by path. The front matter is read as people write it (parse_page_front_matter). Needed are a
-    file name a ref can hold (pagefile.CORRECTION_NAME), `topics` (a list of topic paths), a date
+    file name a ref can hold (pagefile.CORRECTION_REF), `topics` (a list of topic paths), a date
     (`chat_date`, else the one the file name starts with; without a time the end of that day) and
     a text; one that sets aside needs `conflict` or `title` instead of the text. A `chat_date`
     with a time zone is put in UTC, as the chats' are, so that they sort together. The title is

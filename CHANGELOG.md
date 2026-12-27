@@ -37,6 +37,11 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
   and no longer every change of mind. Once a newer chat or page says what holds, the entry leaves
   the page and the change goes into the history. Pages take it on when they are next written;
   `spine wiki regen --all` rewrites all of them at once.
+- **Corrections**: a short note in the wiki's folder `_corrections/` settles a contradiction on a
+  topic page, or takes it off without saying what holds (`dismissed: true`). `SCHEMA.md` in the
+  wiki shows how to write one. With Colliculus switched on, every run takes your answers over as
+  such notes, and a contradiction you delete there leaves the page. Every Spine that builds pages
+  of the same wiki needs this release.
 
 ### Fixes
 

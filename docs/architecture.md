@@ -71,7 +71,8 @@ protocol), `hindsight.py`, `radar.py`, `wiki.py`.
 
 **The wiki** (`wiki/`, behind `sink/wiki.py`): chat files (`chatfile.py`), a chat file's earlier
 versions (`versions.py`), topics and the topic model (`topics.py`, `state.py`), topic pages
-(`plan.py`, `pages.py`, `synth.py`, `pagefile.py`), the pages of people and agents and the link
+(`plan.py`, `pages.py`, `synth.py`, `pagefile.py`), the corrections that settle a contradiction
+(`corrections.py`), the pages of people and agents and the link
 checks (`sources.py`, `records.py`), the path of each topic page (`paths.py`), `README.md`, `INDEX.md`, the year lists and
 `review.md` (`report.py`), the language packs (`language.py`, the shipped ones in `lang/`), the
 the authors of a page and who owns a file (`authors.py`), the wiki's settings, `_meta/wiki.toml`
@@ -84,6 +85,9 @@ an author's facts file `_facts/<author>.json` (`shared.py`), the basket and the 
 basket (`run.py`), the page index of the human pages and exact edits (`edits.py`), the routing by
 tags and the page calls (`llm.py`), confirming and rejecting a proposal (`decide.py`, for
 `spine facts`), `prompts/`.
+
+**The companion apps** as the core uses them: `colliculus.py` (the user's answers, `colli
+corrections`), `programs.py` (where a companion's program is).
 
 **Shared helpers**: `messages.py` (the coded messages), `template.py`, `fsio.py`,
 `errtext.py`, `request.py` and `probe.py` (HTTP), `secret.py` (keys and tokens).
@@ -285,7 +289,8 @@ chat into a git repo. The home wiki renders it from the chat's enrichment; every
 copies the home wiki's file of the chat and, at the end of each run, brings its copies up to the
 home wiki's corrections. A chat file is written when it is missing or the chat changed, so hand
 edits stay. Where this instance builds the wiki's pages (the wiki's `_meta/wiki.toml`: `pages`
-and its `maintainer`), `finish` maps the chats' topic labels onto topics, writes the
+and its `maintainer`), `finish` takes over the user's answers from Colliculus as corrections (with
+`[app] colliculus`), maps the chats' topic labels onto topics, writes the
 topic pages (a list of links without an LLM where only people's pages flow in, else through
 the LLM, one call per page and run), then the index and `_meta/review.md`, and commits once. With a
 forge, every command that writes into the wiki pulls its branch first (a merge, never a rebase)

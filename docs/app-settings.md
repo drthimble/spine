@@ -403,7 +403,9 @@ Windows only the tests have done this so far.
 default). Colliculus finds questions in the chats of your home wiki, and your agent talks about
 them with you. It needs a home wiki and a language model, and its first search reads all your
 chats, which may keep the language model busy for an hour. It reads one Spine: started from here,
-it takes this instance's `spine.toml`, also in place of another one it read before.
+it takes this instance's `spine.toml`, also in place of another one it read before. With the
+switch on, every run also takes your answers about contradictions into the wiki whose pages this
+instance builds ([Corrections](wiki-pages.md#corrections)).
 
 **Instance** shows where the instance keeps its files: its folder (with `secrets/` and
 `wikis/`), `spine.toml`, the database and the logs. Its first row, **Version**, names Spine's
