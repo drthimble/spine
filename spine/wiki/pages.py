@@ -67,7 +67,7 @@ from spine.wiki.state import WikiState, read_state
 from spine.wiki.synth import PageError, PageWriter, SourceChat, Splitter
 from spine.wiki.topics import ChatRecord, Rules, TopicsFile, canonical, normalize_label
 
-# What set_aside spares, for the next runs: topic -> title of the dismissal -> subjects. Only there
+# What set_aside spares, for the next runs: topic -> Dismissal.matter -> subjects. Only there
 # once a contradiction set aside had one like it beside it.
 SPARED_FILE = "_meta/set-aside.json"
 # `force` for every page the LLM writes (`spine wiki regen --all`).
@@ -238,8 +238,8 @@ class _Step:
         self.foreign: set[str] = set()
         # The corrections whose labels a split rewrote (by path).
         self.moved_corrections: set[str] = set()
-        # What is spared from being set aside, per page (SPARED_FILE).
-        self.spared: dict[str, dict[str, set[str]]] = {}
+        # What is spared from being set aside, per page (SPARED_FILE); None: it cannot be read.
+        self.spared: dict[str, dict[str, set[str]]] | None = {}
         # Where the pages lie (_scan, _locate): the pages of the repo, the human and agent
         # pages of every topic, Spine's files of every topic and the paths of paths.toml (both
         # by canonical topic id), where each page is written this run, the topics that rest,
@@ -277,6 +277,10 @@ class _Step:
             self.progress(f"page {topic}: a list of links, nothing to rebuild")
         # Before the LLM sees the pages; what it writes is treated before it is saved (_fold).
         self.spared = _read_spared(self.root)
+        if self.spared is None:
+            self.report.problems.append(
+                f"{SPARED_FILE}: cannot be used; until it is repaired or deleted, only a "
+                f"contradiction with exactly the subject of a note is taken off")
         self._set_aside(view)
         self._fold_all(view, lambda topic: "command" if topic in forced else None)
         split = self._split_all(view)
@@ -492,28 +496,33 @@ class _Step:
     def _aside(self, view: _View, topic: str, content: PageContent) -> PageContent:
         """`content` of the page `topic` without the contradictions set aside by the dismissals
         of its topic, or of one above or below it (a split moves entries): corrections.set_aside.
-        What that spares is kept in SPARED_FILE, written before the page data. An OSError from
-        writing it propagates."""
+        What that spares is kept in SPARED_FILE, written before the page data; what is spared on
+        a page above or below counts where this one has nothing of its own. A SPARED_FILE that
+        cannot be used stays as it is. An OSError from writing it propagates."""
         topics = view.state.topics
         mine = [found for found in view.corrections.dismissed
                 if any(_same_line(topic, _canonical(normalize_label(label), topics))
                        for label in found.labels)]
-        if not mine or not content.conflicts:
+        if not mine:
             return content
         day_of = {ref: record.chat_date[:10]
                   for record in (*view.state.chats, *view.corrections.records)
                   if (ref := _ref(record.path)) is not None}
         day_of |= {page.ref: page.updated for page in self.scan.pages.values() if page.updated}
-        before: dict[str, set[str]] = {}
+        if self.spared is None:
+            left, _ = set_aside(content.conflicts, mine, day_of, None)
+            return dataclasses.replace(content, conflicts=left)
+        own = self.spared.get(topic, {})
+        before = {matter: set(subjects) for matter, subjects in own.items()}
         for other, spared in self.spared.items():
-            if _same_line(topic, other):
-                for title, subjects in spared.items():
-                    before.setdefault(title, set()).update(subjects)
+            if other != topic and _same_line(topic, other):
+                for matter in spared.keys() - own.keys():
+                    before.setdefault(matter, set()).update(spared[matter])
         left, after = set_aside(content.conflicts, mine, day_of, before)
         if after != before:
             self.spared[topic] = after
             write_file(self.root / SPARED_FILE, json.dumps(
-                {page: {title: sorted(subjects) for title, subjects in sorted(spared.items())}
+                {page: {matter: sorted(subjects) for matter, subjects in sorted(spared.items())}
                  for page, spared in sorted(self.spared.items())},
                 ensure_ascii=False, indent=1) + "\n", repo=self.root)
         return dataclasses.replace(content, conflicts=left)
@@ -965,14 +974,22 @@ def _canonical(topic: str, topics: TopicsFile) -> str:
     return canonical(topic, topics) if "/" in topic else topic
 
 
-def _read_spared(root: Path) -> dict[str, dict[str, set[str]]]:
-    """SPARED_FILE; empty without one, or with one that cannot be read or is none."""
+def _read_spared(root: Path) -> dict[str, dict[str, set[str]]] | None:
+    """SPARED_FILE; empty without one, None for one that cannot be read or has another shape."""
     try:
         data = json.loads(read_wiki_file(root, root / SPARED_FILE))
-        return {topic: {title: {str(subject) for subject in subjects}
-                        for title, subjects in titles.items()} for topic, titles in data.items()}
-    except (OSError, ValueError, AttributeError, TypeError):
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict) or not all(
+            isinstance(matters, dict) and all(
+                isinstance(subjects, list) and all(isinstance(at, str) for at in subjects)
+                for subjects in matters.values())
+            for matters in data.values()):
+        return None
+    return {topic: {matter: set(subjects) for matter, subjects in matters.items()}
+            for topic, matters in data.items()}
 
 
 def _same_line(a: str, b: str) -> bool:

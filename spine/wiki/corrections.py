@@ -39,6 +39,8 @@ _END_OF_DAY = "T23:59:59"
 _NEVER_OLDER = datetime.max.replace(tzinfo=UTC)
 # The front matter key with an answer's own date, where that lay ahead when it was taken over.
 _ANSWERED = "answered"
+# Among the subjects spared for a dismissal: one of them has left the page (set_aside).
+_GONE = ""
 # How alike a contradiction and a dismissal are (Dismissal.likeness).
 Likeness = tuple[bool, int, bool, int]
 
@@ -53,6 +55,11 @@ class Dismissal:
     refs: frozenset[str]
     title: str
     chat_date: str
+
+    @property
+    def matter(self) -> str:
+        """What it is about, to compare: its title and the sources it names."""
+        return " ".join([subject_key(self.title), *(f"[{ref}]" for ref in sorted(self.refs))])
 
     def likeness(self, conflict: Conflict, day_of: Mapping[str, str]) -> Likeness | None:
         """How surely `conflict` is the matter it sets aside, to compare (the same subject, the
@@ -147,37 +154,55 @@ def scan_corrections(repo: Path, today: str | None = None) -> Corrections:
 
 
 def set_aside(conflicts: Sequence[Conflict], dismissals: Sequence[Dismissal],
-              day_of: Mapping[str, str], spared: Mapping[str, Collection[str]]
+              day_of: Mapping[str, str], spared: Mapping[str, Collection[str]] | None
               ) -> tuple[tuple[Conflict, ...], dict[str, set[str]]]:
     """`conflicts` without those `dismissals` set aside, and what is to be spared from now on. The
-    dismissals of one title take off at most one entry together, the likeliest
+    dismissals of one matter (Dismissal.matter) take off at most one entry together, the likeliest
     (Dismissal.likeness); of two equally likely ones none, since asking again is better than
-    losing one silently. The entries that were like it too but stayed are spared: title -> their
-    subjects (subject_key both), beside those of `spared`, which only a dismissal of exactly their
-    subject takes. Without that the next run would take the next one."""
+    losing one silently. The entries that were like it too but stayed are spared: matter -> their
+    subjects (subject_key), beside those of `spared`; without that the next run would take the
+    next one. So they are for a dismissal of the same title that the entry gone fitted as well.
+    A matter takes only an entry of exactly its title where the entry is spared, for good
+    once a subject spared for it is not in `conflicts` (_GONE: the LLM may have reworded it), and
+    always when `spared` is None (what was spared is not known)."""
     left = list(conflicts)
-    kept = {title: set(subjects) for title, subjects in spared.items()}
-    by_title: dict[str, list[Dismissal]] = {}
+    kept = {matter: set(subjects) for matter, subjects in (spared or {}).items()}
+    by_matter: dict[str, list[Dismissal]] = {}
     for found in dismissals:
-        by_title.setdefault(subject_key(found.title), []).append(found)
+        by_matter.setdefault(found.matter, []).append(found)
     named = {subject_key(conflict.subject) for conflict in conflicts}
-    # An entry goes to the dismissal of its name first.
-    for title in sorted(by_title, key=lambda title: title not in named):
-        fits: list[tuple[Likeness, Conflict]] = []
+    for matter in by_matter:
+        if kept.get(matter, set()) - named:
+            kept[matter].add(_GONE)
+
+    def fits_of(matter: str) -> list[tuple[Likeness, Conflict]]:
+        """The entries of `left` that `matter` may take, each with how like it is."""
+        stay = kept.get(matter, set())
+        fits = []
         for conflict in left:
-            like = max((like for found in by_title[title]
+            like = max((like for found in by_matter[matter]
                         if (like := found.likeness(conflict, day_of)) is not None), default=None)
-            if like is not None and (
-                    like[0] or subject_key(conflict.subject) not in kept.get(title, ())):
+            if like is not None and (like[0] or (
+                    spared is not None and _GONE not in stay
+                    and subject_key(conflict.subject) not in stay)):
                 fits.append((like, conflict))
+        return fits
+
+    title_of = {matter: subject_key(found[0].title) for matter, found in by_matter.items()}
+    # An entry goes to the dismissal of its name first.
+    for matter in sorted(by_matter, key=lambda matter: title_of[matter] not in named):
+        fits = fits_of(matter)
         best = max((like for like, _ in fits), default=None)
         if best is None or sum(like == best for like, _ in fits) > 1:
             continue
         gone = next(conflict for like, conflict in fits if like == best)
+        same = [other for other in by_matter if title_of[other] == title_of[matter]
+                and any(conflict is gone for _, conflict in fits_of(other))]
         left = [conflict for conflict in left if conflict is not gone]
-        stay = {subject_key(conflict.subject) for _, conflict in fits if conflict is not gone}
-        if stay:
-            kept.setdefault(title, set()).update(stay)
+        for other in same:
+            stay = {subject_key(conflict.subject) for _, conflict in fits_of(other)}
+            if stay:
+                kept.setdefault(other, set()).update(stay)
     return tuple(left), kept
 
 

@@ -300,6 +300,68 @@ def test_two_notes_about_one_entry_take_off_one(tmp_path):
     assert subjects(tmp_path) == ["Heating costs"]
 
 
+HEATING, BILL = "Heating the workshop", "Heating bill of the workshop"
+
+
+def _spared(root):
+    """A wiki where a note took HEATING off and BILL, like it, stayed; the refs."""
+    a, b, _ = refs = chats(root, "s", T)
+    run(root, PageBot(script={T: [reply(*refs, conflicts=[(HEATING, a, b), (BILL, a, b)])]}))
+    correction(root, title=HEATING, dismissed=True, conflict=[a, b])
+    run(root)
+    assert subjects(root) == [BILL]
+    return refs
+
+
+@pytest.mark.parametrize("broken", [
+    "{", "[]", '{"home/shed": []}', '{"home/shed": {"x": "y"}}', '{"home/shed": {"x": [1]}}',
+    "<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> main\n", "\udcff"])
+def test_with_a_broken_memory_only_the_exact_subject_goes(tmp_path, broken):
+    refs = _spared(tmp_path)
+    file = tmp_path / "_meta" / "set-aside.json"
+    raw = broken.encode("utf-8", "surrogateescape")
+    file.write_bytes(raw)
+    report, _ = run(tmp_path)
+    assert subjects(tmp_path) == [BILL] and file.read_bytes() == raw
+    assert any("set-aside.json" in line for line in report.problems)
+    bot = PageBot(script={T: [reply(*refs, conflicts=[(HEATING, *refs[:2]), (BILL, *refs[:2])])]})
+    run(tmp_path, bot, force=[T])
+    assert subjects(tmp_path) == [BILL] and file.read_bytes() == raw
+
+
+def test_a_spared_entry_the_llm_rewords_stays(tmp_path):
+    a, b, _ = refs = _spared(tmp_path)
+    reworded = "Cost of heating the workshop"
+    bot = PageBot(script={T: [reply(*refs, conflicts=[(reworded, a, b)]),
+                              reply(*refs, conflicts=[(BILL, a, b), (reworded, a, b)]),
+                              reply(*refs, conflicts=[(HEATING, a, b), (reworded, a, b)])]})
+    for left in ([reworded], [BILL, reworded], [reworded]):
+        run(tmp_path, bot, force=[T])
+        run(tmp_path, bot)
+        assert subjects(tmp_path) == left
+
+
+def test_notes_of_one_subject_about_other_sources_each_take_their_own(tmp_path):
+    a, b, c, d = refs = chats(tmp_path, "s", T, ("2026-01-01", "2026-01-05", "2026-01-10",
+                                                 "2026-01-20"))
+    correction(tmp_path, "2026-01-25-x", dismissed=True, conflict=[a, b])
+    correction(tmp_path, "2026-01-25-y", dismissed=True, conflict=[c, d])
+    bot = PageBot(script={T: [reply(*refs, conflicts=[("Heating", a, b), ("Heating", c, d)])]})
+    run(tmp_path, bot)
+    assert subjects(tmp_path) == []
+
+
+def test_two_notes_about_one_entry_with_other_sources_take_off_one(tmp_path):
+    a, b, c = refs = chats(tmp_path, "s", T)
+    correction(tmp_path, "2026-01-25-x", dismissed=True, conflict=[a, b])
+    correction(tmp_path, "2026-01-26-x", dismissed=True, conflict=[a, b, c])
+    bot = PageBot(script={T: [reply(*refs, conflicts=[("Heating", a, b, c),
+                                                      ("Heating costs", a, b)])]})
+    for _ in range(3):
+        run(tmp_path, bot)
+        assert subjects(tmp_path) == ["Heating costs"]
+
+
 def test_an_entry_set_aside_is_never_on_disk(tmp_path, monkeypatch):
     from spine.wiki import pages
     a, b, _ = refs = chats(tmp_path, "s", T)

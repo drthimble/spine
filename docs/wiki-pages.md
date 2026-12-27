@@ -227,7 +227,8 @@ without the model, before a page is saved. A note takes off one contradiction, a
 shares both its sources (the same, or at least two) and its words (the same subject, or more than
 half of the longer words of the note's `title`); without `conflict` only the same subject counts.
 Of several the likeliest goes; in doubt the entry stays. Others like it are remembered in
-`_meta/set-aside.json` and stay on later runs too. It works on the page of the topic and on those
+`_meta/set-aside.json` and stay on later runs too; once one of them has left the page or been
+reworded, the note takes off only an entry with exactly its subject. It works on the page of the topic and on those
 above and below it. A source of the same day as the note does not reopen the matter, one of a
 later day does.
 
@@ -236,7 +237,9 @@ later day does.
 its contradictions and writes each as a file, once; what you change in it stays, and a later
 answer to the same question is one more file. The run's `corrections=<n>` says how many. If
 Colliculus is missing or does not answer, or an answer cannot be used, the run goes on and prints
-a `NOTE`. Spine commits the files it wrote (also when you delete one) and those a split gave
+a `NOTE`. A file taken over that you
+delete by hand may come back while Colliculus still reports the answer; leave its `chat_date` as it
+is, since Spine tells a later answer by it. Spine commits the files it wrote (also when you delete one) and those a split gave
 another topic; what you write by hand you commit yourself, and `_meta/review.md` names one that a
 page cites and git does not have. All instances that build pages need this release: an older
 Spine skips the folder and rebuilds pages without it.
