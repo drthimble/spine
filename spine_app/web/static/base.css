@@ -70,8 +70,10 @@ code{font:12.5px/1.4 var(--mono);background:var(--win);border:1px solid var(--li
 .nav svg{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
 /* The companion app's logo, day or night by its <picture> like .logo (a favicon that picks itself
    stays the day icon in Safari's dark mode), at the size of an icon and scaled like .logo: the link
-   to the other app in the sidebar, its row in the card "Companion apps". The <picture> has no box. */
+   to the other app in the sidebar, its row in the card "Companion apps". The <picture> has no
+   box; its <source> must have none either, or it counts as a flex item and its gap indents the link. */
 .nav picture,.row picture{display:contents}
+.nav source,.row source{display:none}
 .app-logo{width:16px;height:16px;flex:none;transform:scale(var(--logo-scale))}
 .side-foot{margin:auto 0 0;padding:12px 10px 4px;border-top:1px solid var(--line)}
 .side-foot form{margin:0}
