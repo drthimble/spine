@@ -7,15 +7,18 @@ in Dr.Thimble's docs); each entry says which Thalamus it works with.
 ## Unreleased
 
 - **Every chat is summarized once more.** The summary has a new field, the user's questions: what
-  you wanted to know in the chat, shown in the chat file as "User questions". So the next run with
-  the language model sends every chat to it again, at the cost of a full run. In the app, best
-  start it yourself right after the update: **Redo every summary** (under Processing) also
-  rewrites the chat files. On the command line: `spine enrich`, `spine wiki rewrite`,
-  `spine sync`. Your corrections go along as the previous summary.
+  you wanted to know in the chat, shown in the chat file as "User questions". So every chat
+  goes to the language model again, at the cost of a full run, and the topic pages whose chats
+  change are rebuilt by it too. In the app, best start it yourself right after the update with
+  **Redo every summary** (under Processing): **Update now** summarizes the chats anew as well, a
+  portion per click, but leaves the existing chat files as they are, without the new section. On
+  the command line: `spine enrich`, `spine wiki rewrite`, `spine sync`. Your corrections go along
+  as the previous summary.
 - The prompt now says what belongs into the open questions of a chat.
 - With prompt files of your own (`[enrich] prompt`, `merge_prompt`), copy the rules for
-  `user_questions` and `open_questions` from the shipped ones. With a language pack of your own,
-  add `$user_questions` to its `chat.md`; without it the section is missing.
+  `user_questions` and `open_questions` from the shipped ones; with a `page_prompt` of your own,
+  the sentence that a user's question is never a fact or a decision. With a language pack of your
+  own, add `$user_questions` to its `chat.md`; without it the section is missing.
 - Corrected in the app's help and the docs: the official claude.ai export may lack the text of
   attached files for older chats, also in a new export of "all". They said that every export since
   December 2026 has it.

@@ -331,7 +331,8 @@ A file that cannot be read or is invalid skips the wiki before anything is writt
   summaries. Placeholders: `$summary`
   (required), `$title`, `$source`, `$chat_date`, `$user_questions`, `$decisions`,
   `$state_changes`, `$rejected` and `$open_questions`. A chat file holds no hard facts
-  (`$hard_facts` is an unknown placeholder and a template error). A new template applies to the chat files written from then on.
+  (`$hard_facts` is an unknown placeholder and a template error). A new template applies to the
+  chat files written from then on.
 - **The page template's** placeholders are `$title`, `$overview`, `$chat_count`, `$first`,
   `$last`, `$related`, `$contents`, `$state`, `$sections`, `$subtopics`, `$decisions`,
   `$rejected`, `$history`, `$sources`, `$checked` (the line of checked pages) and `$conflicts`;
