@@ -2,7 +2,8 @@
 names the language (for people and for the LLM) and holds the words the lists use, the date format
 and the singular and plural of each count; `chat.md` and `page.md` are the chat and page templates,
 `links.md` the template of a topic page that only lists its human pages (a link list), `readme.md`,
-`index.md` and `year.md` the templates of README.md, INDEX.md and a year's list of chats. The packs `de` and `en` ship in `lang/`; own packs lie in a folder `languages/` next to the
+`index.md` and `year.md` the templates of README.md, INDEX.md and a year's list of chats. The packs
+`de` and `en` ship in `lang/`; own packs lie in a folder `languages/` next to the
 configuration, and one replaces the shipped pack of its id, even when it is broken. A pack is
 checked whole when it is read: a broken one is never half used.
 

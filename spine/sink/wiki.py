@@ -1,7 +1,8 @@
 """The wiki sink (v2-wiki-team-app-design §5.5): a thin adapter over spine/wiki. Per delivered chat
 it writes the chat file into a local git repo; at the end of every run it maps the topic labels to
 topics, runs the page step (pages.update_pages: the page of every promoted or tagged topic
-folded, rebuilt or split through the LLM, or a list of links), writes the index, the year lists, `_meta/mapping.toml`, `_meta/candidates.md`, `_meta/review.md`,
+folded, rebuilt or split through the LLM, or a list of links), writes the index, the year lists,
+`_meta/mapping.toml`, `_meta/candidates.md`, `_meta/review.md`,
 `SCHEMA.md` and `wiki-schema.toml`, and commits once. `regenerate` rebuilds pages on request,
 `relabel` gives the chat files the labels of their enrichment, `rewrite` writes them anew from it,
 and `delete` removes a chat's file.
@@ -621,7 +622,8 @@ class WikiSink:
         (shared.own_facts: the entries of a chat it does not know, another instance's of the
         author, stay); each fact carries the user and its chat file here (`chat_path`). Written
         only when the text changes. For an author that cannot name a file (file_problem)
-        nothing is written: `facts_error` is the coded wiki.facts_author. A previous file that is no facts file counts as empty and is a
+        nothing is written: `facts_error` is the coded wiki.facts_author. A previous file that is no
+        facts file counts as empty and is a
         `facts_files` problem [path, reason]; one that cannot be read as a file (a link, a
         folder) is named and not written. A previous file that cannot be read is so rewritten
         from the local database: the entries of deferred chats come back once those chats are

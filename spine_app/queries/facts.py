@@ -177,7 +177,8 @@ def _diff(sink: SinkConfig, proposal: Proposal) -> list[tuple[str, str]] | None:
 
 def open_ids(config_path: Path, name: str) -> frozenset[str]:
     """The ids (as the CLI takes them) of the open proposals of the wiki sink `name`; empty for
-    no such wiki whose facts this instance decides, or without an SSOT file. Raises ConfigUnusable, or one of DB_ERRORS."""
+    no such wiki whose facts this instance decides, or without an SSOT file. Raises ConfigUnusable,
+    or one of DB_ERRORS."""
     view = read_facts(config_path, with_diffs=False)
     if view.config_error is not None:
         raise ConfigUnusable(view.config_error)

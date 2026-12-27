@@ -92,8 +92,8 @@ DONE = {"saved": text_key("settings.done.saved"), "uploaded": text_key("settings
         "not_running": text_key("settings.done.not_running")}
 # The messages of `?error=<code>`: those of a job a save would have started, and that the home
 # wiki cannot be set up (processing.set_up_home_wiki; why stands in the log), not without an
-# author, or not now, as the runner is taken (those of the job: run_panel.job_error, every code of its JOB_ERRORS; the others
-# the keys of ERRORS). A saved card shows it, else the top.
+# author, or not now, as the runner is taken (those of the job: run_panel.job_error, every code of
+# its JOB_ERRORS; the others the keys of ERRORS). A saved card shows it, else the top.
 ERRORS = {"home": text_key("settings.errors.home"),
           "homeauthor": text_key("settings.errors.homeauthor"),
           "homelater": text_key("settings.errors.homelater")}

@@ -6,7 +6,8 @@ file.
 
 Not pages: Spine's files at the top (`README.md`, `INDEX.md`, `SCHEMA.md`), the year lists
 `chats/<year>/README.md`, the `README.md` Spine wrote into a folder of a wiki that takes no chats
-(its head says `author: spine` and names no topic), every path with a segment starting with `_`, the globs of `ignore` in
+(its head says `author: spine` and names no topic), every path with a segment starting with `_`, the
+globs of `ignore` in
 the wiki's `wiki-schema.toml` (as Thalamus skips them) and Spine's chat files (scan_chats reads
 those, and reports the ones it cannot read)."""
 from __future__ import annotations

@@ -84,17 +84,17 @@ filterwarnings = ["error::ResourceWarning", "error::pytest.PytestUnraisableExcep
 # A test hanging (a git or HTTP call that never returns) dumps every thread's stack after 120 s.
 faulthandler_timeout = 120
 
-# Ruff with its default rules. The code is wrapped at 100 columns (a few test data lines are
-# longer, and the default rules do not check the length).
+# Ruff with its default rules. A line has at most 120 columns, as in Thalamus (E501 below); most of
+# the code is wrapped at 100.
 [tool.ruff]
-line-length = 100
+line-length = 120
 target-version = "py314"
 src = ["spine", "spine_app", "tests"]  # the test helpers (fakes, app_helpers, ...) are first-party
 
 [tool.ruff.lint]
 # E402 is checked as well: the tests import after pytest.importorskip("flask") on purpose and say
-# so with `noqa: E402`, which would otherwise count as unused (RUF100).
-extend-select = ["E402"]
+# so with `noqa: E402`, which would otherwise count as unused (RUF100). E501 checks line-length.
+extend-select = ["E402", "E501"]
 ignore = [
     "I001",    # imports wrap with a hanging indent; isort's one-name-per-line form would restyle them
     "RUF022",  # __all__ is grouped by submodule, not sorted
@@ -115,4 +115,6 @@ extend-immutable-calls = ["spine.wiki.plan.PageRules", "spine.wiki.topics.Rules"
 "tests/**" = [
     "F811",    # the shared fixtures (client, inst, runner, ...) are imported and taken as arguments
     "RUF059",  # a test unpacks a whole result (summary, details, ...) and checks only some of it
+    "E501",    # test data and expected texts stand in one line
 ]
+"icon/**" = ["E501"]  # the SVG of a drawing: one shape per line
