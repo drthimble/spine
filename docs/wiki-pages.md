@@ -235,8 +235,9 @@ later day does.
 
 **From Colliculus:** while `[app] colliculus` is on, every run that builds the pages of a wiki
 (from the app or the command line) first asks Colliculus (`colli corrections`) for your answers to
-its contradictions and writes each as a file, once; what you change in it stays, and a later
-answer to the same question is one more file. The run's `corrections=<n>` says how many. If
+its contradictions and writes each as a file, once, with `author: "spine:<name>"` as in a chat
+file: what an agent reports of a talk does not count as a page you checked. What you change in it
+stays, and a later answer to the same question is one more file. The run's `corrections=<n>` says how many. If
 Colliculus is missing or does not answer, or an answer cannot be used, the run goes on and prints
 a `NOTE`. A file taken over that you
 delete by hand may come back while Colliculus still reports the answer; leave its `chat_date` as it

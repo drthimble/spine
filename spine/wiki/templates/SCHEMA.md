@@ -165,9 +165,10 @@ A note takes off one contradiction, and only one that shares both its sources an
 doubt the entry stays. A source of the same day as the note does not reopen the matter, one of a
 later day does.
 
-spine writes such files itself from your answers in Colliculus and never changes them afterwards
-(a later answer to the same question is one more file); only when a topic is split does it put the new topic into `topics`. A file it cannot use is
-named in `_meta/review.md` under "Page problems". When you change or delete a note, the page is
+spine writes such files itself from your answers in Colliculus, with `author: "spine:<name>"` as in
+a chat file: they are no pages you checked. It never changes them afterwards (a later answer to
+the same question is one more file); only when a topic is split does it put the new topic into
+`topics`. A file it cannot use is named in `_meta/review.md` under "Page problems". When you change or delete a note, the page is
 rebuilt; a contradiction taken off with `dismissed: true` can come back once its file is gone.
 
 ## Topics: `_meta/topics.toml`

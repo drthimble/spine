@@ -19,6 +19,7 @@ from pathlib import Path
 from spine.enrich.schema import is_topic_id
 from spine.errtext import os_reason
 from spine.wiki import git
+from spine.wiki.authors import chat_author
 from spine.wiki.chatfile import READ_ERRORS, body_of, fingerprint, front_matter_line, one_line
 from spine.wiki.frontmatter import parse_page_front_matter
 from spine.wiki.language import LanguagePack
@@ -216,10 +217,11 @@ def subject_key(text: str) -> str:
 
 def take_answers(repo: Path, answers: Iterable[Answer], *, author: str, pack: LanguagePack,
                  now: datetime | None = None, skipped: list[str] | None = None) -> int:
-    """Write a correction by `author` for each of `answers` that is new, with the headings of
-    `pack`; the number written. New is an answer without a file for its id, or one later than the
-    latest of them (_latest): the user changed their mind. It becomes one more file; the earlier
-    ones, which a person may have edited, stay as they are. Its name is
+    """Write a correction for each of `answers` that is new, with the headings of `pack`; the
+    number written. Its author is that of the chat files of `author` (chat_author): what an agent
+    reports of a talk is no page a person checked. New is an answer without a file for its id, or
+    one later than the latest of them (_latest): the user changed their mind. It becomes one more
+    file; the earlier ones, which a person may have edited, stay as they are. Its name is
     `_corrections/<day>-colliculus-<id without "q-">.md`, with `-2`, `-3` … while that is taken.
     An answer dated after `now` (a clock that is ahead) gets `now`, its own date under `answered`.
     Nothing an answer holds reaches a path, a heading or another key of the front matter: subject
@@ -247,7 +249,7 @@ def take_answers(repo: Path, answers: Iterable[Answer], *, author: str, pack: La
             local = now.astimezone(local.tzinfo or UTC)
         day = local.date().isoformat()
         subject = _line(answer.subject)
-        front = {"author": author, "title": subject,
+        front = {"author": chat_author(author), "title": subject,
                  "chat_date": local.isoformat(timespec="seconds") if ahead else answer.date,
                  "topics": [answer.topic], "chat_id": f"{_ID_PREFIX}{answer.id}",
                  "conflict": [ref for ref in answer.sources if re.fullmatch(SOURCE_REF, ref)]}

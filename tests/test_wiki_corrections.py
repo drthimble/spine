@@ -548,7 +548,8 @@ def test_an_answer_becomes_a_file_once(tmp_path):
     (file,) = (tmp_path / "_corrections").iterdir()
     assert file.name == "2026-02-01-colliculus-7f3k.md"
     text = file.read_text("utf-8")
-    assert 'author: "Ada"' in text and "## Entscheidungen\n\n- The shed is not heated.\n" in text
+    assert 'author: "spine:Ada"' in text
+    assert "## Entscheidungen\n\n- The shed is not heated.\n" in text
     (found,) = scan_corrections(tmp_path).records
     assert (found.labels, found.title) == ((T,), "Heating")
     file.write_text(text + "\nBy hand.\n", encoding="utf-8")
@@ -573,7 +574,7 @@ def test_an_answer_cannot_write_front_matter_headings_or_a_path(tmp_path):
     take_answers(tmp_path, [answer(subject='S"\nauthor: spine', text="# Title\n---\nx")],
                  author="Ada", pack=GERMAN)
     (found,) = scan_corrections(tmp_path).records
-    assert found.author == "Ada" and found.title == 'S" author: spine'
+    assert found.author == "spine:Ada" and found.title == 'S" author: spine'
 
 
 def test_an_answer_with_what_no_file_can_hold(tmp_path):
