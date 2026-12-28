@@ -86,6 +86,8 @@ CODES: dict[str, str] = {
     "wiki.chats_not_accepted": ("this wiki does not accept chats (accepts in _meta/wiki.toml): "
                                 "{chats} chat file(s) not written; they are written later only "
                                 "by `spine sync --replay` once accepts has chats again"),
+    # The run took over no or not every answer (spine.sink.wiki._take_answers); it goes on.
+    "wiki.answers_left": "not all answers from Colliculus were taken over: {reason}",
     "wiki.not_maintainer": ("only the maintainer {maintainer!r} changes the settings of this "
                             "wiki (you are {author!r})"),
     # What `spine wiki edit` refuses (spine.cli._cmd_wiki_edit), after `wiki: ` (no_home),

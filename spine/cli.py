@@ -39,7 +39,8 @@ from spine.facts.store import FactStore
 from spine.fsio import nothing_at
 from spine.ingest import FetchSettings, IngestEntry, IngestRun, IngestSummary, StrictAbort
 from spine.log import EventLog, document_title
-from spine.messages import Message, coded, coded_text, emit, record_messages, say
+from spine.messages import (CodedText, Message, coded, coded_text, emit, record_messages,
+                            say)
 from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
@@ -758,6 +759,7 @@ def _run_sink(args, sink_cfg: SinkConfig, resolved, runner: SinkRunner,
     details = args._run_details.setdefault("sinks", {})[sink_cfg.name] = asdict(summary)
     if stale:
         details["stale_tags"] = list(stale)
+    _warn_answers_left(args, summary.finish)
     return max(rc, _print_summary(summary, sink_cfg.name))
 
 
@@ -798,6 +800,21 @@ def _summary_line(summary: SyncSummary) -> str:
     if summary.n_synced is not None:
         line += f" synced={summary.n_synced}"
     return line
+
+
+def _answers_left(reason: str) -> CodedText:
+    return coded_text(Message("wiki.answers_left", {"reason": reason}))
+
+
+def _warn_answers_left(args, finish: dict | None) -> None:
+    """A wiki's answers from Colliculus that were not taken over (`corrections_error` of what its
+    `finish` returned) as a warning of the run, once for all its wikis: the app shows the run's
+    warnings. _print_finish prints the line; the run has not failed."""
+    reason = (finish or {}).get("corrections_error")
+    if reason is not None:
+        warnings = args._run_details.setdefault("warnings", [])
+        if (warning := _answers_left(reason)) not in warnings:
+            warnings.append(warning)
 
 
 def _print_finish(details: dict) -> bool:
@@ -842,7 +859,8 @@ def _print_finish(details: dict) -> bool:
         refused = Message("wiki.chats_not_accepted", {"chats": not_accepted})
         say(coded(f"  NOTE: {refused.text}", refused))
     if corrections_error is not None:
-        print(f"  NOTE: not all answers from Colliculus were taken over: {corrections_error}")
+        note = _answers_left(corrections_error)
+        say(coded(f"  NOTE: {note}", note))
     print("  finish: " + " ".join(f"{k}={v}" for k, v in rest.items()))
     if error is not None:
         print(f"  PUBLISH FAILED: {error}")
@@ -925,6 +943,7 @@ def _cmd_wiki(args) -> int:
             return _error(args, f"wiki {action}: {exc}")
     record["finish"] = dict(details)
     args._run_details["wiki"] = record
+    _warn_answers_left(args, details)
     shown = dict(details)
     if action == "relabel":
         print("relabel: " + " ".join(f"{label}={shown.pop(key)}" for label, key in (

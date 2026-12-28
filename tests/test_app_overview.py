@@ -133,14 +133,14 @@ def test_malformed_stored_json_reports_error(tmp_path):
     assert len(ov.sources) == 1
 
 
-def _last_run_with(tmp_path: Path, details) -> Path:
-    """A spine.toml whose spine.db (no chats) has one finished `run` with `details`."""
+def _last_run_with(tmp_path: Path, details, rc: int = 2) -> Path:
+    """A spine.toml whose spine.db (no chats) has one finished `run` with `details` and `rc`."""
     cfg = _config(tmp_path, 'db = "spine.db"\n')
     db = tmp_path / "spine.db"
     EventLog(db).close()
     with closing(RunLog(db)) as runs:
         run_id = runs.start("run", "2026-11-14T08:00:00+00:00")
-        runs.finish(run_id, "2026-11-14T08:01:00+00:00", 2, details)
+        runs.finish(run_id, "2026-11-14T08:01:00+00:00", rc, details)
     return cfg
 
 
@@ -223,6 +223,15 @@ def test_recorded_codes_come_back_with_the_texts(tmp_path):
     (failure,) = run.sinks[0].failures
     assert failure.reason == str(reason)
     assert messages_of(failure.reason)[0].params == {"name": "wiki", "tags": "x"}
+
+
+def test_answers_left_in_colliculus_are_a_warning_of_a_run_that_went_well(tmp_path):
+    warning = coded_text(Message("wiki.answers_left", {"reason": "no answer"}))
+    details = record_messages({"warnings": [warning], "sinks": {"wiki": {
+        "n_failed": 0, "finish": {"committed": True, "corrections_error": "no answer"}}}})
+    run = read_overview(_last_run_with(tmp_path, details, rc=0), today=TODAY).last_run
+    assert run.outcome == "ok" and run.warnings == (str(warning),)
+    assert messages_of(run.warnings[0])[0].code == "wiki.answers_left"
 
 
 def test_a_facts_conflict_alone_is_a_warning_with_its_reason(tmp_path):

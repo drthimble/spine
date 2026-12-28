@@ -1117,6 +1117,7 @@ settings_missing = "{path}: no _meta/wiki.toml; run `spine wiki init`"
 facts_kept = "{path} was changed elsewhere and could not be merged: this instance's facts stay, the other side's are gone"
 facts_author = "this wiki accepts facts: the author '{author}' cannot name the facts file _facts/NAME.json: {why}"
 chats_not_accepted = "this wiki does not accept chats (accepts in _meta/wiki.toml): {chats} chat file(s) not written; they are written later only by `spine sync --replay` once accepts has chats again"
+answers_left = "not all answers from Colliculus were taken over: {reason}"
 not_maintainer = "only the maintainer '{maintainer}' changes the settings of this wiki (you are '{author}')"
 
 [core.enrich]

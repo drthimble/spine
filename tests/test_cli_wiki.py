@@ -1389,8 +1389,9 @@ def test_invalid_settings_stop_the_wiki(tmp_path, monkeypatch, capsys):
 def test_answers_from_colliculus_become_corrections_of_the_run(tmp_path, monkeypatch, capsys):
     """With [app] colliculus = true a run that builds the pages asks once and takes over what is
     said about its wiki, in its commit; a file by hand stays the person's to commit. A failure is
-    a NOTE, rc 0. Without the switch nobody is asked."""
+    a NOTE and a warning of the run, once for all wikis, rc 0. Without the switch nobody is asked."""
     from spine import colliculus
+    from spine.messages import MESSAGES_ENV
     from tests.wiki_helpers import committed_files, git, page_reply
     db, doc, repo, cfg = _wiki_setup(tmp_path)
     llm = _LLM(monkeypatch)
@@ -1425,11 +1426,14 @@ def test_answers_from_colliculus_become_corrections_of_the_run(tmp_path, monkeyp
     def fails() -> bytes:
         raise colliculus.ColliculusError("no answer")
     monkeypatch.setattr(colliculus, "run_corrections", fails)
-    capsys.readouterr()
-    assert main(["sync", "--config", str(cfg)]) == 0
-    assert ("  NOTE: not all answers from Colliculus were taken over: no answer"
-            in capsys.readouterr().out.splitlines())
-    assert runs(db)[0].details["sinks"]["wiki"]["finish"]["corrections_error"] == "no answer"
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    note = "not all answers from Colliculus were taken over: no answer"
+    for command in (["sync"], ["wiki", "relabel"]):
+        capsys.readouterr()
+        assert main([*command, "--config", str(cfg)]) == 0
+        assert_said(capsys.readouterr().out, "wiki.answers_left", f"  NOTE: {note}")
+        assert runs(db)[0].details["warnings"] == [note]
+    assert runs(db)[1].details["sinks"]["wiki"]["finish"]["corrections_error"] == "no answer"
 
     write_wiki_settings(repo, maintainer="Somebody Else")
     corrections(entry)

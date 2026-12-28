@@ -240,9 +240,10 @@ file: what an agent reports of a talk does not count as a page you checked. What
 stays, and a later answer to the same question is one more file. The run's `corrections=<n>` says how many. Only
 answers about this very folder count, not those about a wiki of the same name in another Spine. If
 Colliculus is missing or does not answer, or an answer cannot be used, the run goes on and prints
-a `NOTE`. A file taken over that you delete by hand may come back while Colliculus still reports the answer; leave its `chat_date` as it
-is, since Spine tells a later answer by it. Spine commits the files it wrote (also when you delete one) and those a split gave
-another topic; what you write by hand you commit yourself, and `_meta/review.md` names one that a
+a `NOTE`, which the app shows with the last run as a warning. A file taken over that you delete by
+hand may come back while Colliculus still reports the answer; leave its `chat_date` as it is, since
+Spine tells a later answer by it. Spine commits the files it wrote (also when you delete one) and
+those a split gave another topic; what you write by hand you commit yourself, and `_meta/review.md` names one that a
 page cites and git does not have. All instances that build pages need this release: an older
 Spine skips the folder and rebuilds pages without it.
 
