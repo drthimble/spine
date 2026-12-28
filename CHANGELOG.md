@@ -42,6 +42,7 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
   wiki shows how to write one. With Colliculus switched on, every run takes your answers over as
   such notes, and a contradiction you delete there leaves the page. Every Spine that builds pages
   of the same wiki needs this release.
+- The links to Thalamus and Colliculus stand apart from Spine's own pages in the sidebar.
 
 ### Fixes
 

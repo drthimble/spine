@@ -68,9 +68,14 @@
       {% endif %}
       <a{% if nav == "chats" %} class="on" aria-current="page"{% endif %} href="{{ url_for('chats.page') }}"{% if folded %} title="{{ t('base.nav.chats') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6.5l-3 2.5v-2.5h-1.5z"/></svg><span class="label">{{ t("base.nav.chats") }}</span></a>
       <a{% if nav == "settings" %} class="on" aria-current="page"{% endif %} href="{{ url_for('settings.page') }}"{% if folded %} title="{{ t('base.nav.settings') }}"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h2M7.5 4.5h6M2.5 8h6.5M12 8h1.5M2.5 11.5h1M6.5 11.5h7"/><circle cx="6" cy="4.5" r="1.5"/><circle cx="10.5" cy="8" r="1.5"/><circle cx="5" cy="11.5" r="1.5"/></svg><span class="label">{{ t("base.nav.settings") }}</span></a>
-      {% for app in companions_nav() %}
+      {% set apps = companions_nav() %}
+      {% if apps %}
+      <div class="apps" role="group" aria-label="{{ t('overview.apps') }}">
+      {% for app in apps %}
       <a href="{{ url_for('overview.open_companion', key=app.key) }}" target="_blank" rel="noreferrer"{% if folded %} title="{{ t('base.nav.companion', name=app.title) }}"{% endif %}><picture><source srcset="{{ url_for('static', filename=app.key ~ '-logo.svg') }}" media="(prefers-color-scheme: dark)"><img class="app-logo" src="{{ url_for('static', filename=app.key ~ '-day.svg') }}" alt=""></picture><span class="label">{{ t("base.nav.companion", name=app.title) }}</span></a>
       {% endfor %}
+      </div>
+      {% endif %}
     </nav>
     {# The switcher names each language in its own name; it returns `here` (this page, or the
        start for a page a form's POST showed: language.template_context). #}
