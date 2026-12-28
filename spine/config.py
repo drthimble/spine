@@ -396,10 +396,6 @@ def _reject_unknown_keys(table: dict, valid: frozenset, code: str, **params: str
                           valid=", ".join(sorted(valid)))
 
 
-# Why a path's ~ cannot be expanded (config.no_home ends with it; the app's start says it too).
-NO_HOME = "the ~ cannot be expanded (no such user or no home folder)"
-
-
 def anchor_path(value: str, config_dir: Path) -> str:
     """A path from the config: ~ expanded, an absolute one kept, a relative one put below
     `config_dir` (the folder of spine.toml). The app anchors the raw values of its forms with
