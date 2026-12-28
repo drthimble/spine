@@ -16,8 +16,8 @@ The core (`spine/`) stays standard-library only and knows nothing of the app. Th
 - `companions` finds the companion apps, Thalamus and Colliculus, next to the app and starts, asks
   and stops them, by the calls of their CLI (`thalamus app …`, `colli app …`).
 
-Only `web` imports Flask at module level, and only `config_edit` imports tomlkit (and with it
-what imports `config_edit`: `home_wiki`, `thinking`, `web`); `launcher` imports Flask, waitress
+Only `web` imports Flask at module level, and only `config_edit` and its `toml_file` import
+tomlkit (and with them what imports `config_edit`: `home_wiki`, `thinking`, `web`); `launcher` imports Flask, waitress
 and those modules within its functions. Every other module, and `launcher` itself, imports
 without the extra.
 """

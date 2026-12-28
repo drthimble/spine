@@ -47,6 +47,8 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
 
 - An answer of the language model that starts with a `<think>` block, also an empty one, is read;
   before, every call to such a server failed as invalid.
+- Saving the settings no longer replaces a `spine.toml` that is a link by a plain file: the file it
+  points to is changed.
 - The card **Companion apps** no longer shows an app as not running when it came up just as the
   page asked.
 - The card **Companion apps** links an app only at a local address; a warning an app printed before

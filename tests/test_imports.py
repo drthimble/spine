@@ -96,14 +96,14 @@ def test_core_imports_only_the_standard_library():
 
 
 def test_only_web_imports_flask_and_only_config_edit_tomlkit():
-    """Only spine_app/web (and the launcher, within main) use Flask; only config_edit, which
-    writes spine.toml keeping its comments, uses tomlkit."""
+    """Only spine_app/web (and the launcher, within main) use Flask; only config_edit and
+    its toml_file, which write spine.toml keeping its comments, use tomlkit."""
     found = []
     for path in sorted((ROOT / "spine_app").rglob("*.py")):
         rel = path.relative_to(ROOT).as_posix()
         for line, name in _imports(path):
             top = name.split(".")[0]
             if (top == "flask" and not rel.startswith(("spine_app/web/", "spine_app/launcher"))
-                    or top == "tomlkit" and rel != "spine_app/config_edit.py"):
+                    or top == "tomlkit" and rel not in ("spine_app/config_edit.py", "spine_app/toml_file.py")):
                 found.append(f"{rel}:{line} {name}")
     assert found == []

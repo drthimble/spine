@@ -99,7 +99,8 @@ corrections`), `programs.py` (where a companion's program is).
 - `actions.py`: the jobs, each a sequence of `spine` commands run as child processes, one job at
   a time.
 - `config_edit.py`: writes `spine.toml` only after `load_config` accepted the result, keeping
-  its comments. `app_table.py`: the `[app]` table. `home_wiki.py`: sets up the home wiki.
+  its comments; `toml_file.py`: how such a file is changed and replaced, the same file in Thalamus
+  and Colliculus. `app_table.py`: the `[app]` table. `home_wiki.py`: sets up the home wiki.
   `thinking.py`: applies what `spine check --enrich` found.
 - `web/`: the Flask pages (one module per page, `settings/` for the four settings pages), the
   guards of a web app on `127.0.0.1` (`security.py`), the run panel (`run_panel.py`), the

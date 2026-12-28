@@ -745,7 +745,7 @@ def test_rejected_source_keeps_the_input_and_the_file(client, inst):
     sent = fields(_add_form(page))                                # the input is kept
     assert (sent["format"], sent["path"]) == ("hermes-legacy", "some/where")
     assert inst.config_path.read_bytes() == before
-    assert not (inst.home / "spine.toml.new").exists()
+    assert [p.name for p in inst.home.glob("*spine.toml*")] == ["spine.toml"]
     assert _add(client, "hermes-legacy", "  ").status_code == 303  # blank: its own folder
     assert load_config(inst.config_path).sources[0].path == "knowledge/hermes-legacy"
 

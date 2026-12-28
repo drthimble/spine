@@ -49,7 +49,7 @@ def test_edit_keeps_comments_and_unknown_sections(inst):
     edit_config(inst.config_path, _set_port(8123))
     assert inst.config_path.read_text(encoding="utf-8") == HAND_WRITTEN + "\n[app]\nport = 8123\n"
     assert load_config(inst.config_path).enrich.model == "m"
-    assert not (inst.home / "spine.toml.new").exists()
+    assert [p.name for p in inst.home.glob("*spine.toml*")] == ["spine.toml"]
 
 
 def test_edit_keeps_crlf_line_ends(inst):
@@ -77,7 +77,7 @@ def test_rejected_edit_leaves_the_file_and_no_new_file(inst, change, message):
         edit_config(inst.config_path, change)
     assert message in str(exc.value)
     assert inst.config_path.read_bytes() == before
-    assert not (inst.home / "spine.toml.new").exists()
+    assert [p.name for p in inst.home.glob("*spine.toml*")] == ["spine.toml"]
 
 
 def test_relative_paths_resolve_in_the_same_folder(inst, monkeypatch):
@@ -119,7 +119,7 @@ def test_unparsable_file_is_rejected_unchanged(inst, content, code):
     assert [message.code for message in messages_of(exc.value.text)] == [code]
     assert called == []
     assert inst.config_path.read_bytes() == content
-    assert not (inst.home / "spine.toml.new").exists()
+    assert [p.name for p in inst.home.glob("*spine.toml*")] == ["spine.toml"]
 
 
 def test_edit_keeps_the_mode_of_the_file(inst):
@@ -128,6 +128,15 @@ def test_edit_keeps_the_mode_of_the_file(inst):
     inst.config_path.chmod(0o600)
     edit_config(inst.config_path, _set_port(8123))
     assert stat.S_IMODE(inst.config_path.stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need a right there")
+def test_a_linked_file_stays_linked(inst, tmp_path):
+    real = tmp_path / "dotfiles.toml"
+    inst.config_path.rename(real)
+    inst.config_path.symlink_to(real)
+    edit_config(inst.config_path, _set_port(8123))
+    assert inst.config_path.is_symlink() and "8123" in real.read_text(encoding="utf-8")
 
 
 def test_write_secret_mode_0600_and_value(inst):
