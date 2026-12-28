@@ -7,6 +7,8 @@ top. Secrets never go into spine.toml: write_secret puts each into a file of its
 secrets/, which spine.toml names by a relative `…_file = "secrets/<name>"`.
 
 No Flask here: the routes call this module and show a ConfigRejected next to their form."""
+# Counterparts: Thalamus' src/thalamus/core/config_edit.py and Colliculus' colliculus/config_edit.py, each with code of
+# its own for the same job. What all three need of TOML stands in toml_file.py, the same file in all three.
 from __future__ import annotations
 
 import os

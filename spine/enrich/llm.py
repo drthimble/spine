@@ -2,6 +2,8 @@
 request and returns the answer as a Completion; OpenAIChatClient is the one spine builds
 (spine.wiring.build_llm_client). On top of it, ask_json is the JSON call with one repair round that the
 enrichment and the wiki's page and split calls make."""
+# Counterpart: Colliculus' colliculus/llm.py, code of its own for the same call: how an answer is read (a <think>
+# block, a fence, a content that is no text) and corrected once. What is wrong in one is mostly wrong in both.
 from __future__ import annotations
 
 import json

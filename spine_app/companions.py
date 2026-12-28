@@ -10,8 +10,7 @@ same for both (Dr.Thimble's docs/contract.md); Spine never reads or writes their
 The app starts them detached (a session or process group of its own, the output appended to
 logs/<key>.log of the instance): quitting Spine never ends one, agents use them with the app closed
 as well. No Flask here."""
-# Counterparts: Thalamus' src/thalamus/interfaces/web/spine.py, Colliculus'
-# colliculus_app/web/spine.py.
+# Counterparts: Thalamus' src/thalamus/interfaces/web/spine.py, Colliculus' colliculus_app/web/spine.py.
 # The same pattern, adapted to each side: a change to what they share goes to all.
 from __future__ import annotations
 
