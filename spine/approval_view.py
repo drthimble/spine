@@ -94,7 +94,7 @@ def list_chats(cfg: Config, name: str, db: str | Path, *, match: str | None = No
     """The chats the manual sink `name` waits to have decided (status "new" or "changed"),
     newest activity first (EventLog.document_overview, which also applies `source`);
     `include_decided` adds the decided ones ("approved", "rejected"). Each has its own title and
-    the title of its stored enrichment, current or not (_summary_title); `match` keeps the chats
+    the title of its stored enrichment, current or not (summary_title); `match` keeps the chats
     whose own title, enrichment title or document_id contains it, in any case.
     Only a chat sync would deliver once approved is listed: one deleted, waiting for a
     precondition or routed elsewhere by the tags filter is not. The SSOT is the file `db`,
@@ -104,7 +104,7 @@ def list_chats(cfg: Config, name: str, db: str | Path, *, match: str | None = No
     sink = manual_sink(cfg, name)
     with _stores(db, readonly) as (log, enrich_store, approval_store):
         _, gate = _built(cfg, sink, log, enrich_store, approval_store)
-        titled = [(info, _summary_title(info.document_id, enrich_store))
+        titled = [(info, summary_title(info.document_id, enrich_store))
                   for info in log.document_overview(source=source)]
         if match is not None:
             needle = match.casefold()
@@ -191,7 +191,7 @@ def _built(cfg: Config, sink: SinkConfig, log: EventLog, enrich_store: EnrichSto
     return built, gate
 
 
-def _summary_title(document_id: str, enrich_store: EnrichStore) -> str | None:
+def summary_title(document_id: str, enrich_store: EnrichStore) -> str | None:
     """The title of the chat's stored enrichment, current or not (a readable title even while a
     new one is due), on one line as DocumentInfo.title; None without an enrichment."""
     enrichment = enrich_store.get(document_id)
