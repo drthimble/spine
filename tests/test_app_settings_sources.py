@@ -750,6 +750,20 @@ def test_rejected_source_keeps_the_input_and_the_file(client, inst):
     assert load_config(inst.config_path).sources[0].path == "knowledge/hermes-legacy"
 
 
+@pytest.mark.parametrize("index", [0, 1])
+def test_remove_leaves_the_comment_of_the_next_section(client, inst, index):
+    second = '\n# The old chats.\n[[sources]]\npath = "old"\nformat = "claude-chat"\nname = "old"\n'
+    behind = "\n# --- The language model ---\n# [enrich]\n"
+    inst.config_path.write_text(SOURCE + second + behind, encoding="utf-8")
+    path = tomllib.loads(inst.config_path.read_text(encoding="utf-8"))["sources"][index]["path"]
+    response = client.post(f"{BASE}/settings/sources/{index}/remove", data={"path": path}, headers=OWN)
+    assert response.status_code == 303
+    text = inst.config_path.read_text(encoding="utf-8")
+    assert "# The old chats.\n" in text and text.endswith(behind)
+    [left] = load_config(inst.config_path).sources
+    assert left.path != path
+
+
 def test_remove_of_a_changed_list_is_refused(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     before = inst.config_path.read_bytes()

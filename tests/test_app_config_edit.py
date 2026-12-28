@@ -182,10 +182,16 @@ def test_write_text_file_replaces_atomically(tmp_path):
     # An empty one (`sources = []`) is replaced, not left as an inline array.
     ('sources = []\ndb = "x"\n',
      'db = "x"\n\n[[sources]]\npath = "p"\nformat = "claude-chat"\n'),
-    # Another entry is added after the last one, before a following table.
+    # Another entry is added after the last one, above a following table and its comment.
     ('[[sources]]\npath = "a"  # first\nformat = "claude-code"\n\n[enrich]\nmodel = "m"\n',
      '[[sources]]\npath = "a"  # first\nformat = "claude-code"\n\n'
-     '[[sources]]\npath = "p"\nformat = "claude-chat"\n[enrich]\nmodel = "m"\n'),
+     '[[sources]]\npath = "p"\nformat = "claude-chat"\n\n[enrich]\nmodel = "m"\n'),
+    ('[[sources]]\npath = "a"\n\n# --- Where it goes ---\n[sinks.w]\nprovider = "wiki"\n',
+     '[[sources]]\npath = "a"\n\n[[sources]]\npath = "p"\nformat = "claude-chat"\n\n'
+     '# --- Where it goes ---\n[sinks.w]\nprovider = "wiki"\n'),
+    # The entries as an array of inline tables stay one.
+    ('sources = [{path = "a"}]\n\n[enrich]\nmodel = "m"\n',
+     'sources = [{path = "a"}, {path = "p",format = "claude-chat"}]\n\n[enrich]\nmodel = "m"\n'),
 ])
 def test_append_table_adds_an_entry_to_an_array_of_tables(before, after):
     doc = tomlkit.parse(before)
@@ -299,6 +305,18 @@ def test_drop_named_takes_a_table_and_an_empty_key_out():
     config_edit.drop_named(doc, "sinks", "b")
     assert doc.unwrap() == {"db": "x", "enrich": {"model": "m"}}
     assert "sinks" not in tomlkit.dumps(doc)
+
+
+@pytest.mark.parametrize("key, name, comment", [
+    ("sinks", "full", "# The summaries into Hindsight.\n[sinks.summary]"),
+    ("sinks", "summary", "# Hindsight servers.\n[hindsight.mini]"),
+])
+def test_drop_named_leaves_the_comment_of_the_next_section_above_it(key, name, comment):
+    doc = tomlkit.parse(SPINE_TOML)
+    config_edit.drop_named(doc, key, name)
+    text = tomlkit.dumps(doc)
+    assert f"\n\n{comment}\n" in text and f"[{key}.{name}]" not in text
+    assert text.count("#") == SPINE_TOML.count("#")
 
 
 def test_app_table_is_the_table_itself():

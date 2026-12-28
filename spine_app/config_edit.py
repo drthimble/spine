@@ -30,7 +30,8 @@ from spine.messages import Message, coded_text
 from spine_app.app_table import read_app_settings
 from spine_app.i18n import KeyedText
 from spine_app.instance import Instance
-from spine_app.toml_file import add_table, read_document, set_keys, write_document
+from spine_app.toml_file import (add_table, keep_comments, read_document, set_keys, take_trailing,
+                                 write_document)
 
 # A secret file's name: one plain file name below secrets/, never a path, never hidden.
 _SECRET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -122,9 +123,10 @@ def tables(doc: tomlkit.TOMLDocument, key: str) -> list:
 
 def append_table(doc: tomlkit.TOMLDocument, key: str, values: dict) -> None:
     """Append a table of `values` to the array of tables `key` of `doc` (`[[key]]`), which a
-    missing or empty `key` starts at the end of the document, after a blank line. A `key` that
-    holds anything else than an array of tables is a ConfigRejected (`tables`), `doc`
-    unchanged. For a `change` of edit_config: the routes never import tomlkit."""
+    missing or empty `key` starts at the end of the document, after a blank line; a further one
+    goes above the comment of the next section. A `key` that holds anything else than an array of
+    tables is a ConfigRejected (`tables`), `doc` unchanged. For a `change` of edit_config: the
+    routes never import tomlkit."""
     entries = tables(doc, key)
     if entries == []:
         doc.pop(key, None)
@@ -133,7 +135,11 @@ def append_table(doc: tomlkit.TOMLDocument, key: str, values: dict) -> None:
             doc.add(tomlkit.nl())
         doc.append(key, tomlkit.aot())
         entries = doc[key]
+    trailing = take_trailing(entries[-1]) if entries and isinstance(entries, tomlkit.items.AoT) else []
+    if trailing:
+        entries[-1].add(tomlkit.nl())
     entries.append(values)
+    entries[-1].value.body.extend(trailing)
 
 
 def named_tables(doc: tomlkit.TOMLDocument, key: str):
@@ -167,10 +173,12 @@ def set_named(doc: tomlkit.TOMLDocument, key: str, name: str, values: dict) -> N
 
 def drop_named(doc: tomlkit.TOMLDocument, key: str, name: str) -> None:
     """Take the table [key.<name>] out of `doc`; `[key]` goes as well once it holds none (no
-    empty `[key]` left behind). A `key` that holds no named tables is a ConfigRejected."""
+    empty `[key]` left behind), but not the comment of the next section. A `key` that holds no named
+    tables is a ConfigRejected."""
     if key not in doc:
         return
     named = named_tables(doc, key)
+    keep_comments(doc, named.get(name))
     named.pop(name, None)
     if not named:
         del doc[key]

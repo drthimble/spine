@@ -49,6 +49,8 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
   before, every call to such a server failed as invalid.
 - Saving the settings no longer replaces a `spine.toml` that is a link by a plain file: the file it
   points to is changed.
+- Removing a sink, a connection or a source no longer takes the comment above the next section of
+  `spine.toml` with it, and a new source no longer lands below that comment.
 - The card **Companion apps** no longer shows an app as not running when it came up just as the
   page asked.
 - `spine-app --quit` and `--url` no longer say that Spine is not running when it runs and only its key
