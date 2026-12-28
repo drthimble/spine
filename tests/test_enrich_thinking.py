@@ -204,6 +204,13 @@ def test_a_direct_model_needs_nothing():
                        "max_tokens": TEST_MAX_TOKENS}
 
 
+def test_an_empty_block_before_the_answer_is_no_thinking():
+    reply = {"choices": [{"message": {"content": "<think>\n\n</think>\n\nOK"},
+                          "finish_reason": "stop"}]}
+    build, _, _ = _builder(lambda payload: reply)
+    assert probe_thinking(_cfg(), load_ways(None), build) == ThinkingFinding("direct")
+
+
 def test_the_test_values():
     assert (TEST_PROMPT, TEST_MAX_TOKENS, TEST_TIMEOUT, RAISE_TO) == (
         "Reply with the word OK only.", 64, 60.0, 16384)
@@ -213,6 +220,8 @@ def test_the_test_values():
     ({"content": None}, "length"),                          # cut off in thought
     ({"content": "OK"}, "length"),
     ({"content": " \n"}, "stop"),                           # no answer
+    ({"content": "<think>\n\n</think>\n"}, "stop"),         # nor here
+    ({"content": "<think>\n"}, "stop"),
     ({"content": "OK", "reasoning_content": "Let me see."}, "stop"),
     ({"content": "<think>OK?</think>OK"}, "stop"),
     ({"content": "OK"}, None),

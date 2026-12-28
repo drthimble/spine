@@ -636,6 +636,23 @@ def test_fenced_json_is_accepted(reply):
     assert result == 1 and (tally.calls, tally.repairs) == (1, 0)
 
 
+@pytest.mark.parametrize("reply", [
+    "<think>\n\n</think>\n\n" + OK,
+    "\n<think>Is it {1}?</think>```json\n" + OK + "\n```",
+    "Let me see.\n</think>\n\n" + OK,              # the opening tag stood in the prompt
+], ids=["empty-block", "block-and-fence", "no-opening-tag"])
+def test_the_thinking_before_the_json_is_no_part_of_it(reply):
+    result, _, tally = _ask([reply])
+    assert result == 1 and (tally.calls, tally.repairs) == (1, 0)
+
+
+@pytest.mark.parametrize("fence", ["%s", "```json\n%s\n```"])
+def test_a_think_tag_within_the_json_stays(fence):
+    reply = fence % json.dumps({"ok": "The tag </think> ends a <think> block."})
+    result, _, tally = _ask([reply])
+    assert result == "The tag </think> ends a <think> block." and tally.repairs == 0
+
+
 def test_only_one_fence_is_removed():
     repaired = []
     result, _, tally = _ask(["```json\n```json\n" + OK + "\n```\n```", OK], repaired)

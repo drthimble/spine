@@ -195,6 +195,16 @@ def _thought(message: dict, usage: dict) -> bool:
     return bool(block and block.group(1).strip())
 
 
+def without_thought(content: str) -> str:
+    """`content` without the thinking a server left before the answer: a <think> block at its
+    start (closed or not, also an empty one), or the text up to a </think> without the opening
+    tag. A reply that starts as JSON or a fence has none: the tag is then part of its text."""
+    block = _THINK_BLOCK.match(content)
+    if block is None and not content.lstrip().startswith(("{", "[", "`")):
+        block = _THINK_END.match(content)
+    return content if block is None else content[block.end():]
+
+
 def _token_count(value: object) -> int | None:
     """A usage figure if it is an integer, else None: the counts are summed up. A bool is no
     count, although Python makes it an int."""
@@ -251,10 +261,10 @@ def ask_json[T](client: ChatClient, messages: list[dict], response_format: dict,
                 validate: Callable[[object], T], tally: LLMTally, *, what: str,
                 repaired: list[str] | None = None) -> T:
     """One call with up to MAX_ATTEMPTS attempts: `messages` go to `client` with
-    `response_format`, the reply is parsed (surrounding whitespace and at most one enclosing
-    fence removed) and `validate`d, which raises ValueError on an invalid answer; an invalid
-    answer gets the repair round (the reply and REPAIR with the error, after a copy of
-    `messages`; the caller's list stays as it is). Returns what `validate` returns. `tally`
+    `response_format`, the reply is parsed (thinking before it, surrounding whitespace and at
+    most one enclosing fence removed) and `validate`d, which raises ValueError on an invalid
+    answer; an invalid answer gets the repair round (the reply and REPAIR with the error, after a
+    copy of `messages`; the caller's list stays as it is). Returns what `validate` returns. `tally`
     counts every request, repair round and token.
 
     `repaired` gets the error of every repair round, and a failure names every error in it: a
@@ -294,7 +304,8 @@ def ask_json[T](client: ChatClient, messages: list[dict], response_format: dict,
 
 
 def _parse_reply(content: str) -> object:
-    """The JSON of a reply: surrounding whitespace and at most one enclosing fence removed."""
-    text = content.strip()
+    """The JSON of a reply: the thinking before it (without_thought), surrounding whitespace and
+    at most one enclosing fence removed."""
+    text = without_thought(content).strip()
     fenced = _FENCE.fullmatch(text)
     return json.loads(fenced.group(1) if fenced else text)

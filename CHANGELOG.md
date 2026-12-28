@@ -45,6 +45,8 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
 
 ### Fixes
 
+- An answer of the language model that starts with a `<think>` block, also an empty one, is read;
+  before, every call to such a server failed as invalid.
 - The card **Companion apps** no longer shows an app as not running when it came up just as the
   page asked.
 - Corrected in the app's help and the docs: the official claude.ai export may lack the text of
