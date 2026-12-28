@@ -184,7 +184,7 @@ the next one.
   its topic pages at their path from `_meta/paths.toml` (a file that is gone or its own, never
   an adopted page), `_meta/pages/**/*.json`, `_meta/paths.toml`, `_meta/set-aside.json`, `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`,
   `_meta/mapping.toml`,
-  `_meta/candidates.md`, `_meta/review.md` the author's facts file `_facts/<author>.json` and the
+  `_meta/candidates.md`, `_meta/review.md`, the author's facts file `_facts/<author>.json` and the
   [corrections](wiki-pages.md#corrections) it wrote or gave another topic;
   `_meta/wiki.toml` is committed alone by `spine wiki init` and
   `spine wiki settings`. Never `topics.toml`, `tags.txt`, `_templates/` or a human page, even when you staged them
