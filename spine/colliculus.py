@@ -67,7 +67,7 @@ def read_answers(call: Callable[[], bytes] | None = None) -> dict[str, list[Answ
         at = f"corrections[{i}]"
         if not isinstance(entry, dict):
             raise _unexpected(at)
-        for key in ("id", "wiki", "topic", "subject", "date"):
+        for key in ("id", "wiki", "repo", "topic", "subject", "date"):
             if not isinstance(entry.get(key), str):
                 raise _unexpected(f"{at}.{key}")
         sources = entry.get("sources")
@@ -77,7 +77,8 @@ def read_answers(call: Callable[[], bytes] | None = None) -> dict[str, list[Answ
             raise _unexpected(f"{at}.text")
         answers.setdefault(entry["wiki"], []).append(Answer(
             id=entry["id"], topic=entry["topic"], subject=entry["subject"],
-            sources=tuple(sources), date=entry["date"], text=entry["text"]))
+            sources=tuple(sources), date=entry["date"], text=entry["text"],
+            repo=entry["repo"]))
     return answers
 
 

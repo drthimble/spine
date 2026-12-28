@@ -512,7 +512,7 @@ def test_a_page_of_one_segment_takes_one_too(tmp_path):
 def answer(**kw) -> Answer:
     return Answer(**{"id": "q-7f3k", "topic": T, "subject": "Heating",
                      "sources": ("2026/s1", "2026/s2"), "date": "2026-02-01T10:00:00+01:00",
-                     "text": "The shed is\nnot heated.", **kw})
+                     "text": "The shed is\nnot heated.", "repo": "", **kw})
 
 
 def test_a_newer_answer_is_one_more_file(tmp_path):
@@ -657,8 +657,23 @@ def test_a_cited_file_that_is_not_committed_is_named(tmp_path):
 @needs_git
 def test_answers_left_out_are_named(tmp_path):
     repo = init_repo(tmp_path / "wiki")
-    details = _sink(repo, answers=lambda: {"wiki": [answer(), answer(id="x")]}).finish()
+    details = _sink(repo, answers=lambda: {"wiki": [
+        answer(repo=str(repo)), answer(id="x", repo=str(repo))]}).finish()
     assert details["corrections"] == 1 and "1 left out" in details["corrections_error"]
+
+
+@needs_git
+def test_only_answers_about_this_very_wiki_are_taken(tmp_path):
+    """Another Spine may have a wiki of the same name: its answers are not for this one."""
+    repo, other = init_repo(tmp_path / "wiki"), init_repo(tmp_path / "other")
+    (tmp_path / "link").symlink_to(repo)
+    answers = [answer(id="q-1", repo=str(other)), answer(id="q-2", repo=str(tmp_path / "gone")),
+               answer(id="q-3", repo=""), answer(id="q-4", repo="a\0b"),
+               answer(id="q-5", repo=str(tmp_path / "link"))]
+    details = _sink(repo, answers=lambda: {"wiki": answers}).finish()
+    assert details["corrections"] == 1
+    assert details["corrections_error"] == "4 about another wiki of this name"
+    assert own_files(repo) == ["_corrections/2026-02-01-colliculus-5.md"]
 
 
 @needs_git
@@ -667,7 +682,7 @@ def test_a_correction_that_cannot_be_written_is_a_note_of_the_run(tmp_path):
     (tmp_path / "elsewhere").mkdir()
     (repo / "_corrections").symlink_to(tmp_path / "elsewhere")
     sink = WikiSink(repo, enrichment_of=lambda chat_id: None, pages=page_setup(), author=AUTHOR,
-                    answers=lambda: {"wiki": [answer()]})
+                    answers=lambda: {"wiki": [answer(repo=str(repo))]})
     details = sink.finish()
     assert "symbolic link" in details["corrections_error"] and "corrections" not in details
     assert list((tmp_path / "elsewhere").iterdir()) == []

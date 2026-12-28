@@ -599,7 +599,9 @@ class WikiSink:
     def _take_answers(self, root: Path) -> dict:
         """Ask Colliculus (`answers`) and write a correction for each new answer about this wiki
         (corrections.take_answers): {"corrections": the number written}, {} when nobody is asked.
-        The answers that cannot be used are counted and named in `corrections_error`.
+        An answer counts only when Colliculus read its entry from this very folder: another Spine
+        may have a wiki of the same name. Those about another one and those that cannot be used
+        are counted in `corrections_error`.
         Only a run that builds the pages asks, so only the maintainer's: an answer without a text
         takes the entry off the page for everybody. A failure never stops the run: it is
         `corrections_error`, the reason, and the next run asks again."""
@@ -607,13 +609,18 @@ class WikiSink:
             return {}
         skipped: list[str] = []
         try:
-            details = {"corrections": take_answers(
-                root, self._answers().get(self.name, ()), author=self._author,
-                pack=self.pages.pack, skipped=skipped)}
+            answers = self._answers().get(self.name, ())
+            mine = [answer for answer in answers if _same_folder(answer.repo, root)]
+            details = {"corrections": take_answers(root, mine, author=self._author,
+                                                   pack=self.pages.pack, skipped=skipped)}
+            problems = []
+            if len(mine) < len(answers):
+                problems.append(f"{len(answers) - len(mine)} about another wiki of this name")
             if skipped:
                 more = "; …" if len(skipped) > 5 else ""
-                details["corrections_error"] = (
-                    f"{len(skipped)} left out ({'; '.join(skipped[:5])}{more})")
+                problems.append(f"{len(skipped)} left out ({'; '.join(skipped[:5])}{more})")
+            if problems:
+                details["corrections_error"] = "; ".join(problems)
             return details
         except ColliculusError as exc:
             return {"corrections_error": str(exc)}
@@ -910,6 +917,15 @@ class WikiSink:
         self._foreign: set[str] = set()
         self._today_of_run: str | None = None
         self._topic_of: Callable[[str], str] | None = None
+
+
+def _same_folder(path: str, root: Path) -> bool:
+    """Whether the folder `path`, as another program names it, is `root`; no for one that is not
+    there or is no path."""
+    try:
+        return os.path.samefile(path, root)
+    except (OSError, ValueError):
+        return False
 
 
 def _a_persons(root: Path, file: Path) -> bool:

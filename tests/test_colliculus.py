@@ -10,9 +10,9 @@ from spine import colliculus
 from spine.colliculus import ColliculusError, read_answers, run_corrections
 from spine.wiki.corrections import Answer
 
-ENTRY = {"id": "q-7f3k", "wiki": "wiki", "topic": "home/workshop", "subject": "Heating",
-         "sources": ["2026/a", "@home/shed.md"], "date": "2026-12-27T22:36:18+01:00",
-         "text": "Not heated."}
+ENTRY = {"id": "q-7f3k", "wiki": "wiki", "repo": "/wikis/home",
+         "topic": "home/workshop", "subject": "Heating", "sources": ["2026/a", "@home/shed.md"],
+         "date": "2026-12-27T22:36:18+01:00", "text": "Not heated."}
 
 
 def out(*entries, **more):
@@ -23,7 +23,7 @@ def test_answers_by_wiki_unknown_keys_ignored():
     found = read_answers(out({**ENTRY, "new": 1}, {**ENTRY, "wiki": "team", "text": None}, more=2))
     assert found["wiki"] == [Answer("q-7f3k", "home/workshop", "Heating",
                                     ("2026/a", "@home/shed.md"), "2026-12-27T22:36:18+01:00",
-                                    "Not heated.")]
+                                    "Not heated.", "/wikis/home")]
     assert found["team"][0].text is None
     assert read_answers(out()) == {}
 
@@ -37,6 +37,8 @@ def test_answers_by_wiki_unknown_keys_ignored():
     (out(corrections=None), "corrections"),
     (out("x"), "corrections[0]"),
     (out({**ENTRY, "id": 7}), "corrections[0].id"),
+    (out({**ENTRY, "repo": None}), "corrections[0].repo"),
+    (out({key: value for key, value in ENTRY.items() if key != "repo"}), "corrections[0].repo"),
     (out({**ENTRY, "sources": [1]}), "corrections[0].sources"),
     (out({key: value for key, value in ENTRY.items() if key != "text"}), "corrections[0].text"),
 ])

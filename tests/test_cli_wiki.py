@@ -1403,8 +1403,9 @@ def test_answers_from_colliculus_become_corrections_of_the_run(tmp_path, monkeyp
             return json.dumps({"version": 1, "corrections": entries}).encode()
         monkeypatch.setattr(colliculus, "run_corrections", call)
 
-    entry = {"id": "q-7f3k", "wiki": "wiki", "topic": _TOPIC, "subject": "Layers",
-             "sources": [_ref(doc)], "date": "2026-08-27T22:36:18+01:00", "text": "One layer."}
+    entry = {"id": "q-7f3k", "wiki": "wiki", "repo": str(repo), "topic": _TOPIC,
+             "subject": "Layers", "sources": [_ref(doc)],
+             "date": "2026-08-27T22:36:18+01:00", "text": "One layer."}
     corrections(entry, {**entry, "id": "q-2", "wiki": "team"})
     assert main(["sync", "--config", str(cfg)]) == 0 and asked == []
 

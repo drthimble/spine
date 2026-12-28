@@ -104,14 +104,15 @@ class Corrections:
 @dataclass(frozen=True)
 class Answer:
     """What the user said about a contradiction in Colliculus: its `id` there, the topic page and
-    the subject of the entry, the entry's sources (refs), when, and what holds (`text`); None
-    when the user only wants it gone."""
+    the subject of the entry, the entry's sources (refs), when, what holds (`text`; None when the
+    user only wants it gone), and the folder of the wiki Colliculus read the entry from (`repo`)."""
     id: str
     topic: str
     subject: str
     sources: tuple[str, ...]
     date: str
     text: str | None
+    repo: str
 
 
 def scan_corrections(repo: Path, today: str | None = None) -> Corrections:
