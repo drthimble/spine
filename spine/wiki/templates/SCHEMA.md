@@ -161,9 +161,10 @@ a page of a person: edit that page instead.
 To take a contradiction off the page without saying what holds, add `dismissed: true` and give its
 subject as the `title`. To recognise it also when spine words it differently, add its sources, as in
 `conflict: ["2026/hermes-c80d2500", "@home/shed.md"]` (written as under "Citing sources").
-A note takes off one contradiction, and only one that shares both its sources and its words; in
-doubt the entry stays. A source of the same day as the note does not reopen the matter, one of a
-later day does.
+A note takes off one contradiction: one with the same subject and at least one of its sources, or
+one that spine words differently but that has the same sources, or at least two of them, and most
+of the words of the `title`. In doubt the entry stays. A source of the same day as the note does
+not reopen the matter, one of a later day does.
 
 spine writes such files itself from your answers in Colliculus, with `author: "spine:<name>"` as in
 a chat file: they are no pages you checked. It never changes them afterwards (a later answer to

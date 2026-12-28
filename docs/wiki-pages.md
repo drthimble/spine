@@ -229,9 +229,11 @@ least two of them, and more than half of the longer words of the note's `title`;
 `conflict` only the same subject counts.
 Of several the likeliest goes; in doubt the entry stays. Others like it are remembered in
 `_meta/set-aside.json` and stay on later runs too; once one of them has left the page or been
-reworded, the note takes off only an entry with exactly its subject. It works on the page of the topic and on those
-above and below it; there, while the topic has a page of its own, only the same subject counts. A source of the same day as the note does not reopen the matter, one of a
-later day does.
+reworded, the note takes off only an entry with exactly its subject. Entries with exactly the
+same subject are one matter to Spine: if they share a source with the note, they can all go, one per
+page and run. A note works on the page of the topic and on those above and below it; there, while the topic
+has a page of its own, only the same subject counts. A source of the same day as the note does not
+reopen the matter, one of a later day does.
 
 **From Colliculus:** while `[app] colliculus` is on, every run that builds the pages of a wiki
 (from the app or the command line) first asks Colliculus (`colli corrections`) for your answers to
