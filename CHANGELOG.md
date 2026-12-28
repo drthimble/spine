@@ -56,7 +56,7 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
 - `spine-app --quit` and `--url` no longer say that Spine is not running when it runs and only its key
   `secrets/app.secret` was deleted: they end with exit code 2 and say so. A second start says so as
   well, after three seconds.
-- What Spine creates is readable by your own user account alone: the instance folder, `secrets/`,
+- Only your own user account can read what is private in what Spine creates: the instance folder, `secrets/`,
   `logs/` and the database. In an instance folder from before, the database, `logs/`, `secrets/` and
   the archive in `knowledge/` lose the rights of others at the next start; a folder you chose with
   `--config`, and the wikis, keep theirs. Nothing changes on Windows.
