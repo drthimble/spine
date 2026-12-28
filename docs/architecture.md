@@ -94,7 +94,10 @@ corrections`), `programs.py` (where a companion's program is).
 
 **The local app** (`spine_app/`, the extra `app`; see [app.md](app.md))
 - `launcher.py`: `spine-app`; one app per instance, served by waitress on `127.0.0.1`.
-- `instance.py`: the instance folder (its `spine.toml`, `spine.db`, secrets, logs).
+- `instance.py`: the instance folder (its `spine.toml`, `spine.db`, secrets, logs); `running.py`:
+  finding and quitting an app that already runs. Both are the same files in Thalamus and
+  Colliculus; `names.py` holds what is Spine's own in them. `ssot_copies.py`: clears away what a
+  download or restore that ended early left.
 - `queries/`: reading the SSOT, the run log and the wiki's working copy, read-only.
 - `actions.py`: the jobs, each a sequence of `spine` commands run as child processes, one job at
   a time.

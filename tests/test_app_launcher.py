@@ -25,10 +25,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from spine_app import launcher
-from spine_app.instance import (MINIMAL_CONFIG, InstanceLock, load_or_create_secret,
-                                open_instance, try_lock)
+from spine_app import launcher, running
 from spine_app.companions import COLLICULUS, THALAMUS, CompanionError
+from spine_app.instance import InstanceLock, load_or_create_secret, open_instance, try_lock
+from spine_app.names import MINIMAL_CONFIG
 from tests.app_helpers import fake_thalamus, wait_until  # noqa: F401
 from tests.helpers import alive
 
@@ -164,7 +164,7 @@ def _check_running(inst, port, secret):
     assert json.loads(body) == {"app": "spine-app", "instance": inst.instance_id}
     assert (json.loads(inst.app_json.read_text(encoding="utf-8"))
             == {"port": port, "pid": os.getpid(), "instance": inst.instance_id})
-    assert launcher.find_running(inst, secret) == port  # a second start would hand over
+    assert running.find_running(inst, secret) == port  # a second start would hand over
 
 
 @contextmanager
@@ -261,14 +261,14 @@ def test_choose_port_skips_a_port_where_something_answers(monkeypatch):
 
 def test_find_running_is_none_without_app_json(tmp_path):
     inst = open_instance(None, home=tmp_path / "inst")
-    assert launcher.find_running(inst, "s3cret") is None
+    assert running.find_running(inst, "s3cret") is None
 
 
 def test_find_running_ignores_stale_app_json(tmp_path):
     inst = open_instance(None, home=tmp_path / "inst")
     _write_app_json(inst, _free_port())     # nothing listens there any more
     started = time.monotonic()
-    assert launcher.find_running(inst, "s3cret", timeout=5.0) is None
+    assert running.find_running(inst, "s3cret", timeout=5.0) is None
     assert time.monotonic() - started < 5.0
 
 
@@ -279,7 +279,7 @@ def test_find_running_ignores_stale_app_json(tmp_path):
 def test_find_running_ignores_a_broken_app_json(tmp_path, content):
     inst = open_instance(None, home=tmp_path / "inst")
     inst.app_json.write_bytes(content)
-    assert launcher.find_running(inst, "s3cret") is None
+    assert running.find_running(inst, "s3cret") is None
 
 
 def test_find_running_ignores_other_instance(tmp_path, stub):
@@ -287,13 +287,13 @@ def test_find_running_ignores_other_instance(tmp_path, stub):
     _write_app_json(inst, stub.port)
     stub.secret = "s3cret"
     stub.answer.update(app="spine-app", instance="0123456789ab")
-    assert launcher.find_running(inst, "s3cret") is None
+    assert running.find_running(inst, "s3cret") is None
     stub.answer.update(app="something-else", instance=inst.instance_id)
-    assert launcher.find_running(inst, "s3cret") is None
+    assert running.find_running(inst, "s3cret") is None
     stub.answer.update(app="spine-app")
-    assert launcher.find_running(inst, "s3cret") == stub.port
+    assert running.find_running(inst, "s3cret") == stub.port
     inst.app_json.write_text(json.dumps({"port": str(stub.port)}), encoding="utf-8")
-    assert launcher.find_running(inst, "s3cret") is None  # not an app.json the app writes
+    assert running.find_running(inst, "s3cret") is None  # not an app.json the app writes
 
 
 def test_find_running_needs_the_proof_of_the_secret(tmp_path, stub):
@@ -303,15 +303,15 @@ def test_find_running_needs_the_proof_of_the_secret(tmp_path, stub):
     inst = open_instance(None, home=tmp_path / "inst")
     _write_app_json(inst, stub.port)
     stub.answer.update(app="spine-app", instance=inst.instance_id)
-    assert launcher.find_running(inst, "s3cret") is None             # no proof
+    assert running.find_running(inst, "s3cret") is None             # no proof
     stub.secret = "another secret"
-    assert launcher.find_running(inst, "s3cret") is None             # the proof of another one
+    assert running.find_running(inst, "s3cret") is None             # the proof of another one
     for forged in (_proof("s3cret", "0" * 32), "", "schlüssel", 123, None):
         stub.proof = forged                 # a replayed proof, junk, no string
-        assert launcher.find_running(inst, "s3cret") is None
+        assert running.find_running(inst, "s3cret") is None
     stub.proof = None
     stub.secret = "s3cret"
-    assert launcher.find_running(inst, "s3cret") == stub.port
+    assert running.find_running(inst, "s3cret") == stub.port
     nonces = [n for n in stub.nonces if n is not None]
     assert len(nonces) == len(stub.nonces) == 8
     assert len(set(nonces)) == len(nonces)                           # a fresh one each time
@@ -319,9 +319,9 @@ def test_find_running_needs_the_proof_of_the_secret(tmp_path, stub):
 
 
 def test_start_url():
-    assert launcher.start_url(47117, "abc_-9") == "http://127.0.0.1:47117/start?key=abc_-9"
+    assert running.start_url(47117, "abc_-9") == "http://127.0.0.1:47117/start?key=abc_-9"
     # A secret written by hand stays one query value.
-    assert launcher.start_url(5000, "a&b c#") == "http://127.0.0.1:5000/start?key=a%26b%20c%23"
+    assert running.start_url(5000, "a&b c#") == "http://127.0.0.1:5000/start?key=a%26b%20c%23"
 
 
 # --- one start at a time ---------------------------------------------------------------------
@@ -335,10 +335,10 @@ def test_wait_for_turn_hands_over_once_the_holder_answers(tmp_path, monkeypatch)
         calls.append(secret)
         return 4711 if len(calls) == 3 else None
 
-    monkeypatch.setattr(launcher, "find_running", answers_on_the_third_call)
+    monkeypatch.setattr(running, "find_running", answers_on_the_third_call)
     with try_lock(inst) as held:
         assert held is not None
-        assert launcher.wait_for_turn(inst, timeout=5, interval=0.01) == (None, 4711, secret)
+        assert running.wait_for_turn(inst, timeout=5, interval=0.01) == (None, 4711, secret)
     assert calls == [secret] * 3
 
 
@@ -353,13 +353,13 @@ def test_wait_for_turn_asks_no_app_before_the_holder_made_the_secret(tmp_path, m
         calls.append(secret)
         return 4711
 
-    monkeypatch.setattr(launcher, "find_running", answers_once_asked)
+    monkeypatch.setattr(running, "find_running", answers_once_asked)
     with try_lock(inst) as held:
         assert held is not None
-        assert launcher.wait_for_turn(inst, timeout=0.1, interval=0.01) == (None, None, None)
+        assert running.wait_for_turn(inst, timeout=0.1, interval=0.01) == (None, None, None)
         assert calls == [] and not path.exists()
         secret = load_or_create_secret(inst)            # the holder's, under its lock
-        assert launcher.wait_for_turn(inst, timeout=5, interval=0.01) == (None, 4711, secret)
+        assert running.wait_for_turn(inst, timeout=5, interval=0.01) == (None, 4711, secret)
 
 
 def test_wait_for_turn_takes_the_lock_once_the_holder_ends(tmp_path, monkeypatch):
@@ -373,8 +373,8 @@ def test_wait_for_turn_takes_the_lock_once_the_holder_ends(tmp_path, monkeypatch
             held.release()          # the other start quits: it answers no more and lets go
 
     load_or_create_secret(inst)
-    monkeypatch.setattr(launcher, "find_running", ends_on_the_second_call)
-    lock, port, _ = launcher.wait_for_turn(inst, timeout=5, interval=0.01)
+    monkeypatch.setattr(running, "find_running", ends_on_the_second_call)
+    lock, port, _ = running.wait_for_turn(inst, timeout=5, interval=0.01)
     try:
         assert port is None and isinstance(lock, InstanceLock)
         assert len(calls) == 2
@@ -401,7 +401,7 @@ def test_main_gives_up_on_a_silent_holder(tmp_path, monkeypatch, capsys):
     assert captured.err == f"spine-app: {message}\n"
     assert "app.lock" in captured.err and "does not answer" in captured.err
     log = (inst.logs_dir / "app.log").read_text(encoding="utf-8")
-    assert f"ERROR spine_app.launcher: {message}" in log
+    assert f"ERROR spine_app.running: {message}" in log
     assert secret not in captured.out + captured.err + log
 
 
@@ -479,7 +479,7 @@ def test_main_hands_over_to_running_instance(tmp_path, stub, monkeypatch, capsys
     monkeypatch.setattr(launcher, "serve", _must_not_serve)
 
     assert launcher.main(["--config", str(config)]) == 0
-    assert opened == [launcher.start_url(stub.port, secret)]
+    assert opened == [running.start_url(stub.port, secret)]
     out = capsys.readouterr().out
     assert f"spine-app is already running: http://127.0.0.1:{stub.port}" in out
     assert secret not in out
@@ -525,7 +525,7 @@ def test_main_without_the_extra_says_how_to_install(tmp_path, monkeypatch, capsy
     message = "spine-app needs the app extra: pip install 'spine[app]'"
     assert message in capsys.readouterr().err
     log = config.parent / "logs" / "app.log"
-    assert f"ERROR spine_app.launcher: {message}" in log.read_text(encoding="utf-8")
+    assert f"ERROR spine_app.running: {message}" in log.read_text(encoding="utf-8")
 
 
 def test_main_with_a_missing_config_fails(tmp_path, monkeypatch, capsys):
@@ -556,7 +556,7 @@ def test_main_refuses_an_unusable_instance(tmp_path, monkeypatch, capsys, break_
     # Once the log is set up (the secret is read after it), the message goes there as well.
     log = inst.logs_dir / "app.log"
     if logged:
-        assert f"ERROR spine_app.launcher: {err.removeprefix('spine-app: ').strip()}" in (
+        assert f"ERROR spine_app.running: {err.removeprefix('spine-app: ').strip()}" in (
             log.read_text(encoding="utf-8"))
     elif log.is_file():
         assert message not in log.read_text(encoding="utf-8")
@@ -603,7 +603,7 @@ def test_main_reports_a_server_that_cannot_start(tmp_path, monkeypatch, capsys):
     captured = capsys.readouterr()
     assert captured.err == f"spine-app: {message}\n"
     log = (inst.logs_dir / "app.log").read_text(encoding="utf-8")
-    assert f"ERROR spine_app.launcher: {message}" in log
+    assert f"ERROR spine_app.running: {message}" in log
     assert secret not in captured.out + captured.err + log
 
 
@@ -646,7 +646,7 @@ def test_main_serves_on_another_port_when_taken_and_opens_the_browser(tmp_path, 
 
     [(instance, port, given)] = served
     assert instance.home == inst.home and port != taken and given == secret
-    assert opened == [launcher.start_url(port, secret)]
+    assert opened == [running.start_url(port, secret)]
     out = capsys.readouterr().out
     log = (inst.logs_dir / "app.log").read_text(encoding="utf-8")
     for text in (out, log):
@@ -662,7 +662,7 @@ def test_main_serves_on_another_port_when_taken_and_opens_the_browser(tmp_path, 
 def test_quit_without_an_instance_creates_nothing(tmp_path, monkeypatch, capsys, with_config):
     home = tmp_path / "user" / "spine"
     monkeypatch.setattr("spine_app.instance.default_home", lambda: home)
-    monkeypatch.setattr(launcher, "find_running", lambda *a, **k: pytest.fail("asked /health"))
+    monkeypatch.setattr(running, "find_running", lambda *a, **k: pytest.fail("asked /health"))
     argv = ["--quit"]
     if with_config:
         config = _config(tmp_path)
@@ -682,7 +682,7 @@ def test_quit_when_the_app_has_ended(tmp_path, monkeypatch, capsys):
     load_or_create_secret(inst)
     try_lock(inst).release()
     _write_app_json(inst, _free_port())
-    monkeypatch.setattr(launcher, "find_running", lambda *a, **k: pytest.fail("asked /health"))
+    monkeypatch.setattr(running, "find_running", lambda *a, **k: pytest.fail("asked /health"))
     assert launcher.main(["--quit", "--config", str(config)]) == 0
     assert capsys.readouterr() == ("spine-app is not running\n", "")
 
@@ -703,7 +703,7 @@ def test_quit_waits_longer_than_a_running_job_may_take_to_stop(tmp_path, monkeyp
         timeouts.append(timeout)
         return "timeout"
 
-    monkeypatch.setattr(launcher, "stop_running", stop_running)
+    monkeypatch.setattr(running, "stop_running", stop_running)
     assert launcher.main(["--quit", "--config", str(config)]) == 2
     assert timeouts == [20.0]
     assert capsys.readouterr().err == (f"spine-app: the app of {inst.home} did not stop "
@@ -760,7 +760,7 @@ def test_url_prints_the_start_url_of_the_running_app(tmp_path, monkeypatch, caps
     monkeypatch.setattr(launcher, "serve", _must_not_serve)
     monkeypatch.setattr(webbrowser, "open", _no_browser)
     assert launcher.main(["--url", "--config", str(config)]) == 0
-    assert capsys.readouterr() == (launcher.start_url(stub.port, secret) + "\n", "")
+    assert capsys.readouterr() == (running.start_url(stub.port, secret) + "\n", "")
     assert len(stub.nonces) == 1                     # the proof of the secret was asked for
     assert not (inst.logs_dir / "app.log").exists()  # the URL carries the key: nothing logs it
 
@@ -769,7 +769,7 @@ def test_url_prints_the_start_url_of_the_running_app(tmp_path, monkeypatch, caps
 def test_url_without_an_instance_creates_nothing(tmp_path, monkeypatch, capsys, with_config):
     home = tmp_path / "user" / "spine"
     monkeypatch.setattr("spine_app.instance.default_home", lambda: home)
-    monkeypatch.setattr(launcher, "find_running", lambda *a, **k: pytest.fail("asked /health"))
+    monkeypatch.setattr(running, "find_running", lambda *a, **k: pytest.fail("asked /health"))
     argv = ["--url"]
     if with_config:
         config = _config(tmp_path)
@@ -836,7 +836,7 @@ def test_quit_stops_a_running_app_over_http(tmp_path, monkeypatch):
     _needs_the_extra()
     _forbid_signals(monkeypatch)
     inst, secret, thread, outcome, port = _serving_main(tmp_path, monkeypatch)
-    assert launcher.stop_running(inst, secret, timeout=10, interval=0.05) == "stopped"
+    assert running.stop_running(inst, secret, timeout=10, interval=0.05) == "stopped"
     thread.join(timeout=5)
     assert not thread.is_alive() and outcome == [0]
     assert not inst.app_json.exists()
@@ -866,7 +866,7 @@ def test_quit_cancels_a_running_job(tmp_path, monkeypatch):
     job = runners[0].start("t", lambda job: None if job.steps else ["run"])
     wait_until(lambda: "waiting" in job.tail(100), timeout=20)
     pid = int(next(line[4:] for line in job.tail(100) if line.startswith("pid ")))
-    assert launcher.stop_running(inst, secret, timeout=20, interval=0.05) == "stopped"
+    assert running.stop_running(inst, secret, timeout=20, interval=0.05) == "stopped"
     thread.join(timeout=5)
     assert not thread.is_alive() and outcome == [0]
     assert job.wait(0) and job.state == "cancelled"
@@ -879,16 +879,16 @@ def test_quit_sends_nothing_without_the_proof(tmp_path, monkeypatch):
     inst = open_instance(None, home=tmp_path / "inst")
     secret = load_or_create_secret(inst)
     _write_app_json(inst, _free_port(), pid=os.getpid())
-    assert launcher.find_running(inst, secret) is None
-    monkeypatch.setattr(launcher, "_request_quit", lambda *a: pytest.fail("asked to quit"))
+    assert running.find_running(inst, secret) is None
+    monkeypatch.setattr(running, "_request_quit", lambda *a: pytest.fail("asked to quit"))
     with try_lock(inst) as held:
         assert held is not None
-        assert launcher.stop_running(inst, secret, timeout=0.3, interval=0.01) == "timeout"
+        assert running.stop_running(inst, secret, timeout=0.3, interval=0.01) == "timeout"
 
 
 def test_request_quit_leaves_a_failure_to_the_rounds_of_try_lock():
     # The app may end between the proof and the request: nothing listens on its port any more.
-    launcher._request_quit(_free_port(), "s3cret")
+    running._request_quit(_free_port(), "s3cret")
 
 
 # --- the server -------------------------------------------------------------------------------

@@ -8,40 +8,33 @@ Thalamus' link to Spine).
 
 The module imports without the app extra (the entry point must resolve, and handing over needs
 no Flask): Flask and waitress are imported within main and serve only."""
-# Counterpart: Thalamus' src/thalamus/app/launcher.py.
-# The same pattern, adapted to each side: a change to what both share goes to both.
+# Counterparts: Thalamus' src/thalamus/app/launcher.py and Colliculus' colliculus_app/launcher.py. Finding, waiting for
+# and quitting a running app is the same file in all three (running.py); serving is each app's own.
 from __future__ import annotations
 
 import argparse
-import hmac
-import http.client
 import json
 import logging
 import os
-import secrets
 import signal
 import socket
 import sys
 import threading
-import time
 import webbrowser
 from collections.abc import Callable
-from http.cookies import CookieError, SimpleCookie
 from logging.handlers import RotatingFileHandler
-from urllib.parse import quote
 
 from spine.errtext import os_reason
 from spine_app.actions import STOP_GRACE, Runner
 from spine_app.app_table import read_app_settings
 from spine_app.companions import switched_on
-from spine_app.instance import (Instance, InstanceError, InstanceLock, health_proof,
-                                load_or_create_secret, locate_instance, open_instance,
-                                read_secret, remove_ssot_copies, try_lock)
+from spine_app.instance import Instance, InstanceError, load_or_create_secret, open_instance
+from spine_app.running import (HOST, START_TIMEOUT, accepts_connections, fail, print_url,
+                               quit_running, remove_own_app_json, start_url, wait_for_turn)
+from spine_app.ssot_copies import remove_ssot_copies
 
-HOST = "127.0.0.1"          # the only address the app listens on; there is no option for another
 LOG_MAX_BYTES = 1_000_000
 LOG_BACKUPS = 3
-START_TIMEOUT = 20.0        # seconds a start waits for another start of the instance to settle
 # Seconds --quit waits for the app of the instance to stop. The app releases its lock only once
 # its Runner has shut down, which takes up to STOP_GRACE + 5 s (a cancelled child gets
 # STOP_GRACE before the kill); derived from it, so that the two cannot drift apart. A running
@@ -64,12 +57,12 @@ def main(argv: list[str] | None = None) -> int:
     stopped and the app's Runner has shut down after it (a running job cancelled, its child
     waited for): two starts at once make one server and one secret, the other hands over to it.
 
-    With --quit it stops the app of the instance instead (stop_running) and creates nothing, not
+    With --quit it stops the app of the instance instead (running.stop_running) and creates nothing, not
     even the instance folder, its log or app.lock: exit code 0 when no app of the instance runs
     or once it has stopped, 2 when the instance cannot be located (a --config that is no file),
     its secret cannot be read, or the app has not stopped within QUIT_TIMEOUT.
 
-    With --url it prints the start URL of the running app of the instance (_url), creating
+    With --url it prints the start URL of the running app of the instance (running.print_url), creating
     nothing either: exit code 0 with the URL on stdout, 1 with nothing on stdout when no app of
     the instance runs, 2 as for --quit when the instance cannot be located or its secret cannot
     be read."""
@@ -90,14 +83,14 @@ def main(argv: list[str] | None = None) -> int:
                                 "carries the key); exit code 1 when none runs")
     args = parser.parse_args(argv)
     if args.quit:
-        return _quit(args.config)
+        return quit_running(args.config, timeout=QUIT_TIMEOUT)
     if args.url:
-        return _url(args.config)
+        return print_url(args.config)
     try:
         instance = open_instance(args.config)
         configure_logging(instance)
     except (InstanceError, OSError) as exc:
-        return _fail(f"spine-app: {exc}")
+        return fail(f"spine-app: {exc}")
     settings = read_app_settings(instance.config_path)
     if settings.error is not None:
         print(f"spine-app: {settings.error}", file=sys.stderr)
@@ -107,20 +100,20 @@ def main(argv: list[str] | None = None) -> int:
     try:
         lock, running, secret = wait_for_turn(instance, timeout=timeout)
     except (InstanceError, OSError) as exc:     # a broken secret, an app.lock it cannot open
-        return _fail(f"spine-app: {exc}", logged=True)
+        return fail(f"spine-app: {exc}", logged=True)
     if running is not None:
         if not args.no_browser:
             webbrowser.open(start_url(running, secret))
         print(f"spine-app is already running: http://{HOST}:{running}")
         return 0
     if lock is None:
-        return _fail(f"spine-app: another start of this instance holds {instance.app_lock} "
+        return fail(f"spine-app: another start of this instance holds {instance.app_lock} "
                      f"and does not answer within {timeout:g} s", logged=True)
     with lock:
         try:
             secret = load_or_create_secret(instance)
         except (InstanceError, OSError) as exc:
-            return _fail(f"spine-app: {exc}", logged=True)
+            return fail(f"spine-app: {exc}", logged=True)
         return _serve_locked(instance, secret, settings.port, browser=not args.no_browser)
 
 
@@ -132,7 +125,7 @@ def _serve_locked(instance: Instance, secret: str, preferred: int, *, browser: b
         import flask        # noqa: F401  (only to check that the extra is installed)
         import waitress     # noqa: F401
     except ImportError:
-        return _fail("spine-app needs the app extra: pip install 'spine[app]'", logged=True)
+        return fail("spine-app needs the app extra: pip install 'spine[app]'", logged=True)
 
     # Only the holder of the lock chooses a port: two starts would both find the same one free,
     # and the second would fail to bind it.
@@ -155,148 +148,8 @@ def _serve_locked(instance: Instance, secret: str, preferred: int, *, browser: b
         reason = os_reason(exc)
         if exc.filename is not None:
             reason = f"{reason}: {exc.filename}"
-        return _fail(f"spine-app: cannot serve on {HOST}:{port}: {reason}", logged=True)
+        return fail(f"spine-app: cannot serve on {HOST}:{port}: {reason}", logged=True)
     return 0
-
-
-def _fail(line: str, *, logged: bool = False) -> int:
-    """Exit code 2 with `line` on stderr and, `logged` (once configure_logging has run), in the
-    log as well (no secret in it)."""
-    print(line, file=sys.stderr)
-    if logged:
-        log.error(line.removeprefix("spine-app: "))
-    return 2
-
-
-def _quit(config: str | None) -> int:
-    """spine-app --quit: stop the app of the instance of `config` (stop_running), creating
-    nothing (main says the exit codes)."""
-    timeout = QUIT_TIMEOUT                  # read now, so that a test can lower it
-    try:
-        instance = locate_instance(config)
-        outcome = "not running"
-        secret = read_secret(instance) if _may_run(instance) else None
-        if secret is not None:
-            outcome = stop_running(instance, secret, timeout=timeout)
-    except (InstanceError, OSError) as exc:
-        return _fail(f"spine-app: {exc}")
-    if outcome == "timeout":
-        return _fail(f"spine-app: the app of {instance.home} did not stop within {timeout:g} s")
-    print("spine-app stopped" if outcome == "stopped" else "spine-app is not running")
-    return 0
-
-
-def _url(config: str | None) -> int:
-    """spine-app --url: print the start URL of the running app of the instance of `config` to
-    stdout only (it carries the key: Thalamus opens it when its link "Spine" is clicked), creating
-    nothing (main says the exit codes)."""
-    try:
-        instance = locate_instance(config)
-        port = None
-        secret = read_secret(instance) if _may_run(instance) else None
-        if secret is not None:
-            port = find_running(instance, secret)
-    except (InstanceError, OSError) as exc:
-        return _fail(f"spine-app: {exc}")
-    if port is None:
-        print("spine-app is not running", file=sys.stderr)
-        return 1
-    print(start_url(port, secret))
-    return 0
-
-
-def _may_run(instance: Instance) -> bool:
-    """Whether an app of `instance` may run: a running app has created both its app.lock and its
-    secret. Without either none runs, and try_lock would create the lock (read_secret, which
-    --quit and --url use, creates nothing)."""
-    return instance.app_lock.exists() and (instance.secrets_dir / "app.secret").exists()
-
-
-def wait_for_turn(instance: Instance, *, timeout: float = START_TIMEOUT,
-                  interval: float = 0.2) -> tuple[InstanceLock | None, int | None, str | None]:
-    """Wait until this start may run the app of `instance`, for up to `timeout` seconds. Each
-    round reads the secret (read_secret) and, when there is one, asks find_running, then tries
-    try_lock, then sleeps `interval`: (None, port, secret) once an app of the instance answers on
-    port, (lock, None, secret or None) once the lock is this start's (the holder creates a
-    missing secret: load_or_create_secret), (None, None, …) when neither happened in time.
-    Without a secret no app runs yet: the start that holds the lock has not made it. The order
-    covers both ways another start ends its turn: it comes up (it answers) or goes down (it
-    releases the lock). A secret file read_secret refuses is an InstanceError, an app.lock that
-    cannot be opened an OSError (try_lock)."""
-    deadline = time.monotonic() + timeout
-    while True:
-        secret = read_secret(instance)
-        port = find_running(instance, secret) if secret is not None else None
-        if port is not None:
-            return None, port, secret
-        lock = try_lock(instance)
-        if lock is not None:
-            return lock, None, secret
-        if time.monotonic() >= deadline:
-            return None, None, secret
-        time.sleep(interval)
-
-
-def stop_running(instance: Instance, secret: str, *, timeout: float = QUIT_TIMEOUT,
-                 interval: float = 0.2) -> str:
-    """Stop the app of `instance` and wait until it has stopped, for up to `timeout` seconds:
-    "not running" when the instance's lock is free (no app of the instance runs, also one that
-    ended meanwhile), "stopped" once the app has released it after it was asked to quit,
-    "timeout" when neither happened in time. Each round tries the lock first; while it is held,
-    once find_running proves that the app holds `secret` on the port of app.json, the app there
-    is asked to quit (_request_quit), once; then it sleeps `interval`. Without that proof
-    nothing is sent: an app.json may be left behind by a crash and name a port where another
-    program listens by now, and a start that holds the lock but does not answer yet is waited
-    for. Whether the request got through, the following rounds of try_lock decide. An app.lock
-    that does not exist is "not running" (it is not created); one that cannot be opened is an
-    OSError."""
-    if not instance.app_lock.exists():
-        return "not running"
-    deadline = time.monotonic() + timeout
-    asked = False
-    while True:
-        lock = try_lock(instance)
-        if lock is not None:
-            lock.release()
-            return "stopped" if asked else "not running"
-        if not asked:
-            port = find_running(instance, secret)
-            if port is not None:
-                _request_quit(port, secret)
-                asked = True
-        if time.monotonic() >= deadline:
-            return "timeout"
-        time.sleep(interval)
-
-
-def _request_quit(port: int, secret: str, *, timeout: float = 5.0) -> None:
-    """Ask the app on 127.0.0.1:`port` to quit as its page does with "Cancel the run and quit":
-    GET /start with the secret as key answers 303 with the cookie of this start of the app (the
-    redirect is not followed), then POST /quit with that cookie, from the app's own origin, with
-    cancel=1. A running job is cancelled; a restore, which cannot be cancelled, is waited for
-    until it is done, and only then the app quits. `timeout` holds per connect and read. A
-    request that fails (an OSError, an http.client.HTTPException, no cookie: the app may have
-    ended meanwhile) is no error: the caller's rounds of try_lock decide. Neither the secret nor
-    the cookie is logged."""
-    conn = http.client.HTTPConnection(HOST, port, timeout=timeout)     # no proxy, unlike urllib
-    try:
-        conn.request("GET", f"/start?key={quote(secret, safe='')}")
-        response = conn.getresponse()
-        response.read()
-        jar = SimpleCookie()
-        for header in response.msg.get_all("Set-Cookie") or []:
-            jar.load(header)
-        if not jar:
-            return
-        cookie = "; ".join(f"{morsel.key}={morsel.coded_value}" for morsel in jar.values())
-        conn.request("POST", "/quit", body="cancel=1", headers={
-            "Cookie": cookie, "Origin": f"http://{HOST}:{port}",
-            "Content-Type": "application/x-www-form-urlencoded"})
-        conn.getresponse().read()
-    except (OSError, CookieError, http.client.HTTPException):
-        pass
-    finally:
-        conn.close()
 
 
 def choose_port(preferred: int) -> int:
@@ -306,18 +159,12 @@ def choose_port(preferred: int) -> int:
     addresses on the same port. The bind probe binds the way waitress does, with SO_REUSEADDR on
     POSIX: a port that only holds closed connections of an app that just quit (TIME_WAIT, which
     refuses connections) counts as free, so a quick restart keeps its port."""
-    if _accepts_connections(preferred):
+    if accepts_connections(preferred):
         return _bound_port(0)
     try:
         return _bound_port(preferred)
     except OSError:
         return _bound_port(0)
-
-
-def _accepts_connections(port: int, timeout: float = 1.0) -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(timeout)
-        return sock.connect_ex((HOST, port)) == 0
 
 
 def _bound_port(port: int) -> int:
@@ -326,42 +173,6 @@ def _bound_port(port: int) -> int:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind((HOST, port))
         return sock.getsockname()[1]
-
-
-def find_running(instance: Instance, secret: str, *, timeout: float = 1.0) -> int | None:
-    """The port in the app.json of `instance` when GET /health there answers within `timeout`
-    (per connect and read) as the app of this instance and proves that it holds `secret`: the
-    request carries a fresh random nonce, and the answer must hold health_proof(secret, nonce).
-    None otherwise, also for a missing or broken app.json (one left behind by a crash, or
-    pointing at another program, which may even answer with the instance id: that is no
-    secret). Only then may the caller open the start URL there, which carries the secret."""
-    port = _read_app_json(instance).get("port")
-    if not isinstance(port, int):           # a port out of range fails below as an OSError
-        return None
-    nonce = secrets.token_hex(16)
-    conn = http.client.HTTPConnection(HOST, port, timeout=timeout)     # no proxy, unlike urllib
-    try:
-        conn.request("GET", f"/health?nonce={nonce}")
-        response = conn.getresponse()
-        answer = json.loads(response.read()) if response.status == 200 else None
-    except (OSError, ValueError, http.client.HTTPException):
-        return None
-    finally:
-        conn.close()
-    if not (isinstance(answer, dict) and answer.get("app") == "spine-app"
-            and answer.get("instance") == instance.instance_id):
-        return None
-    proof = answer.get("proof")
-    # Compared as bytes: hmac.compare_digest refuses a str that is not ASCII.
-    if isinstance(proof, str) and hmac.compare_digest(
-            proof.encode("utf-8", "replace"), health_proof(secret, nonce).encode("ascii")):
-        return port
-    return None
-
-
-def start_url(port: int, secret: str) -> str:
-    """The URL that sets the instance's cookie: the browser opens it, nothing logs it."""
-    return f"http://{HOST}:{port}/start?key={quote(secret, safe='')}"
 
 
 def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int], None]) -> None:
@@ -427,7 +238,7 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
             once.acquire(blocking=False)
             server.task_dispatcher.shutdown()
             server.close()
-            _remove_own_app_json(instance)
+            remove_own_app_json(instance)
     finally:
         # After the server: no request can start a job any more. A quit with "Cancel the run
         # and quit" has cancelled the job already; this waits for its child, or for a
@@ -486,21 +297,6 @@ def _stop(server) -> None:
     for channel in list(server.active_channels.values()):
         channel.will_close = True
     server.close()
-
-
-def _remove_own_app_json(instance: Instance) -> None:
-    if _read_app_json(instance).get("pid") == os.getpid():
-        instance.app_json.unlink(missing_ok=True)
-
-
-def _read_app_json(instance: Instance) -> dict:
-    """The app.json of `instance` as written ({"port", "pid", "instance"}); {} when it is missing,
-    cannot be read, or holds no JSON object (a crash may leave a broken one behind)."""
-    try:
-        data = json.loads(instance.app_json.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
 
 
 def configure_logging(instance: Instance) -> None:

@@ -14,9 +14,9 @@ from spine.messages import messages_of
 from spine_app.app_table import (DEFAULT_ENRICH_BATCH, DEFAULT_SUMMARY_VERSIONS, AppSettings,
                                  read_app_settings)
 from spine_app.i18n import KeyedText
-from spine_app.instance import (MINIMAL_CONFIG, Instance, InstanceError, default_home,
-                                load_or_create_secret, locate_instance, open_instance,
-                                read_secret, try_lock)
+from spine_app.instance import (Instance, InstanceError, default_home, load_or_create_secret,
+                                locate_instance, open_instance, read_secret, try_lock)
+from spine_app.names import MINIMAL_CONFIG
 
 PORT_MESSAGE = "[app] port must be an integer from 1024 to 65535"
 ROOT = Path(__file__).resolve().parent.parent
