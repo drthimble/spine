@@ -57,6 +57,9 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
   `logs/` and the database. In an instance folder from before, the database, `logs/`, `secrets/` and
   the archive in `knowledge/` lose the rights of others at the next start; a folder you chose with
   `--config`, and the wikis, keep theirs. Nothing changes on Windows.
+- On Windows, git takes paths of more than 260 characters in the wikis Spine keeps, as a topic page in a
+  deep folder may have.
+- The icon of Thalamus in the sidebar and in the card **Companion apps** follows dark mode in Safari too.
 - The card **Companion apps** links an app only at a local address; a warning an app printed before
   its address became part of the link.
 - Corrected in the app's help and the docs: the official claude.ai export may lack the text of

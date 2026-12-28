@@ -69,8 +69,10 @@ that folder.
 - **With `--config PATH`** the folder of that `spine.toml` is the instance, so the app shows the
   data the CLI works on with the same `--config`. A path that is no file stops the app (rc 2).
 
-What the app creates there only your own user account can read (macOS, Linux). In a folder you chose
-with `--config`, what is there already keeps its rights.
+What the app creates there only your own user account can read (macOS, Linux). In the folder of your
+user, each start also takes the rights of others from the database, `logs/`, `secrets/` and the archive
+in `knowledge/`; the wikis keep theirs, since you may share one on purpose. In a folder you chose with
+`--config`, what is there already keeps its rights.
 
 The app reads its own settings from the `[app]` table of `spine.toml`: `port` (default 47117),
 `enrich_batch`, the chats one click on **Update now** summarizes (default 25), and
@@ -151,14 +153,15 @@ command it was running may then run on without it.
 A second start of the same instance starts no second server: it opens the browser on the
 running app and ends (`spine-app is already running: …`). `spine-app --quit` ends with
 `spine-app stopped` or `spine-app is not running` (rc 0), or rc 2 when the app did not stop
-within 20 s. During a restore the app quits only once the restore is done, so `--quit` may
+within 20 s, or cannot be reached because its key `secrets/app.secret` is gone while it runs (quit it
+on its page then). During a restore the app quits only once the restore is done, so `--quit` may
 report rc 2 although the app quits a little later. Dr.Thimble's installer uses it before an
 update or uninstall.
 
 `spine-app --url` prints the start URL of the running app (rc 0): the address with its key, which
 lets a browser in, so it goes to stdout only and never into the log. When no app of the instance
-runs it prints `spine-app is not running` to stderr and nothing to stdout (rc 1); rc 2 as for
-`--quit`. Like `--quit` it creates nothing. Thalamus and Colliculus call it, with `--config` of the
+runs it prints `spine-app is not running` to stderr and nothing to stdout (rc 1); rc 2 when one runs
+whose key is gone. Like `--quit` it creates nothing. Thalamus and Colliculus call it, with `--config` of the
 `spine.toml` they include, when **Spine** in their sidebar is clicked, and open the URL; their
 overview's card **Companion apps** asks it as well. That card also starts Spine, with
 `spine-app --config <spine.toml> --no-browser`, detached: a start while the app of the instance
