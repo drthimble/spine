@@ -81,7 +81,8 @@ def auth_env(token: str | None) -> dict[str, str]:
       in for a wrong token);
       always, no redirects (git would take the new host for the remote and send it the header
       with its next request) and the low-speed limit (LOW_SPEED_LIMIT, LOW_SPEED_TIME), so a
-      stalled forge fails the command instead of hanging the run."""
+      stalled forge fails the command instead of hanging the run; and paths longer than 260
+      characters, which git for Windows refuses by default (elsewhere the key means nothing)."""
     env = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "GIT_TRACE_REDACT": "1",
            "LC_ALL": "C", "LANGUAGE": "C"}
     config = _inherited_config(token)
@@ -92,7 +93,8 @@ def auth_env(token: str | None) -> dict[str, str]:
                    ("credential.helper", "")]
     config += [("http.followRedirects", "false"),
                ("http.lowSpeedLimit", str(LOW_SPEED_LIMIT)),
-               ("http.lowSpeedTime", str(LOW_SPEED_TIME))]
+               ("http.lowSpeedTime", str(LOW_SPEED_TIME)),
+               ("core.longpaths", "true")]
     env["GIT_CONFIG_COUNT"] = str(len(config))
     for index, (key, value) in enumerate(config):
         env[f"GIT_CONFIG_KEY_{index}"] = key
