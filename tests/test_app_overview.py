@@ -237,6 +237,7 @@ def test_answers_left_in_colliculus_are_a_warning_of_a_run_that_went_well(tmp_pa
 def test_a_facts_conflict_alone_is_a_warning_with_its_reason(tmp_path):
     """A run (rc 2) whose only issue is a facts file a merge conflict took this side of: a
     warning, not an error, and the warning names the file, coded for the app's language."""
+    pytest.importorskip("flask")
     from spine_app.web.run_panel import job_outcome
     warning = coded_text(Message("wiki.facts_kept", {"path": "_facts/mini.json"}))
     details = record_messages({"warnings": [warning], "sinks": {"wiki": {
