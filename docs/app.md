@@ -69,6 +69,9 @@ that folder.
 - **With `--config PATH`** the folder of that `spine.toml` is the instance, so the app shows the
   data the CLI works on with the same `--config`. A path that is no file stops the app (rc 2).
 
+What the app creates there only your own user account can read (macOS, Linux). In a folder you chose
+with `--config`, what is there already keeps its rights.
+
 The app reads its own settings from the `[app]` table of `spine.toml`: `port` (default 47117),
 `enrich_batch`, the chats one click on **Update now** summarizes (default 25), and
 `summary_versions`, the earlier versions of a summary a chat's page lists at most (1 to 100,

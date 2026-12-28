@@ -14,13 +14,14 @@ import hmac
 import os
 import re
 import secrets
+import stat
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
 
-from .names import APP_NAME, CONFIG_NAME, DIR_NAME, FOLDERS, NOT_FOUND, OwnPaths, minimal_config
+from .names import APP_NAME, CONFIG_NAME, DIR_NAME, FOLDERS, NOT_FOUND, PRIVATE, OwnPaths, minimal_config
 
 # The lock of try_lock, chosen once: a lock of the first byte with msvcrt on Windows, flock on POSIX; _HELD is the
 # error _lock_now raises when another holder has the lock.
@@ -132,18 +133,36 @@ def open_instance(config: str | None, *, home: Path | None = None) -> Instance:
     """The instance of the config file at `config` (~ expanded, resolved), whose folder is the instance; a `config`
     that is no file is an InstanceError. Without `config`, the folder `home` (by default default_home()), created
     with its config file (names.minimal_config) unless it has one: an existing one is left as it is.
-    Either way secrets/ (mode 0o700 when created) and FOLDERS are created. `config` and `home` together are a
-    ValueError."""
+    Either way secrets/ and FOLDERS are created. `config` and `home` together are a ValueError.
+
+    What is created is the user's alone (POSIX; on Windows the user's data folder is). In the app's own folder that also
+    holds for what an earlier version created (_keep_private); in one the user chose with `config` it stays as it
+    is."""
     instance = locate_instance(config, home=home)
     if config is None:
-        instance.home.mkdir(parents=True, exist_ok=True)
+        instance.home.mkdir(mode=0o700, parents=True, exist_ok=True)
         # "x" creates the file only if it is missing: a config file written meanwhile is never overwritten.
         with contextlib.suppress(FileExistsError), open(instance.config_path, "x", encoding="utf-8") as fh:
             fh.write(minimal_config(instance.home))
-    instance.secrets_dir.mkdir(mode=0o700, exist_ok=True)
-    for folder in FOLDERS:
-        (instance.home / folder).mkdir(exist_ok=True)
+    for folder in ("secrets", *FOLDERS):
+        (instance.home / folder).mkdir(mode=0o700, exist_ok=True)
+    if config is None:
+        _keep_private(instance)
     return instance
+
+
+def _keep_private(instance: Instance) -> None:
+    """Take the rights of other users of the computer from secrets/, FOLDERS and PRIVATE. Not from the instance folder
+    itself: what else lies in it, such as a wiki, the user may share on purpose. A link and what cannot be changed (a
+    file system without modes) stay as they are."""
+    if os.name == "nt":
+        return
+    for name in ("secrets", *FOLDERS, *PRIVATE):
+        for path in instance.home.glob(name):
+            with contextlib.suppress(OSError):
+                mode = path.lstat().st_mode
+                if not stat.S_ISLNK(mode) and mode & 0o077:
+                    path.chmod(mode & 0o700)
 
 
 class InstanceLock:

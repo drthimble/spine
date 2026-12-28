@@ -53,6 +53,10 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
   page asked.
 - `spine-app --quit` and `--url` no longer say that Spine is not running when it runs and only its key
   `secrets/app.secret` was deleted: they end with exit code 2 and say so.
+- What Spine creates is readable by your own user account alone: the instance folder, `secrets/`,
+  `logs/` and the database. In an instance folder from before, the database, `logs/`, `secrets/` and
+  the archive in `knowledge/` lose the rights of others at the next start; a folder you chose with
+  `--config`, and the wikis, keep theirs. Nothing changes on Windows.
 - The card **Companion apps** links an app only at a local address; a warning an app printed before
   its address became part of the link.
 - Corrected in the app's help and the docs: the official claude.ai export may lack the text of

@@ -6,6 +6,7 @@ from pathlib import Path
 DIR_NAME = "spine"  # the instance folder's name below the user's data folder
 CONFIG_NAME = "spine.toml"
 FOLDERS = ("logs",)  # what an instance has besides secrets/
+PRIVATE = ("spine.db*", "knowledge", "backup-tmp", "restore")  # what else no other user of the computer may read
 COMMAND = "spine-app"
 APP_NAME = "spine-app"  # in its messages and in the answer of GET /health
 NOT_FOUND = "no spine.toml at "

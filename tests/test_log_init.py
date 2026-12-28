@@ -1,4 +1,5 @@
 # tests/test_log_init.py
+import os
 import sqlite3
 from contextlib import closing
 
@@ -120,3 +121,16 @@ def test_readonly_read_of_a_cleanly_closed_wal_database(tmp_path):
         with pytest.raises(sqlite3.OperationalError, match="readonly"):
             log.append([make_event("perplexity:b", "refused")])
     assert db.read_bytes() == before
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_a_new_database_is_the_users_alone_and_one_that_is_there_keeps_its_mode(tmp_path):
+    path = tmp_path / "x.db"
+    before = os.umask(0o022)
+    try:
+        for mode in (0o600, 0o640):
+            with closing(EventLog(path)):
+                assert path.stat().st_mode & 0o777 == mode
+            path.chmod(0o640)
+    finally:
+        os.umask(before)
