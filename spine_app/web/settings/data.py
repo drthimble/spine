@@ -9,7 +9,7 @@ folder, spine.toml, the SSOT and the logs, shown here once.
 below the instance's backup_dir, waited for in the request (actions.run_spine, BACKUP_TIMEOUT:
 one SQLite copy of a local file and the text files of the wiki and the config), and the page
 sends that file as spine-<date>.zip and removes it once the response is closed; copies an app
-left (it ended mid-download) go when the app starts (instance.remove_ssot_copies). Without a
+left (it ended mid-download) go when the app starts (ssot_copies). Without a
 tick nothing runs (NO_PART); the tick of the home wiki is greyed with the core's reason when the
 instance has none to save (page_context, spine.backup_wiki.backup_home). The core's refusal
 stands at the card (422).
@@ -27,7 +27,7 @@ here, say) stands on the preview's page with the ticks and without "Restore now"
 can be unticked. The uploaded zip may hold an old SSOT in full, chats deleted since included:
 the job, a refusal at the card and the preview's "Cancel" (cancel_restore) remove it, and the
 app's start removes restore_dir (an upload left without either, a confirmation refused while a
-job ran, say) and the copy a killed restore left beside the SSOT (instance.remove_ssot_copies).
+job ran, say) and the copy a killed restore left beside the SSOT (ssot_copies).
 Upload, update, confirmation and "Cancel" are refused while a job runs (it may be the restore
 reading the file) or another short action holds the runner. An upload above MAX_CONTENT_LENGTH
 says so at this card (settings.too_large).

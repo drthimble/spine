@@ -543,7 +543,7 @@ def restore_plan(path: Path, parts: tuple[str, ...]) -> Plan:
     """The plan of "Restore": one step, `spine restore <path> --only <parts> --yes`, after
     which `path` (the uploaded backup zip, perhaps a full copy of an old SSOT) is removed,
     whatever the step's rc. A file that cannot be removed is a line of the job, not an error of
-    it; it stays until the next upload or the app's next start (instance.remove_ssot_copies)."""
+    it; it stays until the next upload or the app's next start (ssot_copies)."""
     def plan(job: Job) -> tuple[str, ...] | None:
         if not job.steps:
             return ("restore", str(path), "--only", ",".join(parts), "--yes")

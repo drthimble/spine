@@ -108,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if lock is None:
         return fail(f"spine-app: another start of this instance holds {instance.app_lock} "
-                     f"and does not answer within {timeout:g} s", logged=True)
+                    f"and does not answer within {timeout:g} s", logged=True)
     with lock:
         try:
             secret = load_or_create_secret(instance)
