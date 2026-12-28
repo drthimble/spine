@@ -3,12 +3,15 @@ page step reads them as chats of their topics; one that only sets a contradictio
 code, without the LLM."""
 import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
 from spine.sink.wiki import WikiSink
-from spine.wiki.corrections import Answer, own_files, scan_corrections, take_answers
-from spine.wiki.pagefile import data_path, parse_page_data, path_of, ref_of
+from spine.wiki.corrections import (Answer, Dismissal, own_files, scan_corrections,
+                                    take_answers)
+from spine.wiki.pagefile import (Conflict, Statement, data_path, parse_page_data, path_of,
+                                 ref_of)
 from spine.wiki.plan import PageRules
 from tests.helpers import AUTHOR, needs_git
 from tests.test_wiki_pages import PageBot, chat, chats, run
@@ -288,6 +291,38 @@ def test_without_a_common_word_or_in_doubt_the_entry_stays(tmp_path):
     unsure = [("Glue", a, b), ("Heating left", a, b), ("Heating right", a, b)]
     run(tmp_path, PageBot(script={T: [reply(*refs, conflicts=unsure)]}))
     assert subjects(tmp_path) == ["Glue", "Heating left", "Heating right"]
+
+
+SAME = json.loads((Path(__file__).parent / "fixtures" / "same-contradiction.json")
+                  .read_text("utf-8"))["cases"]
+
+
+@pytest.mark.parametrize("case", SAME, ids=lambda case: case["name"])
+def test_what_is_the_same_contradiction(case):
+    """The table Colliculus tests its own rule against as well."""
+    note, entry = case["note"], case["entry"]
+    day_of = dict(source for claim in entry["claims"] for source in claim["sources"])
+    conflict = Conflict(entry["subject"], tuple(
+        Statement(claim["text"], tuple(ref for ref, _ in claim["sources"]))
+        for claim in entry["claims"]))
+    found = Dismissal("_corrections/x.md", (T,), frozenset(note["sources"]), note["subject"],
+                      note["day"])
+    assert (found.likeness(conflict, day_of) is not None) is case["same"]
+
+
+def test_it_stays_away_when_a_cited_page_is_moved(tmp_path):
+    a, *_ = refs = chats(tmp_path, "s", T)
+    head = '---\nauthor: "Ada"\nupdated: "2026-01-02"\ntags: ["home/shed"]\n---\nHeated.\n'
+    (tmp_path / "old.md").write_text(head, encoding="utf-8")
+    run(tmp_path, PageBot(script={T: [reply(*refs, "@old.md",
+                                            conflicts=[("Heating", "@old.md", a)])]}))
+    correction(tmp_path, dismissed=True, conflict=["@old.md", a])
+    run(tmp_path)
+    assert subjects(tmp_path) == []
+    (tmp_path / "old.md").rename(tmp_path / "new.md")
+    run(tmp_path, PageBot(script={T: [reply(*refs, "@new.md",
+                                            conflicts=[("Heating", "@new.md", a)])]}))
+    assert data(tmp_path).reason == "source removed" and subjects(tmp_path) == []
 
 
 def test_two_notes_about_one_entry_take_off_one(tmp_path):

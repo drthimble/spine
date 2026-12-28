@@ -64,15 +64,16 @@ class Dismissal:
     def likeness(self, conflict: Conflict, day_of: Mapping[str, str]) -> Likeness | None:
         """How surely `conflict` is the matter it sets aside, to compare (the same subject, the
         words in common, the same sources, the sources in common); None when it is not. It is
-        when both the sources and the words fit: it names the same sources or at least two of
-        them, and its title is the subject (case and blanks ignored) or more than half of the
-        title's words that say something (_words) stand in the subject and the claims. Naming no
-        sources, only the same subject counts. Never when the conflict has a source it does not
-        name whose day (`day_of`: ref -> YYYY-MM-DD) is after its own: the matter is open
-        again."""
+        when its title is the subject (case and blanks ignored) and one of its sources is there
+        (a page that was moved is another source), or when it names the same sources or at least
+        two of them and more than half of the title's words that say something (_words) stand in
+        the subject and the claims. Naming no sources, only the same subject counts. Never when
+        the conflict has a source it does not name whose day (`day_of`: ref -> YYYY-MM-DD) is
+        after its own: the matter is open again. Colliculus has the same rule (its
+        contradictions.py); tests/fixtures/same-contradiction.json holds both to it."""
         refs = {ref for claim in conflict.claims for ref in claim.sources}
         same, common = subject_key(self.title) == subject_key(conflict.subject), refs & self.refs
-        if self.refs and refs != self.refs and len(common) < 2:
+        if self.refs and refs != self.refs and len(common) < (1 if same else 2):
             return None
         if any(day_of.get(ref, "") > self.chat_date[:10] for ref in refs - self.refs):
             return None

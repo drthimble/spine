@@ -223,9 +223,10 @@ for its day. A correction makes no
 topic page, reaches only pages the model writes, and counts nowhere as a chat.
 
 With `dismissed: true` it only takes the contradiction off the page. Spine does that itself,
-without the model, before a page is saved. A note takes off one contradiction, and only one that
-shares both its sources (the same, or at least two) and its words (the same subject, or more than
-half of the longer words of the note's `title`); without `conflict` only the same subject counts.
+without the model, before a page is saved. A note takes off one contradiction, and only one
+with the same subject and at least one of its sources, or one that has the same sources, or at
+least two of them, and more than half of the longer words of the note's `title`; without
+`conflict` only the same subject counts.
 Of several the likeliest goes; in doubt the entry stays. Others like it are remembered in
 `_meta/set-aside.json` and stay on later runs too; once one of them has left the page or been
 reworded, the note takes off only an entry with exactly its subject. It works on the page of the topic and on those
