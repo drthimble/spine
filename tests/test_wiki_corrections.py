@@ -257,7 +257,7 @@ def test_setting_aside_takes_the_entry_off_without_a_call(tmp_path):
     assert not any(ref.startswith("corrections/") for ref in data(tmp_path).sources)
 
 
-def test_it_stays_away_when_the_page_is_rebuilt_reworded_and_split(tmp_path):
+def test_it_stays_away_when_the_page_words_it_differently(tmp_path):
     a, b, c = refs = chats(tmp_path, "s", T)
     correction(tmp_path, dismissed=True, conflict=[a, b])
     bot = PageBot(script={T: [reply(*refs, conflicts=[("Is the heating on", a, b, c)])]})
@@ -425,6 +425,48 @@ def test_it_holds_on_the_page_of_a_subtopic_too(tmp_path):
     correction(tmp_path, dismissed=True, conflict=[a, b])
     run(tmp_path, PageBot(script={sub: [reply(*refs, conflicts=[("Heating", a, b)])]}))
     assert data(tmp_path, sub).content.conflicts == ()
+
+
+def test_a_note_leaves_the_pages_above_and_below_its_own_their_entries(tmp_path):
+    """Only the very subject goes there; one like it is another matter."""
+    sub, costs = f"{T}/heating", "Costs of heating the shed"
+    a, b, c = refs = [chat(tmp_path, f"s{i}", day, T, sub) for i, day in enumerate(
+        ("2026-01-01", "2026-01-10", "2026-01-20"))]
+    title = "Heating the shed"
+    correction(tmp_path, title=title, dismissed=True, conflict=[a, b])
+    bot = PageBot(script={
+        T: [reply(*refs, conflicts=[(title, a, b)])],
+        sub: [reply(*refs, conflicts=[(costs, a, b)]),
+              reply(*refs, conflicts=[(costs, a, b), (title, a, b)])]})
+    for force in ((), (), [sub]):
+        run(tmp_path, bot, force=force)
+        assert subjects(tmp_path) == [] and subjects(tmp_path, sub) == [costs]
+
+
+def test_a_note_for_a_topic_without_a_page_takes_a_reworded_entry_off_the_page_above(tmp_path):
+    a, b, _ = refs = chats(tmp_path, "s", T)
+    correction(tmp_path, topics=(f"{T}/heating",), title=HEATING, dismissed=True,
+               conflict=[a, b])
+    run(tmp_path, PageBot(script={T: [reply(*refs, conflicts=[("Workshop heating", a, b)])]}))
+    assert subjects(tmp_path) == []
+
+
+def test_after_a_split_the_entry_stays_away_under_its_own_name(tmp_path):
+    days = ("2026-01-01", "2026-01-10", "2026-01-20")
+    a = chats(tmp_path, "a", T, days)
+    b = chats(tmp_path, "b", T, days)
+    two = [(HEATING, *a[:2]), (BILL, *a[:2])]
+    correction(tmp_path, title=HEATING, dismissed=True, conflict=a[:2])
+    bot = PageBot(script={T: [reply(*a, *b, conflicts=two)]})
+    run(tmp_path, bot)
+    assert subjects(tmp_path) == [BILL]
+    bot = PageBot(big={T}, splits={T: {"heating": a}},
+                  script={f"{T}/heating": [reply(*a, conflicts=two)]})
+    report, _ = run(tmp_path, bot, force=[T], page_rules=PageRules(split_tokens=500))
+    assert report.splits == 1
+    for _ in range(2):
+        assert subjects(tmp_path) == [] and subjects(tmp_path, f"{T}/heating") == [BILL]
+        run(tmp_path, PageBot())
 
 
 def test_a_newer_source_opens_it_again(tmp_path):

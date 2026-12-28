@@ -496,13 +496,20 @@ class _Step:
     def _aside(self, view: _View, topic: str, content: PageContent) -> PageContent:
         """`content` of the page `topic` without the contradictions set aside by the dismissals
         of its topic, or of one above or below it (a split moves entries): corrections.set_aside.
+        A dismissal whose topic has a page of its own takes only its very subject off another:
+        an entry like it there is another matter.
         What that spares is kept in SPARED_FILE, written before the page data; what is spared on
         a page above or below counts where this one has nothing of its own. A SPARED_FILE that
         cannot be used stays as it is. An OSError from writing it propagates."""
         topics = view.state.topics
-        mine = [found for found in view.corrections.dismissed
-                if any(_same_line(topic, _canonical(normalize_label(label), topics))
-                       for label in found.labels)]
+        mine = []
+        for found in view.corrections.dismissed:
+            about = {other for label in found.labels
+                     if _same_line(topic, other := _canonical(normalize_label(label), topics))}
+            if about:
+                elsewhere = topic not in about and any(view.forms.get(other) == "llm"
+                                                       for other in about)
+                mine.append(dataclasses.replace(found, exact=elsewhere))
         if not mine:
             return content
         day_of = {ref: record.chat_date[:10]

@@ -49,12 +49,14 @@ Likeness = tuple[bool, int, bool, int]
 class Dismissal:
     """A correction that only sets a contradiction aside: its path, its topic labels as written,
     the sources of the entry it names (`conflict`; may be none), its `title`, the entry's subject,
-    and its date as a chat's (`chat_date`)."""
+    and its date as a chat's (`chat_date`). `exact`: only an entry of the same subject counts, on
+    a page that is not its own (the page step sets it)."""
     path: str
     labels: tuple[str, ...]
     refs: frozenset[str]
     title: str
     chat_date: str
+    exact: bool = False
 
     @property
     def matter(self) -> str:
@@ -67,9 +69,9 @@ class Dismissal:
         when its title is the subject (case and blanks ignored) and one of its sources is there
         (a page that was moved is another source), or when it names the same sources or at least
         two of them and more than half of the title's words that say something (_words) stand in
-        the subject and the claims. Naming no sources, only the same subject counts. Never when
-        the conflict has a source it does not name whose day (`day_of`: ref -> YYYY-MM-DD) is
-        after its own: the matter is open again. Colliculus has the same rule (its
+        the subject and the claims. Naming no sources, or `exact`, only the same subject counts.
+        Never when the conflict has a source it does not name whose day (`day_of`: ref ->
+        YYYY-MM-DD) is after its own: the matter is open again. Colliculus has the same rule (its
         contradictions.py); tests/fixtures/same-contradiction.json holds both to it."""
         refs = {ref for claim in conflict.claims for ref in claim.sources}
         same, common = subject_key(self.title) == subject_key(conflict.subject), refs & self.refs
@@ -81,7 +83,7 @@ class Dismissal:
         words = {word for word in _words(self.title)
                  if len(word) >= 4 or any(char.isdigit() for char in word)}
         hits = sum(any(_alike(word, other) for other in said) for word in words)
-        if not same and (not self.refs or 2 * hits <= len(words)):
+        if not same and (self.exact or not self.refs or 2 * hits <= len(words)):
             return None
         return same, hits, refs == self.refs, len(common)
 
