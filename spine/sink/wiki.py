@@ -600,8 +600,9 @@ class WikiSink:
         """Ask Colliculus (`answers`) and write a correction for each new answer about this wiki
         (corrections.take_answers): {"corrections": the number written}, {} when nobody is asked.
         An answer counts only when Colliculus read its entry from this very folder: another Spine
-        may have a wiki of the same name. Those about another one and those that cannot be used
-        are counted in `corrections_error`.
+        may have a wiki of the same name. Those about another one, those without a folder
+        (Colliculus has not looked at the wiki since its update) and those that cannot be used are
+        counted in `corrections_error`.
         Only a run that builds the pages asks, so only the maintainer's: an answer without a text
         takes the entry off the page for everybody. A failure never stops the run: it is
         `corrections_error`, the reason, and the next run asks again."""
@@ -614,8 +615,12 @@ class WikiSink:
             details = {"corrections": take_answers(root, mine, author=self._author,
                                                    pack=self.pages.pack, skipped=skipped)}
             problems = []
-            if len(mine) < len(answers):
-                problems.append(f"{len(answers) - len(mine)} about another wiki of this name")
+            unknown = sum(not answer.repo for answer in answers)
+            if others := len(answers) - len(mine) - unknown:
+                problems.append(f"{others} about another wiki of this name")
+            if unknown:
+                problems.append(
+                    f"{unknown} waiting until Colliculus has looked at this wiki again")
             if skipped:
                 more = "; …" if len(skipped) > 5 else ""
                 problems.append(f"{len(skipped)} left out ({'; '.join(skipped[:5])}{more})")

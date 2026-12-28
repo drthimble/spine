@@ -668,12 +668,24 @@ def test_only_answers_about_this_very_wiki_are_taken(tmp_path):
     repo, other = init_repo(tmp_path / "wiki"), init_repo(tmp_path / "other")
     (tmp_path / "link").symlink_to(repo)
     answers = [answer(id="q-1", repo=str(other)), answer(id="q-2", repo=str(tmp_path / "gone")),
-               answer(id="q-3", repo=""), answer(id="q-4", repo="a\0b"),
+               answer(id="q-4", repo="a\0b"),
                answer(id="q-5", repo=str(tmp_path / "link"))]
     details = _sink(repo, answers=lambda: {"wiki": answers}).finish()
     assert details["corrections"] == 1
-    assert details["corrections_error"] == "4 about another wiki of this name"
+    assert details["corrections_error"] == "3 about another wiki of this name"
     assert own_files(repo) == ["_corrections/2026-02-01-colliculus-5.md"]
+
+
+@needs_git
+def test_an_answer_whose_wiki_is_not_known_yet_waits(tmp_path):
+    """Colliculus names no folder until it has looked at the wiki once after an update."""
+    repo = init_repo(tmp_path / "wiki")
+    details = _sink(repo, answers=lambda: {"wiki": [answer()]}).finish()
+    assert details["corrections"] == 0 and own_files(repo) == []
+    assert details["corrections_error"] == (
+        "1 waiting until Colliculus has looked at this wiki again")
+    details = _sink(repo, answers=lambda: {"wiki": [answer(repo=str(repo))]}).finish()
+    assert details["corrections"] == 1 and "corrections_error" not in details
 
 
 @needs_git
