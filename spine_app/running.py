@@ -32,6 +32,7 @@ from .names import APP_NAME, COMMAND
 
 HOST = "127.0.0.1"  # where the app is asked (health, quit, its URL) and where its pages answer
 START_TIMEOUT = 20.0  # seconds a start waits for another start of the instance to settle
+KEY_GRACE = 3.0  # seconds a start that holds the lock may take to make the secret, on the instance's first start
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +56,7 @@ def quit_running(config: str | None, *, timeout: float) -> int:
     except (InstanceError, OSError) as exc:
         return fail(f"{COMMAND}: {exc}")
     if outcome == "timeout" and not instance.secret_path.exists():
-        return fail(_key_missing(instance))
+        return fail(f"{COMMAND}: {_key_missing(instance)}")
     if outcome == "timeout":
         return fail(f"{COMMAND}: the app of {instance.home} did not stop within {timeout:g} s")
     print(f"{APP_NAME} stopped" if outcome == "stopped" else f"{APP_NAME} is not running")
@@ -74,7 +75,7 @@ def print_url(config: str | None) -> int:
             if secret is None:
                 lock = try_lock(instance)
                 if lock is None:
-                    return fail(_key_missing(instance))
+                    return fail(f"{COMMAND}: {_key_missing(instance)}")
                 lock.release()
     except (InstanceError, OSError) as exc:
         return fail(f"{COMMAND}: {exc}")
@@ -87,8 +88,8 @@ def print_url(config: str | None) -> int:
 
 def _key_missing(instance: Instance) -> str:
     return (
-        f"{COMMAND}: an app of {instance.home} runs, but its key {instance.secret_path} is missing, so it cannot be "
-        "reached from here; quit it on its page or end its process"
+        f"an app of {instance.home} runs, but its key {instance.secret_path} is missing, so it cannot be reached from "
+        "here; quit it on its page or end its process"
     )
 
 
@@ -99,10 +100,11 @@ def wait_for_turn(
     (read_secret) and, when there is one, asks find_running, then tries try_lock, then sleeps `interval`: (None, port,
     secret) once an app of the instance answers on port, (lock, None, secret or None) once the lock is this start's
     (the holder creates a missing secret: load_or_create_secret), (None, None, …) when neither happened in time.
-    Without a secret no app runs yet: the start that holds the lock has not made it. The order covers both ways
-    another start ends its turn: it comes up (it answers) or goes down (it releases the lock). A secret file
-    read_secret refuses is an InstanceError, an app.lock that cannot be opened an OSError (try_lock)."""
-    deadline = time.monotonic() + timeout
+    Without a secret no app runs yet: the start that holds the lock has not made it. When it has not after KEY_GRACE, an
+    app runs whose secret was deleted, and waiting longer brings nothing: an InstanceError that says so. The order
+    covers both ways another start ends its turn: it comes up (it answers) or goes down (it releases the lock). A secret
+    file read_secret refuses is an InstanceError, an app.lock that cannot be opened an OSError (try_lock)."""
+    began = time.monotonic()
     while True:
         secret = read_secret(instance)
         port = find_running(instance, secret) if secret is not None else None
@@ -111,7 +113,10 @@ def wait_for_turn(
         lock = try_lock(instance)
         if lock is not None:
             return lock, None, secret
-        if time.monotonic() >= deadline:
+        waited = time.monotonic() - began
+        if secret is None and waited >= KEY_GRACE:
+            raise InstanceError(_key_missing(instance))
+        if waited >= timeout:
             return None, None, secret
         time.sleep(interval)
 

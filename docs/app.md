@@ -151,7 +151,8 @@ quit** does, on every system. Ending the app in the Task Manager, or a crash, en
 command it was running may then run on without it.
 
 A second start of the same instance starts no second server: it opens the browser on the
-running app and ends (`spine-app is already running: …`). `spine-app --quit` ends with
+running app and ends (`spine-app is already running: …`), or with rc 2 after three seconds when that
+one's key is gone. `spine-app --quit` ends with
 `spine-app stopped` or `spine-app is not running` (rc 0), or rc 2 when the app did not stop
 within 20 s, or cannot be reached because its key `secrets/app.secret` is gone while it runs (quit it
 on its page then). During a restore the app quits only once the restore is done, so `--quit` may

@@ -362,6 +362,22 @@ def test_wait_for_turn_asks_no_app_before_the_holder_made_the_secret(tmp_path, m
         assert running.wait_for_turn(inst, timeout=5, interval=0.01) == (None, 4711, secret)
 
 
+def test_a_start_beside_an_app_whose_secret_is_gone_says_so_soon(tmp_path, monkeypatch, capsys):
+    # Spine shows the output of a companion's start and waits no longer for it than the start waits.
+    config = _config(tmp_path)
+    inst = open_instance(str(config))
+    monkeypatch.setattr(running, "KEY_GRACE", 0.2)
+    monkeypatch.setattr(launcher, "serve", _must_not_serve)
+    with try_lock(inst) as held:
+        assert held is not None
+        began = time.monotonic()
+        assert launcher.main(["--config", str(config), "--no-browser"]) == 2
+        assert 0.2 <= time.monotonic() - began < 5
+    err = capsys.readouterr().err
+    assert err.startswith("spine-app: an app of ") and f"{inst.secret_path} is missing" in err
+    assert not inst.secret_path.exists()
+
+
 def test_wait_for_turn_takes_the_lock_once_the_holder_ends(tmp_path, monkeypatch):
     inst = open_instance(None, home=tmp_path / "inst")
     held = try_lock(inst)
