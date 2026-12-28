@@ -23,6 +23,7 @@ import threading
 import time
 from pathlib import Path
 from typing import BinaryIO
+from urllib.parse import urlsplit
 
 from spine.errtext import os_reason
 from spine.programs import find_program, no_window
@@ -63,7 +64,8 @@ class Companion:
 
     def running_url(self, exe: Path) -> str | None:
         """The start URL of the running companion (`app --url`); None when none runs, or when the
-        call fails, prints no URL or does not answer within STATUS_TIMEOUT."""
+        call fails, prints anything but a local URL (local_url) or does not answer within
+        STATUS_TIMEOUT."""
         try:
             done = subprocess.run([str(exe), "app", "--url"], stdin=subprocess.DEVNULL,
                                   capture_output=True, check=False, text=True, encoding="utf-8",
@@ -71,7 +73,7 @@ class Companion:
         except (subprocess.TimeoutExpired, OSError):
             return None
         url = done.stdout.strip()
-        return url if done.returncode == 0 and url else None
+        return url if done.returncode == 0 and local_url(url) else None
 
     def start(self, exe: Path, config_path: Path, logs_dir: Path) -> str:
         """Start the companion detached with the spine.toml `config_path` included, its output
@@ -157,6 +159,21 @@ class Companion:
         if done.returncode != 0:
             raise CompanionError((done.stdout + done.stderr).strip() or f"exit {done.returncode}")
         return True
+
+
+def local_url(text: str) -> bool:
+    """Whether `text` is the only kind of start URL taken, so that a link never leads to whatever
+    the program prints: http to 127.0.0.1 with a port, no user or password, no whitespace (urlsplit
+    drops a tab or newline silently)."""
+    if any(char.isspace() for char in text):
+        return False
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError:                   # a port that is no number or out of range
+        return False
+    return (parts.scheme == "http" and parts.hostname == "127.0.0.1" and port is not None
+            and parts.username is None and parts.password is None)
 
 
 def _tail(log_path: Path, offset: int) -> str:

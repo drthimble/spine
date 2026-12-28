@@ -111,6 +111,25 @@ def test_status_of_an_empty_answer(fake):
     assert running_url(fake) is None
 
 
+@pytest.mark.parametrize("printed", [
+    "a warning\nhttp://127.0.0.1:47300/start",
+    "https://127.0.0.1:47300/start",
+    "http://localhost:47300/start",
+    "http://127.0.0.1/start",
+    "http://127.0.0.1:99999/start",
+    "http://127.0.0.1:x/start",
+    "http://127.0.0.1:@evil.example/",
+    "http://ada:pw@127.0.0.1:47300/start",
+    "http://[::1/start",
+    "/start",
+])
+def test_status_takes_only_a_local_url(fake, printed):
+    _scenario(fake, prints_url=printed)
+    assert running_url(fake) is None
+    _scenario(fake, prints_url=URL)
+    assert running_url(fake) == URL
+
+
 @pytest.mark.skipif(sys.platform == "win32",
                     reason="killing the fake's thalamus.cmd leaves its python holding the pipes")
 def test_status_times_out(fake, monkeypatch):

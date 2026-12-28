@@ -15,6 +15,7 @@ The scenario file scenario.json (read on each call) may hold
 - "fail_start": true: the start prints "<fake thalamus>: cannot start" (its folder's name) to stderr, exit 2;
 - "hang_url": true: `app --url` sleeps LIFETIME seconds;
 - "empty_url": true: `app --url` prints nothing, exit 0;
+- "prints_url": text: `app --url` prints this, exit 0;
 - "fail_quit": true: `app --quit` prints "<fake thalamus>: cannot quit" to stderr, exit 2;
 - "silent_fail_quit": true: `app --quit` prints nothing, exit 3.
 """
@@ -39,6 +40,9 @@ def main(argv: list[str]) -> int:
         if scenario.get("hang_url"):
             time.sleep(LIFETIME)
         if scenario.get("empty_url"):
+            return 0
+        if "prints_url" in scenario:
+            print(scenario["prints_url"])
             return 0
         if not running.exists():
             return 1

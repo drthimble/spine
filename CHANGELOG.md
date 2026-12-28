@@ -49,6 +49,8 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
   before, every call to such a server failed as invalid.
 - The card **Companion apps** no longer shows an app as not running when it came up just as the
   page asked.
+- The card **Companion apps** links an app only at a local address; a warning an app printed before
+  its address became part of the link.
 - Corrected in the app's help and the docs: the official claude.ai export may lack the text of
   attached files for older chats, also in a new export of "all". They said that every export since
   December 2026 has it.
