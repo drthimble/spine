@@ -51,6 +51,8 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
   points to is changed.
 - The card **Companion apps** no longer shows an app as not running when it came up just as the
   page asked.
+- `spine-app --quit` and `--url` no longer say that Spine is not running when it runs and only its key
+  `secrets/app.secret` was deleted: they end with exit code 2 and say so.
 - The card **Companion apps** links an app only at a local address; a warning an app printed before
   its address became part of the link.
 - Corrected in the app's help and the docs: the official claude.ai export may lack the text of

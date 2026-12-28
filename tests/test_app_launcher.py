@@ -687,6 +687,23 @@ def test_quit_when_the_app_has_ended(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr() == ("spine-app is not running\n", "")
 
 
+def test_a_missing_key_is_not_taken_for_an_app_that_does_not_run(tmp_path, monkeypatch, capsys):
+    # An installer would else replace the files of the running app.
+    monkeypatch.setattr(launcher, "QUIT_TIMEOUT", 0.1)
+    config = _config(tmp_path)
+    inst = open_instance(str(config))
+    load_or_create_secret(inst)
+    with try_lock(inst):                    # as a running app holds it
+        inst.secret_path.unlink()
+        for option in ("--quit", "--url"):
+            assert launcher.main([option, "--config", str(config)]) == 2
+            out, err = capsys.readouterr()
+            assert out == "" and str(inst.secret_path) in err and err.startswith("spine-app: ")
+    assert launcher.main(["--quit", "--config", str(config)]) == 0
+    assert launcher.main(["--url", "--config", str(config)]) == 1
+    assert not inst.secret_path.exists()
+
+
 def test_quit_waits_longer_than_a_running_job_may_take_to_stop(tmp_path, monkeypatch, capsys):
     # serve releases the lock only once the Runner has shut down: a cancelled child gets
     # STOP_GRACE before the kill, and the worker up to STOP_GRACE + 5 s. --quit must not report

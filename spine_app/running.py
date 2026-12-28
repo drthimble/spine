@@ -50,11 +50,12 @@ def quit_running(config: str | None, *, timeout: float) -> int:
     try:
         instance = locate_instance(config)
         outcome = "not running"
-        secret = read_secret(instance) if _may_run(instance) else None
-        if secret is not None:
-            outcome = stop_running(instance, secret, timeout=timeout)
+        if instance.app_lock.exists():
+            outcome = stop_running(instance, read_secret(instance), timeout=timeout)
     except (InstanceError, OSError) as exc:
         return fail(f"{COMMAND}: {exc}")
+    if outcome == "timeout" and not instance.secret_path.exists():
+        return fail(_key_missing(instance))
     if outcome == "timeout":
         return fail(f"{COMMAND}: the app of {instance.home} did not stop within {timeout:g} s")
     print(f"{APP_NAME} stopped" if outcome == "stopped" else f"{APP_NAME} is not running")
@@ -66,8 +67,15 @@ def print_url(config: str | None) -> int:
     another app opens it when its link is clicked), creating nothing; exit code 1 when none runs."""
     try:
         instance = locate_instance(config)
-        secret = read_secret(instance) if _may_run(instance) else None
-        port = find_running(instance, secret) if secret is not None else None
+        port = secret = None
+        if instance.app_lock.exists():  # else no app has ever run, and try_lock would create it
+            secret = read_secret(instance)
+            port = find_running(instance, secret) if secret is not None else None
+            if secret is None:
+                lock = try_lock(instance)
+                if lock is None:
+                    return fail(_key_missing(instance))
+                lock.release()
     except (InstanceError, OSError) as exc:
         return fail(f"{COMMAND}: {exc}")
     if port is None:
@@ -77,10 +85,11 @@ def print_url(config: str | None) -> int:
     return 0
 
 
-def _may_run(instance: Instance) -> bool:
-    """Whether an app of `instance` may run: a running app has created both its app.lock and its secret. Without
-    either none runs, and try_lock would create the lock (read_secret, which --quit and --url use, creates nothing)."""
-    return instance.app_lock.exists() and instance.secret_path.exists()
+def _key_missing(instance: Instance) -> str:
+    return (
+        f"{COMMAND}: an app of {instance.home} runs, but its key {instance.secret_path} is missing, so it cannot be "
+        "reached from here; quit it on its page or end its process"
+    )
 
 
 def wait_for_turn(
@@ -107,15 +116,15 @@ def wait_for_turn(
         time.sleep(interval)
 
 
-def stop_running(instance: Instance, secret: str, *, timeout: float = 15.0, interval: float = 0.2) -> str:
+def stop_running(instance: Instance, secret: str | None, *, timeout: float = 15.0, interval: float = 0.2) -> str:
     """Stop the app of `instance` and wait until it has stopped, for up to `timeout` seconds: "not running" when the
     instance's lock is free (no app of the instance runs, also one that ended meanwhile), "stopped" once the app has
     released it after it was asked to quit, "timeout" when neither happened in time. Each round tries the lock first;
     while it is held, once find_running proves that the app holds `secret` on the port of app.json, the app there is
     asked to quit (_request_quit), once; then it sleeps `interval`. Without that proof nothing is sent: an app.json
     may be left behind by a crash and name a port where another program listens by now, and a start that holds the
-    lock but does not answer yet is waited for. An app.lock that does not exist is "not running" (it is not
-    created); one that cannot be opened is an OSError."""
+    lock but does not answer yet is waited for, also while it has not made its secret yet (None). An app.lock that
+    does not exist is "not running" (it is not created); one that cannot be opened is an OSError."""
     if not instance.app_lock.exists():
         return "not running"
     deadline = time.monotonic() + timeout
@@ -126,7 +135,8 @@ def stop_running(instance: Instance, secret: str, *, timeout: float = 15.0, inte
             lock.release()
             return "stopped" if asked else "not running"
         if not asked:
-            port = find_running(instance, secret)
+            secret = secret or read_secret(instance)
+            port = find_running(instance, secret) if secret is not None else None
             if port is not None:
                 _request_quit(port, secret)
                 asked = True
