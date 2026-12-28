@@ -125,7 +125,7 @@ def _serve_locked(instance: Instance, secret: str, preferred: int, *, browser: b
         import flask        # noqa: F401  (only to check that the extra is installed)
         import waitress     # noqa: F401
     except ImportError:
-        return fail("spine-app needs the app extra: pip install 'spine[app]'", logged=True)
+        return fail("spine-app needs the app extra: pip install 'drthimble-spine[app]'", logged=True)
 
     # Only the holder of the lock chooses a port: two starts would both find the same one free,
     # and the second would fail to bind it.

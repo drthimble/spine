@@ -538,7 +538,7 @@ def test_main_without_the_extra_says_how_to_install(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(builtins, "__import__", without_flask)
     monkeypatch.setattr(launcher, "serve", _must_not_serve)
     assert launcher.main(["--config", str(config), "--no-browser"]) == 2
-    message = "spine-app needs the app extra: pip install 'spine[app]'"
+    message = "spine-app needs the app extra: pip install 'drthimble-spine[app]'"
     assert message in capsys.readouterr().err
     log = config.parent / "logs" / "app.log"
     assert f"ERROR spine_app.running: {message}" in log.read_text(encoding="utf-8")

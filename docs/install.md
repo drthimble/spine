@@ -51,7 +51,7 @@ committed: `--locked` installs exactly its versions and stops when it no longer 
 update the dependencies, run `uv lock --upgrade`, run the tests and commit `uv.lock`.
 
 `python -m spine_app` is the same as `spine-app`. Without the extra `app` the app stops with
-`spine-app needs the app extra: pip install 'spine[app]'` (rc 2); the command line runs without it.
+`spine-app needs the app extra: pip install 'drthimble-spine[app]'` (rc 2); the command line runs without it.
 
 **The tests:**
 
