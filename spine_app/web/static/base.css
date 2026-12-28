@@ -1,7 +1,7 @@
-/* The look both apps share, Spine's and Thalamus': this file is the same byte for byte in both
-   (spine_app/web/static/base.css in Spine, src/thalamus/interfaces/web/static/base.css in
-   Thalamus). Change both: Dr.Thimble refuses to build a zip while they differ. Each app's own
-   rules are in its app.css, which its pages load after this file.
+/* The look Spine, Thalamus and Colliculus share: this file is the same byte for byte in all three
+   (spine_app/web/static/ in Spine, src/thalamus/interfaces/web/static/ in Thalamus,
+   colliculus_app/web/static/ in Colliculus). Change all: Dr.Thimble refuses to build a zip while
+   they differ. Each app's own rules are in its app.css, which its pages load after this file.
    The look is that of Spine's draft (docs/superpowers/specs/2026-11-10-v2-mockups/
    frontend-entwurf.html, view 1) without its frames: the window fills the tab. System fonts
    only, no images from outside. Sections: tokens, base, frame (sidebar, main column, page head),
@@ -9,7 +9,7 @@
    the sidebar, narrow windows. */
 
 /* --- tokens ---------------------------------------------------------------------------------
-   Every colour of both apps is one of these tokens; no other rule, template or script names a
+   Every colour of the apps is one of these tokens; no other rule, template or script names a
    colour. Text on any background of the page (the window's, the sidebar's, a tile's, a chip's,
    a note's) has at least 4.5:1 contrast: --muted and --faint for secondary text, --link for
    links; --on-accent on --accent (a primary button, a badge) too. The focus ring (--focus) has
