@@ -71,7 +71,8 @@ protocol), `hindsight.py`, `radar.py`, `wiki.py`.
 
 **The wiki** (`wiki/`, behind `sink/wiki.py`): chat files (`chatfile.py`), a chat file's earlier
 versions (`versions.py`), topics and the topic model (`topics.py`, `state.py`), topic pages
-(`plan.py`, `pages.py`, `synth.py`, `pagefile.py`), the pages of people and agents and the link
+(`plan.py`, `pages.py`, `synth.py`, `pagefile.py`), the corrections that settle a contradiction
+(`corrections.py`), the pages of people and agents and the link
 checks (`sources.py`, `records.py`), the path of each topic page (`paths.py`), `README.md`, `INDEX.md`, the year lists and
 `review.md` (`report.py`), the language packs (`language.py`, the shipped ones in `lang/`), the
 the authors of a page and who owns a file (`authors.py`), the wiki's settings, `_meta/wiki.toml`
@@ -85,17 +86,24 @@ basket (`run.py`), the page index of the human pages and exact edits (`edits.py`
 tags and the page calls (`llm.py`), confirming and rejecting a proposal (`decide.py`, for
 `spine facts`), `prompts/`.
 
+**The companion apps** as the core uses them: `colliculus.py` (the user's answers, `colli
+corrections`), `programs.py` (where a companion's program is).
+
 **Shared helpers**: `messages.py` (the coded messages), `template.py`, `fsio.py`,
 `errtext.py`, `request.py` and `probe.py` (HTTP), `secret.py` (keys and tokens).
 
 **The local app** (`spine_app/`, the extra `app`; see [app.md](app.md))
 - `launcher.py`: `spine-app`; one app per instance, served by waitress on `127.0.0.1`.
-- `instance.py`: the instance folder (its `spine.toml`, `spine.db`, secrets, logs).
+- `instance.py`: the instance folder (its `spine.toml`, `spine.db`, secrets, logs); `running.py`:
+  finding and quitting an app that already runs. Both are the same files in Thalamus and
+  Colliculus; `names.py` holds what is Spine's own in them. `ssot_copies.py`: clears away what a
+  download or restore that ended early left.
 - `queries/`: reading the SSOT, the run log and the wiki's working copy, read-only.
 - `actions.py`: the jobs, each a sequence of `spine` commands run as child processes, one job at
   a time.
 - `config_edit.py`: writes `spine.toml` only after `load_config` accepted the result, keeping
-  its comments. `app_table.py`: the `[app]` table. `home_wiki.py`: sets up the home wiki.
+  its comments; `toml_file.py`: how such a file is changed and replaced, the same file in Thalamus
+  and Colliculus. `app_table.py`: the `[app]` table. `home_wiki.py`: sets up the home wiki.
   `thinking.py`: applies what `spine check --enrich` found.
 - `web/`: the Flask pages (one module per page, `settings/` for the four settings pages), the
   guards of a web app on `127.0.0.1` (`security.py`), the run panel (`run_panel.py`), the
@@ -127,9 +135,9 @@ tags and the page calls (`llm.py`), confirming and rejecting a proposal (`decide
   sink's connection and bank (`<connection>/<bank>`), a radar's bank, a wiki's repo. **Retry
   list**: the chats a sink looks at again on its next sync (failed, waiting, approved).
 - **Replay**: a sync from the start of the log (`--replay`).
-- **Enrichment**: the LLM's result for one chat: title, tags, topics, summary, decisions and
-  facts. It is **current** when made from the chat as it is now with the current
-  `ENRICH_VERSION`. **Non-LLM mode**: no `[enrich]`.
+- **Enrichment**: the LLM's result for one chat: title, tags, topics, summary, the user's
+  questions, decisions and facts. It is **current** when made from the chat as it is now with the
+  current `ENRICH_VERSION`. **Non-LLM mode**: no `[enrich]`.
 - **Tag**: a broad domain from the **tag list** (`tags.txt`, merged with the wikis' own
   lists). A sink's `tags` filter names tags. **Topic**: a path below a tag
   (`ai/hermes`); a wiki writes one **topic page** per topic it has promoted.
@@ -285,7 +293,8 @@ chat into a git repo. The home wiki renders it from the chat's enrichment; every
 copies the home wiki's file of the chat and, at the end of each run, brings its copies up to the
 home wiki's corrections. A chat file is written when it is missing or the chat changed, so hand
 edits stay. Where this instance builds the wiki's pages (the wiki's `_meta/wiki.toml`: `pages`
-and its `maintainer`), `finish` maps the chats' topic labels onto topics, writes the
+and its `maintainer`), `finish` takes over the user's answers from Colliculus as corrections (with
+`[app] colliculus`), maps the chats' topic labels onto topics, writes the
 topic pages (a list of links without an LLM where only people's pages flow in, else through
 the LLM, one call per page and run), then the index and `_meta/review.md`, and commits once. With a
 forge, every command that writes into the wiki pulls its branch first (a merge, never a rebase)

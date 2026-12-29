@@ -8,7 +8,7 @@ glows: one disc between four vertebral bodies, set as a slanted column. Mint (de
 
 Sister icons, drawn by the same rules: Thalamus (thalamus/icon/thalamus_day.py),
 Dr.Thimble (drthimble/icon/drthimble_day.py) and Colliculus
-(drthimble/icon/colliculus/colliculus_day.py).
+(colliculus/icon/colliculus_day.py).
 
     python3 icon/spine_day.py                                       # the app's copy (mint)
     python3 icon/spine_day.py spine-day-violet.svg violet           # the violet one

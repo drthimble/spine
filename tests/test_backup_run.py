@@ -797,7 +797,8 @@ def test_the_unzipped_db_is_removed_and_errors_name_the_zip(instance, capsys, mo
 
 def test_app_start_removes_an_unzipped_db_left_behind(tmp_path):
     pytest.importorskip("tomlkit")
-    from spine_app.instance import open_instance, remove_ssot_copies
+    from spine_app.instance import open_instance
+    from spine_app.ssot_copies import remove_ssot_copies
     inst = open_instance(None, home=tmp_path / "inst")
     inst.config_path.write_text('db = "spine.db"\n', encoding="utf-8")
     _ssot(inst.home / "spine.db")

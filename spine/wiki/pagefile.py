@@ -5,7 +5,8 @@ topic with only human pages, and the check of a rendered page. Nothing here writ
 calls the LLM.
 
 Page data cites its sources with markers like `[2026/hermes-c80d2500]`: a ref, the path of the
-chat file without `chats/` and `.md`, or `[@homelab/ports.md]`, the ref of a human or agent page
+chat file without `chats/` and `.md`, `[corrections/2026-12-27-shed]`, a correction
+(`_corrections/2026-12-27-shed.md`), or `[@homelab/ports.md]`, the ref of a human or agent page
 (spine.wiki.records). Rendering turns every run of markers into links named by the chat's date or
 the page's title; a human page cited by a list entry that quotes it word for word gets a ✓.
 Heading anchors are built as the wiki's forge builds them: as GitLab on GitLab, else as Forgejo
@@ -72,13 +73,16 @@ def render_wiki_schema(forge: str | None, keep: Sequence[str] = ()) -> str:
 # A chat's ref: the year, `/`, the name of the chat file without `.md` (chat_paths makes such
 # names).
 REF = r"\d{4}/[a-z0-9][a-z0-9-]*"
-# The ref of any source: a chat's or a human or agent page's (records.PAGE_REF).
-SOURCE_REF = rf"(?:{REF}|{PAGE_REF})"
+# A correction's ref: `corrections/` and the name of its file in `_corrections/` without `.md`.
+CORRECTION_REF = r"corrections/[A-Za-z0-9][A-Za-z0-9_.-]*"
+# The ref of any source: a chat's, a correction's or a human or agent page's (records.PAGE_REF).
+SOURCE_REF = rf"(?:{REF}|{CORRECTION_REF}|{PAGE_REF})"
 # A source marker in a text of the page data.
 CITE = re.compile(rf"\[({SOURCE_REF})\]")
 # A run of markers on one line, separated by nothing but blanks, with the blanks before it.
 _RUN = re.compile(rf"[ \t]*\[{SOURCE_REF}\](?:[ \t]*\[{SOURCE_REF}\])*")
 _CHAT_FILE = re.compile(rf"chats/({REF})\.md")
+_CORRECTION_FILE = re.compile(rf"_({CORRECTION_REF})\.md")
 # A date YYYY-MM-DD: `[0-9]`, since `\d` would take the digits of other scripts too.
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
@@ -200,7 +204,7 @@ class Link:
 class PageContext:
     """What a page shows besides its data: the topic's status from the model (`topic` or
     `dormant`), the parent topic, the `see_also` entries, related topics, subtopics, the record
-    of every chat source by ref, `slug`: the rule of the heading anchors, the forge's
+    of every chat source and correction by ref, `slug`: the rule of the heading anchors, the forge's
     (the forge class's slug; anchors.slug without a forge), `pages`: the human and agent
     pages of the topic by ref (records.page_ref), and `parent_topic`: the id of the parent
     topic (plan.page_parent), for the front matter."""
@@ -216,17 +220,24 @@ class PageContext:
 
 
 def ref_of(path: str) -> str:
-    """The ref of a chat file: `"chats/2026/x.md"` -> `"2026/x"`. Raises ValueError on a path
-    that is no chat file `chats/<year>/<name>.md` with a name like chat_paths makes."""
-    match = _CHAT_FILE.fullmatch(path)
+    """The ref of a chat file: `"chats/2026/x.md"` -> `"2026/x"`, or of a correction:
+    `"_corrections/x.md"` -> `"corrections/x"`. Raises ValueError on a path that is neither a
+    chat file `chats/<year>/<name>.md` with a name like chat_paths makes nor a correction with a
+    name CORRECTION_REF allows."""
+    match = _CHAT_FILE.fullmatch(path) or _CORRECTION_FILE.fullmatch(path)
     if match is None:
         raise ValueError(f"{path!r} is not a chat file chats/<year>/<name>.md")
     return match.group(1)
 
 
 def path_of(ref: str) -> str:
-    """The chat file of a ref, relative to the repo."""
-    return f"chats/{ref}.md"
+    """The file of a chat's or a correction's ref, relative to the repo."""
+    return f"_{ref}.md" if is_correction_ref(ref) else f"chats/{ref}.md"
+
+
+def is_correction_ref(ref: str) -> bool:
+    """Whether a source ref names a correction (CORRECTION_REF)."""
+    return ref.startswith("corrections/")
 
 
 def data_path(topic_id: str) -> str:
@@ -343,7 +354,8 @@ def render_page(data: PageData, ctx: PageContext, template: str, *, path: str) -
     "spine"` first; `tags` the topic; `parent` ctx.parent_topic; `updated` the newest date of
     its chats and pages), a blank line, then `template` filled in once, `$contents` last.
     Markers become links relative to the page's folder, a chat's named by its date, a page's by
-    its title (by the ref without a record); a marker of no source of `data`, or of a page
+    its title (by the ref without a record); a correction is linked as a chat, but
+    `$chat_count`, `$first` and `$last` count the chats alone; a marker of no source of `data`, or of a page
     outside the repo, stays plain text. A human page a list entry cites and quotes word for
     word gets ✓; `$checked` links every human page of `ctx.pages`. Lists are one line per entry,
     `—` when empty; the history newest first; three or more line ends become two, and the page
@@ -352,13 +364,14 @@ def render_page(data: PageData, ctx: PageContext, template: str, *, path: str) -
     content = data.content
     records = sorted(((ref, ctx.chats[ref]) for ref in data.sources if ref in ctx.chats),
                      key=lambda pair: (pair[1].chat_date, pair[1].chat_id))
-    days = [record.chat_date[:10] for _, record in records]
+    days = [record.chat_date[:10] for ref, record in records if not is_correction_ref(ref)]
+    source_days = [record.chat_date[:10] for _, record in records]
     page_days = [page.updated for ref in data.sources
                  if (page := ctx.pages.get(ref)) is not None and page.updated]
     front = {"author": SPINE, "topic_id": data.topic, "title": content.title,
              "description": content.description, "tags": [data.topic],
              "parent": ctx.parent_topic, "status": _STATUS.get(ctx.status, ctx.status),
-             "updated": max([*days, *page_days], default=None),
+             "updated": max([*source_days, *page_days], default=None),
              "synthesized": True, "sources": len(data.sources),
              "sources_since_regen": data.since_regen, "regenerated": data.regenerated,
              "regen_reason": data.reason}
@@ -397,7 +410,7 @@ def render_page(data: PageData, ctx: PageContext, template: str, *, path: str) -
         "title": one_line(content.title),
         "checked": " · ".join(checked) or NONE,
         "overview": cite(content.overview),
-        "chat_count": str(len(records)),
+        "chat_count": str(len(days)),
         "first": days[0] if days else NONE,
         "last": days[-1] if days else NONE,
         "related": " · ".join(related) or NONE,
@@ -735,7 +748,7 @@ def _page_target(ref: str) -> str | None:
 
 def _cite(ref: str, data: PageData, ctx: PageContext, at: str,
           said: Sequence[str] = ()) -> str:
-    """One cited source from the folder `at`: a chat by its date, a page by its title (each by
+    """One cited source from the folder `at`: a chat or a correction by its date, a page by its title (each by
     its ref without a record), a human page whose body quotes every one of `said` (quoted; at
     least one) with ✓ before it; plain text for a ref that is not a source of `data` or a page
     that may not be linked (_page_target)."""

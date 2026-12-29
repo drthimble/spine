@@ -1,20 +1,22 @@
-"""A stand-in for Thalamus' `thalamus app` in the app's tests. A test copies it into a folder of
-its own next to a launcher `thalamus` that runs it (tests/app_helpers.py, fake_thalamus); it keeps
-its state next to itself, in that folder:
+"""A stand-in for a companion app (`thalamus app`, `colli app`) in the app's tests. A test copies it
+into a folder of its own (fake_thalamus, fake_colliculus) next to a launcher that runs it
+(tests/app_helpers.py, the fixtures of these names); it keeps its state next to itself, in that
+folder:
 
 - `app --include PATH --no-browser`: writes running.json ({"url", "pid", "argv"}), adds a line
   to starts.log, prints "started", then sleeps until a file `quit` appears (at most LIFETIME
   seconds, so that no fake outlives a test run), removes running.json and `quit` and ends;
-  while one runs (running.json), it hands over as Thalamus does: adds a line to handovers.log,
+  while one runs (running.json), it hands over as the apps do: adds a line to handovers.log,
   prints "handed over", exit 0, and starts no second one;
 - `app --url`: prints the url of running.json, exit 0; exit 1 without running.json;
 - `app --quit`: creates `quit` and waits until running.json is gone, exit 0.
 
-The scenario file fake_thalamus.json (read on each call) may hold
-- "fail_start": true: the start prints "fake thalamus: cannot start" to stderr, exit 2;
+The scenario file scenario.json (read on each call) may hold
+- "fail_start": true: the start prints "<fake thalamus>: cannot start" (its folder's name) to stderr, exit 2;
 - "hang_url": true: `app --url` sleeps LIFETIME seconds;
 - "empty_url": true: `app --url` prints nothing, exit 0;
-- "fail_quit": true: `app --quit` prints "fake thalamus: cannot quit" to stderr, exit 2;
+- "prints_url": text: `app --url` prints this, exit 0;
+- "fail_quit": true: `app --quit` prints "<fake thalamus>: cannot quit" to stderr, exit 2;
 - "silent_fail_quit": true: `app --quit` prints nothing, exit 3.
 """
 import json
@@ -24,11 +26,12 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).absolute().parent
+NAME = HERE.name.replace("_", " ")
 LIFETIME = 120.0
 
 
 def main(argv: list[str]) -> int:
-    scenario_path = HERE / "fake_thalamus.json"
+    scenario_path = HERE / "scenario.json"
     scenario = json.loads(scenario_path.read_text(encoding="utf-8")) \
         if scenario_path.exists() else {}
     running = HERE / "running.json"
@@ -38,13 +41,16 @@ def main(argv: list[str]) -> int:
             time.sleep(LIFETIME)
         if scenario.get("empty_url"):
             return 0
+        if "prints_url" in scenario:
+            print(scenario["prints_url"])
+            return 0
         if not running.exists():
             return 1
         print(json.loads(running.read_text(encoding="utf-8"))["url"])
         return 0
     if argv == ["app", "--quit"]:
         if scenario.get("fail_quit"):
-            print("fake thalamus: cannot quit", file=sys.stderr)
+            print(f"{NAME}: cannot quit", file=sys.stderr)
             return 2
         if scenario.get("silent_fail_quit"):
             return 3
@@ -55,7 +61,7 @@ def main(argv: list[str]) -> int:
         return 0
     if argv[:2] == ["app", "--include"] and argv[3:] == ["--no-browser"]:
         if scenario.get("fail_start"):
-            print("fake thalamus: cannot start", file=sys.stderr)
+            print(f"{NAME}: cannot start", file=sys.stderr)
             return 2
         if running.exists():
             with (HERE / "handovers.log").open("a", encoding="utf-8") as handovers:
@@ -76,7 +82,7 @@ def main(argv: list[str]) -> int:
         running.unlink()
         quit_file.unlink(missing_ok=True)
         return 0
-    print(f"fake thalamus: unexpected arguments {argv}", file=sys.stderr)
+    print(f"{NAME}: unexpected arguments {argv}", file=sys.stderr)
     return 2
 
 

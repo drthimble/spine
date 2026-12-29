@@ -12,5 +12,5 @@ you in the changelog if you want.
 
 ## Supported versions
 
-Only the latest release gets security fixes. Thalamus, Spine and Dr.Thimble are released
-together, so a fix in one of them comes with a new Dr.Thimble build.
+Only the latest release gets security fixes. A fix in Spine, Thalamus or Colliculus
+comes with a new Dr.Thimble build.

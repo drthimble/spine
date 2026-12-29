@@ -14,9 +14,9 @@ from spine.messages import messages_of
 from spine_app.app_table import (DEFAULT_ENRICH_BATCH, DEFAULT_SUMMARY_VERSIONS, AppSettings,
                                  read_app_settings)
 from spine_app.i18n import KeyedText
-from spine_app.instance import (MINIMAL_CONFIG, Instance, InstanceError, default_home,
-                                load_or_create_secret, locate_instance, open_instance,
-                                read_secret, try_lock)
+from spine_app.instance import (Instance, InstanceError, default_home, load_or_create_secret,
+                                locate_instance, open_instance, read_secret, try_lock)
+from spine_app.names import MINIMAL_CONFIG
 
 PORT_MESSAGE = "[app] port must be an integer from 1024 to 65535"
 ROOT = Path(__file__).resolve().parent.parent
@@ -222,8 +222,9 @@ BATCH_MESSAGE = "[app] enrich_batch must be an integer from 1 to 10000"
 def _fallback(config) -> str:
     """The error of read_app_settings for `config`, which falls back to the defaults."""
     settings = read_app_settings(config)
-    assert (settings.port, settings.enrich_batch, settings.summary_versions, settings.thalamus) \
-        == (47117, DEFAULT_ENRICH_BATCH, DEFAULT_SUMMARY_VERSIONS, False)
+    assert (settings.port, settings.enrich_batch, settings.summary_versions, settings.thalamus,
+            settings.colliculus) \
+        == (47117, DEFAULT_ENRICH_BATCH, DEFAULT_SUMMARY_VERSIONS, False, False)
     assert settings.error is not None
     return settings.error
 
@@ -237,7 +238,8 @@ def test_read_app_settings_falls_back_with_error(tmp_path):
     assert _fallback(config).startswith(f"invalid TOML in {config}: ")
     config.write_text("[app]\nfoo = 1\n", encoding="utf-8")
     assert _fallback(config) \
-        == "[app]: unknown key(s): foo; valid: enrich_batch, port, summary_versions, thalamus"
+        == ("[app]: unknown key(s): foo; valid: colliculus, enrich_batch, port, summary_versions, "
+            "thalamus")
     config.write_text("app = 5\n", encoding="utf-8")
     assert _fallback(config) == "[app] must be a table"
     # A spine.toml that cannot be read (here a folder) as well, naming the path.
@@ -266,7 +268,9 @@ def test_read_app_settings_errors_carry_their_codes_or_keys(tmp_path):
             ("[app]\nsummary_versions = 0\n", "config.integer_from_to",
              {"where": "[app]", "key": "summary_versions", "low": "1", "high": "100"}),
             ("[app]\nthalamus = 1\n", "config.not_a_boolean",
-             {"where": "[app]", "key": "thalamus"})):
+             {"where": "[app]", "key": "thalamus"}),
+            ("[app]\ncolliculus = 1\n", "config.not_a_boolean",
+             {"where": "[app]", "key": "colliculus"})):
         config.write_text(text, encoding="utf-8")
         assert [(m.code, m.params) for m in messages_of(_fallback(config))] == [(code, params)]
 
@@ -351,3 +355,32 @@ def test_read_app_settings(tmp_path):
     # A top-level key written below [app] lands in that table: it is unknown there, not ignored.
     config.write_text('[app]\nport = 8123\ndb = "spine.db"\n', encoding="utf-8")
     assert _fallback(config).startswith("[app]: unknown key(s): db; ")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_what_the_app_creates_is_the_users_alone(tmp_path):
+    inst = open_instance(None, home=tmp_path / "home")
+    chosen = tmp_path / "chosen"
+    chosen.mkdir(mode=0o755)
+    (chosen / "spine.toml").write_text("", encoding="utf-8")
+    other = open_instance(str(chosen / "spine.toml"))
+    folders = [inst.home, *(p for i in (inst, other) for p in i.home.iterdir() if p.is_dir())]
+    assert {stat.S_IMODE(p.stat().st_mode) for p in folders} == {0o700}
+    assert stat.S_IMODE(chosen.stat().st_mode) == 0o755  # the user's own folder
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_an_instance_of_an_earlier_version_is_made_private(tmp_path):
+    """What is the app's own; a wiki in the folder may be shared on purpose, and the folder of --config is the
+    user's."""
+    for home, config in ((tmp_path / "home", None), (tmp_path / "chosen", "spine.toml")):
+        for folder in ("secrets", "logs", "wikis"):
+            (home / folder).mkdir(parents=True)
+        for file in ("spine.toml", "spine.db", "spine.db-wal"):
+            (home / file).write_text("", encoding="utf-8")
+        for path in (home, *home.iterdir()):
+            path.chmod(0o755 if path.is_dir() else 0o644)
+        open_instance(None if config is None else str(home / config), home=home if config is None else None)
+        private = {p.name for p in home.iterdir() if stat.S_IMODE(p.stat().st_mode) & 0o077 == 0} - {"data"}
+        expected = {"secrets", "logs", "spine.db", "spine.db-wal"} if config is None else set()
+        assert private == expected and stat.S_IMODE(home.stat().st_mode) == 0o755

@@ -26,8 +26,8 @@ the optional extra `app`. For what the core does, see [the README](../README.md)
 ## Installing
 
 Most users install Spine with [Dr.Thimble](https://github.com/drthimble/drthimble), the
-package that installs Spine and Thalamus (which gives Claude Desktop and Claude Code access to
-the wikis and banks) together, makes the shortcut **Dr.Thimble** and starts Spine; from then on,
+package that installs Spine, Thalamus (which gives Claude Desktop and Claude Code access to
+the wikis and banks) and Colliculus (which finds questions worth talking about) together, makes the shortcut **Dr.Thimble** and starts Spine; from then on,
 that shortcut starts Spine. Its README says how to install, update and uninstall. What the
 package expects of Spine (the commands `spine` and `spine-app`, `spine-app --quit`, the extra
 `app`) is in its [docs/contract.md](https://github.com/drthimble/drthimble/blob/main/docs/contract.md):
@@ -69,23 +69,28 @@ that folder.
 - **With `--config PATH`** the folder of that `spine.toml` is the instance, so the app shows the
   data the CLI works on with the same `--config`. A path that is no file stops the app (rc 2).
 
+The folder of your user, `secrets/`, `logs/` and the database are created so that only your own user
+account can read them (macOS, Linux). In that folder each start also takes the rights of others from
+the database, `logs/`, `secrets/` and the archive in `knowledge/`; the wikis keep theirs, since you may
+share one on purpose. In a folder you chose with `--config`, what is there already keeps its rights.
+
 The app reads its own settings from the `[app]` table of `spine.toml`: `port` (default 47117),
 `enrich_batch`, the chats one click on **Update now** summarizes (default 25), and
 `summary_versions`, the earlier versions of a summary a chat's page lists at most (1 to 100,
-default 10; the home wiki's git history holds the older ones), and `thalamus`, whether the app
-starts Thalamus with itself (default off; the switch on the settings' page
-[Data & instance](app-settings.md#data--instance) sets it); see `spine.toml.example`. If
+default 10; the home wiki's git history holds the older ones), and `thalamus` and `colliculus`,
+whether the app starts that companion app with itself (default off; the switches on the settings'
+page [Data & instance](app-settings.md#data--instance) set them); see `spine.toml.example`. If
 another program holds the port, the app takes a free one and says so.
 Once it serves, it prints `spine-app: http://127.0.0.1:<port>` and opens the browser. With
-`thalamus` on, it also starts Thalamus with its `spine.toml` included (one that runs already takes
-the include over), without waiting for it; a Thalamus that does not start, or is not installed,
-stops nothing and goes into `logs/app.log`.
+`thalamus` or `colliculus` on, it also starts that app with its `spine.toml` included (one that
+runs already takes the include over), without waiting for it; one that does not start, or is not
+installed, stops nothing and goes into `logs/app.log`.
 
 A `spine.toml` the app cannot use (unreadable, no valid TOML, an unusable `[app]`) does not stop
 the start: the app starts with the default `[app]` settings and the pages show what is wrong, so
-you can repair the file while the app runs. Until `[app]` is repaired, its switch `thalamus` acts
-as off: the app does not start Thalamus, and the overview's card **Companion apps** and the
-sidebar's **Thalamus ↗** are missing.
+you can repair the file while the app runs. Until `[app]` is repaired, its switches `thalamus` and
+`colliculus` act as off: the app starts neither, and the overview's card **Companion apps** and
+the sidebar's **Thalamus ↗** and **Colliculus ↗** are missing.
 
 Once `spine.toml` has `[enrich]`, the app sets up the home wiki, the home of the summaries,
 whenever it starts (and when the language model is saved): see [the wiki](wiki.md). If that
@@ -118,9 +123,9 @@ The main labels:
 
 | English | German |
 |---|---|
-| Overview · Approvals · Unconfirmed facts · Chats · Settings · Thalamus ↗ · Quit | Übersicht · Freigaben · Unbestätigte Fakten · Chats · Einstellungen · Thalamus ↗ · Beenden |
+| Overview · Approvals · Unconfirmed facts · Chats · Settings · Thalamus ↗ · Colliculus ↗ · Quit | Übersicht · Freigaben · Unbestätigte Fakten · Chats · Einstellungen · Thalamus ↗ · Colliculus ↗ · Beenden |
 | Settings' pages: Sources · Processing · Sinks · Data & instance | Eingang · Verarbeitung · Ziele · Daten & Instanz |
-| Cards: Sources, Archive raw data · Tags, Language model · Author, Wiki, Hindsight · Backup, Thalamus, Instance | Quellen, Rohdaten archivieren · Tags, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Thalamus, Instanz |
+| Cards: Sources, Archive raw data · Tags, Language model · Author, Wiki, Hindsight · Backup, Thalamus, Colliculus, Instance | Quellen, Rohdaten archivieren · Tags, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Thalamus, Colliculus, Instanz |
 | Update now · Cancel · Output · Copy | Jetzt aktualisieren · Abbrechen · Ausgabe · Kopieren |
 | Check · Create working copy · Save · Edit · Remove | Prüfen · Arbeitskopie anlegen · Speichern · Ändern · Entfernen |
 | Language model: Advanced (sampling: temperature, top_p, …) · server default | Sprachmodell: Erweitert · Standard des Servers |
@@ -129,7 +134,7 @@ The main labels:
 | View · Approve · Reject · Approve selected · Reject selected | Ansehen · Freigeben · Ablehnen · Ausgewählte freigeben · Ausgewählte ablehnen |
 | Delete selected … · Delete … · Delete permanently | Ausgewählte löschen … · Löschen … · Endgültig löschen |
 | Download · Upload · Restore · Restore now | Herunterladen · Hochladen · Wiederherstellen · Endgültig wiederherstellen |
-| Overview card Companion apps: Thalamus: MCP server for your agents' memory · Open ↗ · Start · Stop | Karte Begleit-Apps: Thalamus: MCP-Server für das Gedächtnis deiner Agenten · Öffnen ↗ · Starten · Stoppen |
+| Overview card Companion apps: Thalamus: MCP server for your agents' memory, Colliculus: questions worth talking about · Open ↗ · Start · Stop | Karte Begleit-Apps: Thalamus: MCP-Server für das Gedächtnis deiner Agenten, Colliculus: Fragen, über die es sich zu sprechen lohnt · Öffnen ↗ · Starten · Stoppen |
 | A chat's state: new · changed · approved · rejected | neu · geändert · freigegeben · abgelehnt |
 
 ## Quitting, and starting again
@@ -146,20 +151,22 @@ quit** does, on every system. Ending the app in the Task Manager, or a crash, en
 command it was running may then run on without it.
 
 A second start of the same instance starts no second server: it opens the browser on the
-running app and ends (`spine-app is already running: …`). `spine-app --quit` ends with
+running app and ends (`spine-app is already running: …`), or with rc 2 after three seconds when that
+one's key is gone. `spine-app --quit` ends with
 `spine-app stopped` or `spine-app is not running` (rc 0), or rc 2 when the app did not stop
-within 20 s. During a restore the app quits only once the restore is done, so `--quit` may
+within 20 s, or cannot be reached because its key `secrets/app.secret` is gone while it runs (quit it
+on its page then). During a restore the app quits only once the restore is done, so `--quit` may
 report rc 2 although the app quits a little later. Dr.Thimble's installer uses it before an
 update or uninstall.
 
 `spine-app --url` prints the start URL of the running app (rc 0): the address with its key, which
 lets a browser in, so it goes to stdout only and never into the log. When no app of the instance
-runs it prints `spine-app is not running` to stderr and nothing to stdout (rc 1); rc 2 as for
-`--quit`. Like `--quit` it creates nothing. Thalamus calls it, with `--config` of the `spine.toml`
-it includes, when **Spine** in its sidebar is clicked, and opens the URL; its overview's card
-**Companion apps** asks it as well. That card also starts Spine, with
+runs it prints `spine-app is not running` to stderr and nothing to stdout (rc 1); rc 2 when one runs
+whose key is gone. Like `--quit` it creates nothing. Thalamus and Colliculus call it, with `--config` of the
+`spine.toml` they include, when **Spine** in their sidebar is clicked, and open the URL; their
+overview's card **Companion apps** asks it as well. That card also starts Spine, with
 `spine-app --config <spine.toml> --no-browser`, detached: a start while the app of the instance
-runs already starts no second server, opens nothing and ends with rc 0. Thalamus never calls
+runs already starts no second server, opens nothing and ends with rc 0. Neither ever calls
 `spine-app --quit`. `--no-browser`, `--quit` and `--url` exclude each other.
 
 ## Protection
@@ -177,7 +184,7 @@ request** and changes nothing. To renew the secret, quit the app and delete
 
 The app logs into `logs/app.log` of the instance (rotated at 1 MB, three old files kept): its
 address, a port it had to change, its stop, why a start failed, a `spine.toml` it started
-despite, a Thalamus it could not start, and its errors. It never holds the secret, and requests
+despite, a companion app it could not start, and its errors. It never holds the secret, and requests
 are not logged. Each run's output is in its own file under `logs/` ([Update now](app-daily-work.md#update-now)).
 
 ## What the app leaves to the CLI

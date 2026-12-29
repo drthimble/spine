@@ -27,6 +27,22 @@ $topics
   in the previous summary's wording (in $language); add what is new; where it differs from
   your own reading, follow it unless the chat clearly contradicts it. Its headings and lists
   are the chat file's layout: summary stays prose, every field follows these rules.
+- user_questions: what the user wanted to know in this chat, at most three, the most lasting
+  first. Most chats have one, many have none: [] is a fine answer. Test each: would the user
+  still ask this in half a year, in another chat? If not, leave it out.
+  - Write the lasting question behind the case, in one short sentence in $language that is
+    understood without the chat, close to the user's own words. A comparison of two products, or
+    a look at one new product, usually asks whether there is something better by now: "Is drill X
+    better than drill Y?" and "What can the new drill Z do?" both become "Is there a better
+    cordless drill for me by now?". Name a product only if the user has it or waits for it.
+  - Leave out how something is operated, set up or repaired ("How do I create a zip file?", "Why
+    does the build fail?", "What does this line of output mean?"), work orders, details of an
+    implementation, and what only the assistant asked.
+- open_questions: what this chat leaves open for the user, each as one sentence that is
+  understood without the chat: a recommendation the user neither took up nor declined, a choice
+  made only for now and what it waits for, a question nobody answered. Leave out the next steps
+  of work that is simply going on. A recommendation the user did not react to is never a
+  decision. An empty list is a fine answer.
 - decisions, state_changes, rejected: only what the user decided, confirmed or rejected.
   supersedes names the earlier decision this one replaces, or is null.
 - The topic of every entry in decisions, state_changes, rejected and hard_facts is one of this

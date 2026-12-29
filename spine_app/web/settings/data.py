@@ -1,6 +1,7 @@
 """The settings' page Data & instance: the Backup card, which downloads a backup zip of the parts
-ticked (the database, the home wiki, the configuration) and restores one, the Thalamus card, whose
-switch ([app] thalamus) starts Thalamus with the app (save_thalamus), and the Instance card:
+ticked (the database, the home wiki, the configuration) and restores one, a card per
+companion app (spine_app.companions), whose switch in [app] starts it with Spine (save_companion),
+and the Instance card:
 Spine's version (spine_app.version) and where the instance keeps its files (page_context): its
 folder, spine.toml, the SSOT and the logs, shown here once.
 
@@ -8,7 +9,7 @@ folder, spine.toml, the SSOT and the logs, shown here once.
 below the instance's backup_dir, waited for in the request (actions.run_spine, BACKUP_TIMEOUT:
 one SQLite copy of a local file and the text files of the wiki and the config), and the page
 sends that file as spine-<date>.zip and removes it once the response is closed; copies an app
-left (it ended mid-download) go when the app starts (instance.remove_ssot_copies). Without a
+left (it ended mid-download) go when the app starts (ssot_copies). Without a
 tick nothing runs (NO_PART); the tick of the home wiki is greyed with the core's reason when the
 instance has none to save (page_context, spine.backup_wiki.backup_home). The core's refusal
 stands at the card (422).
@@ -26,7 +27,7 @@ here, say) stands on the preview's page with the ticks and without "Restore now"
 can be unticked. The uploaded zip may hold an old SSOT in full, chats deleted since included:
 the job, a refusal at the card and the preview's "Cancel" (cancel_restore) remove it, and the
 app's start removes restore_dir (an upload left without either, a confirmation refused while a
-job ran, say) and the copy a killed restore left beside the SSOT (instance.remove_ssot_copies).
+job ran, say) and the copy a killed restore left beside the SSOT (ssot_copies).
 Upload, update, confirmation and "Cancel" are refused while a job runs (it may be the restore
 reading the file) or another short action holds the runner. An upload above MAX_CONTENT_LENGTH
 says so at this card (settings.too_large).
@@ -51,18 +52,18 @@ from spine.config import Config
 from spine.errtext import os_reason
 from spine.messages import Message, coded_text
 from spine.wiki.git import WikiRepoError
-from spine_app import thalamus
 from spine_app.actions import Busy, restore_plan, run_spine
 from spine_app.app_table import read_app_settings
+from spine_app.companions import COMPANIONS, companion_of
 from spine_app.config_edit import app_table
 from spine_app.i18n import text_key
 from spine_app.queries.ssot import load_checked
 from spine_app.version import installed_version, split_version
+from spine_app.web.companion_switch import COMPANION_ROUTE, switch
 from spine_app.web.language import core_text, question_preview, run_refusal, t
 from spine_app.web.run_panel import busy_code, job_error, start_job
 from spine_app.web.settings import NO_FILE, _edit, render, saved, upload_limit
 from spine_app.web.state import app_state
-from spine_app.web.thalamus_switch import switch_thalamus
 
 bp = flask.Blueprint("data", __name__)
 
@@ -77,14 +78,14 @@ RESTORE_TIMEOUT = 120
 RESTORE_TITLE = text_key("settings.data.restore")
 # A download, an updated preview or a restore without a tick.
 NO_PART = text_key("settings.restore.no_part")
-# Thalamus is not installed (the overview's card says so too).
-THALAMUS_NOT_INSTALLED = text_key("thalamus.not_installed")
-# The card's heading over Thalamus' output when a start or stop failed (the switch is saved).
-THALAMUS_NOT_STARTED = text_key("settings.thalamus.not_started")
-THALAMUS_NOT_STOPPED = text_key("settings.thalamus.not_stopped")
-# The card's confirmation (settings.DONE) by what switch_thalamus did.
-THALAMUS_DONE = {"not_installed": "saved", "running": "started", "stopped": "stopped",
-                 "not_running": "not_running"}
+# A companion app is not installed (its row on the overview says so too).
+NOT_INSTALLED = text_key("apps.not_installed")
+# The heading over the app's output when a start or stop failed (the switch is saved).
+NOT_STARTED = text_key("settings.apps.not_started")
+NOT_STOPPED = text_key("settings.apps.not_stopped")
+# The card's confirmation (settings.DONE) by what companion_switch.switch did.
+SWITCH_DONE = {"not_installed": "saved", "running": "started", "stopped": "stopped",
+               "not_running": "not_running"}
 
 
 @bp.get("/settings/data")
@@ -98,19 +99,19 @@ def page_context() -> dict:
     also when run from the source code), its folder, its spine.toml, its SSOT (None while the
     core rejects spine.toml: its `db` cannot be known) and its logs folder; the upload limit
     of a backup to restore; why the Backup card's tick of the home wiki is greyed
-    (_no_wiki_part), None when it is not; and the Thalamus card's switch (`thalamus_on`,
-    [app] thalamus: off while [app] is unusable) and whether Thalamus is installed
-    (`thalamus_installed`)."""
+    (_no_wiki_part), None when it is not; and per companion app (`companions`) whether its
+    switch in [app] is on (off while [app] is unusable) and whether it is installed."""
     instance = app_state().instance
     cfg, _ = load_checked(instance.config_path)
+    settings = read_app_settings(instance.config_path)
     version = installed_version()
     spine_release, spine_build = (None, None) if version is None else split_version(version)
     return dict(spine_release=spine_release, spine_build=spine_build,
                 upload_limit=upload_limit(), instance_home=instance.home,
                 db_path=None if cfg is None else Path(cfg.db),
                 logs_dir=instance.logs_dir, no_wiki_part=_no_wiki_part(cfg),
-                thalamus_on=read_app_settings(instance.config_path).thalamus,
-                thalamus_installed=thalamus.find_thalamus() is not None)
+                companions=[{"app": app, "on": getattr(settings, app.key),
+                             "installed": app.find() is not None} for app in COMPANIONS])
 
 
 def _no_wiki_part(cfg: Config | None) -> str | None:
@@ -126,36 +127,36 @@ def _no_wiki_part(cfg: Config | None) -> str | None:
     return None if why is None else core_text(coded_text(why))
 
 
-@bp.post("/settings/thalamus")
-def save_thalamus():
-    """The Thalamus switch (`on`, sent only while ticked): on, [app] thalamus = true is written
-    and Thalamus started (a running one takes spine.toml over); off, the key goes (and [app]
-    with it when nothing else is left in it) and a running Thalamus is stopped
-    (switch_thalamus). The confirmation says which, and that none was stopped when none runs or
-    answers. A start or stop that fails leaves the switch saved (the next start of the app tries
-    again) and shows Thalamus' output at the card under its heading (422). Switching on without
-    Thalamus installed is refused at the card (the card greys the box then); switching off works
-    without it."""
+@bp.post(f"/settings/{COMPANION_ROUTE}")
+def save_companion(key: str):
+    """The switch of a companion app (`on`, sent only while ticked): on, [app] <key> = true is
+    written and the app started (a running one takes spine.toml over); off, the key goes (and [app]
+    with it when nothing else is left in it) and a running app is stopped (companion_switch). The
+    confirmation says which, and that none was stopped when none runs or answers. A start or stop
+    that fails leaves the switch saved (the next start of Spine tries again) and shows the app's
+    output at the card under its heading (422). Switching on without the app installed is refused
+    at the card (the card greys the box then); switching off works without it."""
+    companion = companion_of(key)
     on = "on" in flask.request.form
-    if on and thalamus.find_thalamus() is None:
-        return render(422, "thalamus", t(THALAMUS_NOT_INSTALLED))
+    if on and companion.find() is None:
+        return render(422, key, t(NOT_INSTALLED, name=companion.title))
 
     def change(doc) -> None:
         app = app_table(doc, create=on)
         if on:
-            app["thalamus"] = True
+            app[key] = True
         elif app is not None:
-            app.pop("thalamus", None)
+            app.pop(key, None)
             if not app:
                 del doc["app"]
 
-    refused = _edit("thalamus", change, {})
+    refused = _edit(key, change, {})
     if refused is not None:
         return refused
-    switched = switch_thalamus(on, THALAMUS_NOT_STARTED, THALAMUS_NOT_STOPPED)
+    switched = switch(companion, on, NOT_STARTED, NOT_STOPPED)
     if switched.error:
-        return render(422, "thalamus", switched.error)
-    return saved("thalamus", THALAMUS_DONE[switched.outcome])
+        return render(422, key, switched.error)
+    return saved(key, SWITCH_DONE[switched.outcome])
 
 
 @bp.post("/settings/backup")

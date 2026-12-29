@@ -21,10 +21,12 @@ vocabulary the wikis give the enrichment. Topic pages and language packs are in
 │   ├── paths.toml          # where each topic page lies, generated
 │   ├── candidates.md       # the candidates with few chats, linked from INDEX.md, generated
 │   ├── review.md           # the review view, generated
+│   ├── set-aside.json      # what a dismissal must leave on a page, only where needed, generated
 │   └── pages/<topic>.json  # the content and the sources of each generated page
 ├── <folder>/<topic>-<suffix>.md   # a generated topic page, in a free folder, found by its head
 ├── _templates/<name>.md    # by hand, optional: templates for human pages
 ├── _facts/<author>.json    # the facts each author shares, one file per author (accepts facts)
+├── _corrections/<name>.md  # short notes that settle a contradiction, by hand or from Colliculus
 ├── <your pages>.md         # any path outside chats/ and the _ folders: by hand, never touched
 └── chats/<year>/
     ├── README.md           # the chats of the year, generated
@@ -32,7 +34,7 @@ vocabulary the wikis give the enrichment. Topic pages and language packs are in
 ```
 
 Only two folders are fixed: `chats/<year>/` and the `_` area (`_meta/`, `_templates/`,
-`_facts/`); with the files `README.md`, `INDEX.md`, `SCHEMA.md` and `wiki-schema.toml` at the
+`_facts/`, `_corrections/`); with the files `README.md`, `INDEX.md`, `SCHEMA.md` and `wiki-schema.toml` at the
 root. Every other page lies in a folder as you need it, topic pages too (see
 [Where a page lies](wiki-pages.md#topic-pages)). Every wiki has a `_meta/wiki.toml` with a valid
 maintainer: without one no sink runs. A wiki whose pages this instance does not build (see its
@@ -180,9 +182,10 @@ the next one.
 
 - **What spine commits:** the chat files that are its own (`chats/**/*.md`, not an adopted one),
   its topic pages at their path from `_meta/paths.toml` (a file that is gone or its own, never
-  an adopted page), `_meta/pages/**/*.json`, `_meta/paths.toml`, `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`,
+  an adopted page), `_meta/pages/**/*.json`, `_meta/paths.toml`, `_meta/set-aside.json`, `README.md`, `INDEX.md`, `SCHEMA.md`, `wiki-schema.toml`,
   `_meta/mapping.toml`,
-  `_meta/candidates.md`, `_meta/review.md` and the author's facts file `_facts/<author>.json`;
+  `_meta/candidates.md`, `_meta/review.md`, the author's facts file `_facts/<author>.json` and the
+  [corrections](wiki-pages.md#corrections) it wrote or gave another topic;
   `_meta/wiki.toml` is committed alone by `spine wiki init` and
   `spine wiki settings`. Never `topics.toml`, `tags.txt`, `_templates/` or a human page, even when you staged them
   (commit those yourself), and no other file. These names are case-sensitive for git: a folder
@@ -205,8 +208,8 @@ the next one.
   - `anchors`, the rule by which Thalamus builds heading anchors when it checks links:
     `"gitlab"` for a wiki whose connection names `forge = "gitlab"`, else `"forgejo"` (a local
     wiki too), the same rule spine builds its own links with;
-  - `ignore`: `_meta/**`, `_templates/**`, `_facts/**` and `SCHEMA.md` are not checked (your
-    pages are). `README.md` and `INDEX.md`
+  - `ignore`: `_meta/**`, `_templates/**`, `_facts/**`, `_corrections/**` and `SCHEMA.md` are not
+    checked (your pages are). `README.md` and `INDEX.md`
     are checked as index pages (no front matter needed). Spine reads `ignore` back, does not
     read the matching files as pages and keeps globs you added when it writes the file; it is
     the one line of the file you maintain.
@@ -359,7 +362,9 @@ section shows at most `review_limit` lines, except "Unreadable chat files", "Unr
   waiting for a chat file that cannot be read);
 - **Page problems**: page data that cannot be read, a `see_also` entry that leads
   nowhere, a chat file under a name that is no chat file, a tag that is no topic path, `tags`
-  that is no list, and a `regen` on a topic that is a list of links.
+  that is no list, a correction that cannot be used, is dated ahead, has no `author`, whose topic
+  has no page or that a page cites though git does not have it,
+  and a `regen` on a topic that is a list of links.
 
 With a forge, review.md links the forge: every unreadable chat file, unreadable page, copy and page without author to the forge's editor
 (✎), a broken link's page too,

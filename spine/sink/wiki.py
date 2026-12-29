@@ -1,7 +1,8 @@
 """The wiki sink (v2-wiki-team-app-design §5.5): a thin adapter over spine/wiki. Per delivered chat
 it writes the chat file into a local git repo; at the end of every run it maps the topic labels to
 topics, runs the page step (pages.update_pages: the page of every promoted or tagged topic
-folded, rebuilt or split through the LLM, or a list of links), writes the index, the year lists, `_meta/mapping.toml`, `_meta/candidates.md`, `_meta/review.md`,
+folded, rebuilt or split through the LLM, or a list of links), writes the index, the year lists,
+`_meta/mapping.toml`, `_meta/candidates.md`, `_meta/review.md`,
 `SCHEMA.md` and `wiki-schema.toml`, and commits once. `regenerate` rebuilds pages on request,
 `relabel` gives the chat files the labels of their enrichment, `rewrite` writes them anew from it,
 and `delete` removes a chat's file.
@@ -22,18 +23,21 @@ now; the entries of chats this instance does not know (another instance of the a
 the instance that decides the wiki's facts (its maintainer) every run then reads all authors'
 files and reconciles the basket (spine/facts/run.py): proposals for the human pages, nothing
 written to the wiki.
+A run that builds the pages first takes over what the user answered in Colliculus, as corrections
+(`_corrections/`, spine/wiki/corrections.py).
 The walkthrough is docs/wiki.md."""
 from __future__ import annotations
 
 import os
 import re
 import sqlite3
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import closing
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
+from spine.colliculus import ColliculusError
 from spine.enrich.store import Enrichment, enriched_before, is_current
 from spine.errtext import os_reason
 from spine.facts.candidates import candidates_of
@@ -52,6 +56,8 @@ from spine.wiki.chatfile import (READ_ERRORS, ChatFile, ChatNotDeliverable, Chat
                                  chat_head, chat_labels, chat_paths, home_chat_file, is_theirs,
                                  keep_split_labels, not_deliverable, relabel_chats,
                                  render_chat_file, rewrite_topics, scan_chats)
+from spine.wiki.corrections import (Answer, deleted_files, own_files, take_answers,
+                                     untracked_files)
 from spine.wiki.frontmatter import front_matter_end, parse_front_matter
 from spine.wiki.git import Author, WikiRepoError
 from spine.wiki.pagefile import SCHEMA_MD, render_wiki_schema
@@ -116,7 +122,10 @@ class WikiSink:
       every run writes the author's facts file `_facts/<author>.json` first
       (_share_facts), and with the setup's `client` and `db` (this instance decides the facts)
       every finish runs the basket (_facts_step). Every commit takes the facts file along;
-      `delete` takes a deleted chat's facts out of it."""
+      `delete` takes a deleted chat's facts out of it.
+    - `answers()` (colliculus.read_answers; None: nobody is asked): the user's answers to
+      contradictions by the name of their wiki, asked once by every run that builds the pages
+      (_take_answers)."""
     enrichment = "required"
 
     def __init__(self, repo: str | Path, *,
@@ -127,9 +136,11 @@ class WikiSink:
                  home: str | Path | None = None, author: str,
                  commit_author: Author | None = None, name: str = "wiki",
                  forge: str | None = None, accepts_chats: bool = True,
-                 facts: FactsSetup | None = None) -> None:
+                 facts: FactsSetup | None = None,
+                 answers: Callable[[], Mapping[str, Sequence[Answer]]] | None = None) -> None:
         self.repo = Path(repo)
         self.facts = facts
+        self._answers = answers
         # The gate's verdict on a chat (use_gate); None: the facts file is not written. And
         # whether this instance knows a chat (its SSOT): the others' entries stay in the file.
         self._verdict: Callable[[str], Verdict] | None = None
@@ -492,12 +503,16 @@ class WikiSink:
 
     def _finish(self, force: Collection[str] | object) -> dict:
         """The end of a run, with update_pages' `force` (`()`, topic ids, or ALL): sync the copies
-        (_sync_from_home, with `home`), run the facts step (_facts_step), then the page step,
-        the derived files and one commit `spine: <chats>; …` that takes the facts file along.
+        (_sync_from_home, with `home`), run the facts step (_facts_step), take over the answers
+        from Colliculus (_take_answers), then the page step, the derived files and one commit
+        `spine: <chats>; …` that takes the facts file along, the corrections Spine wrote
+        (corrections.own_files), those of them a person deleted (deleted_files) and those a split
+        gave another topic (PagesReport.corrections). One by hand that a page cites and git does
+        not have is a problem in review.md: its person commits it.
         Without a page setup only the chats are committed (_commit_chats). Returns the chat
         counts (_chats), the wiki's and the page step's counts and LLM calls, `committed`,
-        `page_failures` ("<topic>: <reason>", coded), `foreign` (_foreign_paths), the facts
-        step's details, then publish's or `publish_error` (a failed publish keeps the counts;
+        `page_failures` ("<topic>: <reason>", coded), `foreign` (_foreign_paths), the details of
+        the facts step and of the answers, then publish's or `publish_error` (a failed publish keeps the counts;
         the next run retries it)."""
         try:
             root = check_repo(self.repo)
@@ -505,10 +520,16 @@ class WikiSink:
             shared = self._facts_step(root)
             if self.pages is None:
                 return self._commit_chats(root, synced, shared)
+            shared |= self._take_answers(root)
             today = self._day()
             state = read_state(root, self.rules, today)
             report, state = update_pages(root, state, self.rules, self.pages, today=today,
                                          force=force, link_lists=self.accepts_chats)
+            corrections = sorted({*own_files(root), *deleted_files(root), *report.corrections})
+            # A page links them, so the others would get a dead link.
+            report.problems = sorted([*report.problems, *(
+                f"{path}: a topic page cites it, but git does not have it; commit it"
+                for path in set(report.cited) & set(untracked_files(root)) - set(corrections))])
             foreign = self._foreign_paths(report)
             readmes = self._write_derived(root, state, report)
             model = state.model
@@ -520,7 +541,7 @@ class WikiSink:
                        f"{candidates} candidates")
             committed = commit_all(root, message, author=self._commit_author,
                                    pages=[*self._topic_pages(root, report), *readmes],
-                                   own=self._own_files())
+                                   own=[*self._own_files(), *corrections])
             tally = report.tally
             details = {**counts, "chats": len(state.chats),
                        "unreadable": len(state.unreadable), "topics": topics,
@@ -575,6 +596,42 @@ class WikiSink:
         git does not know it."""
         return [] if file_problem(self._author) is not None else [facts_path(self._author)]
 
+    def _take_answers(self, root: Path) -> dict:
+        """Ask Colliculus (`answers`) and write a correction for each new answer about this wiki
+        (corrections.take_answers): {"corrections": the number written}, {} when nobody is asked.
+        An answer counts only when Colliculus read its entry from this very folder: another Spine
+        may have a wiki of the same name. Those about another one, those without a folder
+        (Colliculus has not looked at the wiki since its update) and those that cannot be used are
+        counted in `corrections_error`.
+        Only a run that builds the pages asks, so only the maintainer's: an answer without a text
+        takes the entry off the page for everybody. A failure never stops the run: it is
+        `corrections_error`, the reason, and the next run asks again."""
+        if self._answers is None:
+            return {}
+        skipped: list[str] = []
+        try:
+            answers = self._answers().get(self.name, ())
+            mine = [answer for answer in answers if _same_folder(answer.repo, root)]
+            details = {"corrections": take_answers(root, mine, author=self._author,
+                                                   pack=self.pages.pack, skipped=skipped)}
+            problems = []
+            unknown = sum(not answer.repo for answer in answers)
+            if others := len(answers) - len(mine) - unknown:
+                problems.append(f"{others} about another wiki of this name")
+            if unknown:
+                problems.append(
+                    f"{unknown} waiting until Colliculus has looked at this wiki again")
+            if skipped:
+                more = "; …" if len(skipped) > 5 else ""
+                problems.append(f"{len(skipped)} left out ({'; '.join(skipped[:5])}{more})")
+            if problems:
+                details["corrections_error"] = "; ".join(problems)
+            return details
+        except ColliculusError as exc:
+            return {"corrections_error": str(exc)}
+        except OSError as exc:
+            return {"corrections_error": f"cannot write a correction: {os_reason(exc)}"}
+
     def _facts_step(self, root: Path) -> dict:
         """The facts step of a run: the author's facts file (_share_facts), then, with the
         setup's `client` and `db` (this instance decides the wiki's facts), the run over the
@@ -621,7 +678,8 @@ class WikiSink:
         (shared.own_facts: the entries of a chat it does not know, another instance's of the
         author, stay); each fact carries the user and its chat file here (`chat_path`). Written
         only when the text changes. For an author that cannot name a file (file_problem)
-        nothing is written: `facts_error` is the coded wiki.facts_author. A previous file that is no facts file counts as empty and is a
+        nothing is written: `facts_error` is the coded wiki.facts_author. A previous file that is no
+        facts file counts as empty and is a
         `facts_files` problem [path, reason]; one that cannot be read as a file (a link, a
         folder) is named and not written. A previous file that cannot be read is so rewritten
         from the local database: the entries of deferred chats come back once those chats are
@@ -864,6 +922,15 @@ class WikiSink:
         self._foreign: set[str] = set()
         self._today_of_run: str | None = None
         self._topic_of: Callable[[str], str] | None = None
+
+
+def _same_folder(path: str, root: Path) -> bool:
+    """Whether the folder `path`, as another program names it, is `root`; no for one that is not
+    there or is no path."""
+    try:
+        return os.path.samefile(path, root)
+    except (OSError, ValueError):
+        return False
 
 
 def _a_persons(root: Path, file: Path) -> bool:

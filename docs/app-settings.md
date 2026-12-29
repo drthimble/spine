@@ -10,7 +10,7 @@ The settings' pages of [the local app](app.md). Backup and restore, on the page
 | **Sources** | `/settings/sources` | **Sources**, **Archive raw data** |
 | **Processing** | `/settings/processing` | **Tags**, **Language model** |
 | **Sinks** | `/settings/sinks` | **Author**, **Wiki**, **Hindsight** |
-| **Data & instance** | `/settings/data` | **Backup**, **Thalamus**, **Instance** |
+| **Data & instance** | `/settings/data` | **Backup**, **Thalamus**, **Colliculus**, **Instance** |
 
 **Settings** in the sidebar opens the first page where something is still missing (its tab has a
 red chip that says what, titled **Needs attention**), else **Sources**. Each card but **Instance**
@@ -371,10 +371,14 @@ page: it is written into `spine.toml` by hand.
 **Backup** saves up to three parts of the instance in one zip, and restores them: see
 [Backup and restore](backup.md).
 
+**Thalamus** and **Colliculus**, the companion apps, have a card each, with the same switch. The
+following says it for Thalamus; for Colliculus read `colliculus` for the key, `colli` for the
+command and `logs/colliculus.log` for the log.
+
 **Thalamus** has the switch **Start Thalamus with Spine** (`[app] thalamus`, off by default).
 Thalamus lets Claude Desktop and Claude Code read your wikis and banks. Ticked and saved, the
 app writes `thalamus = true` into `[app]` and starts Thalamus at once
-(`thalamus app --include <spine.toml> --no-browser`, its output appended to
+(`thal app --include <spine.toml> --no-browser`, its output appended to
 `logs/thalamus.log`; one that runs already, started by hand perhaps, takes the include over and
 no second one starts), and waits until it answers: **Saved. Thalamus is running.** From then on
 every start of the app starts it too, and its row in the card **Companion apps** on
@@ -382,10 +386,10 @@ every start of the app starts it too, and its row in the card **Companion apps**
 of every page has **Thalamus ↗** after **Settings**: it opens Thalamus' page in a new tab, or,
 when Thalamus is not installed, does not run or does not answer within a few seconds, the card
 **Companion apps**, which says which (with **Start** when it is installed). Only the click asks
-Thalamus (`thalamus app --url`), after the app's own start of it has ended; a page reads just the
+Thalamus (`thal app --url`), after the app's own start of it has ended; a page reads just the
 switch for it. Unticked and saved, the
 key goes (and `[app]` with it when nothing else is left in it), and the app stops a running
-Thalamus (`thalamus app --quit`): **Saved. Thalamus has stopped.**, or **Saved. Thalamus is not
+Thalamus (`thal app --quit`): **Saved. Thalamus has stopped.**, or **Saved. Thalamus is not
 running or does not answer.** when there was none to stop. A start or stop that fails keeps the
 switch as saved and shows Thalamus' output at the card (a start: the last lines it wrote to
 `logs/thalamus.log`; "no output, see logs/thalamus.log" when it printed nothing).
@@ -394,6 +398,14 @@ Quitting Spine never ends Thalamus: agents use it with the app closed as well. W
 (a development install) the card says **Thalamus is not installed; reinstall Spine with
 Dr.Thimble.** and the box is greyed; one switched on before can still be switched off. On
 Windows only the tests have done this so far.
+
+**Colliculus** has the switch **Start Colliculus with Spine** (`[app] colliculus`, off by
+default). Colliculus finds questions in the chats of your home wiki, and your agent talks about
+them with you. It needs a home wiki and a language model, and its first search reads all your
+chats, which may keep the language model busy for an hour. It reads one Spine: started from here,
+it takes this instance's `spine.toml`, also in place of another one it read before. With the
+switch on, every run also takes your answers about contradictions into the wiki whose pages this
+instance builds ([Corrections](wiki-pages.md#corrections)).
 
 **Instance** shows where the instance keeps its files: its folder (with `secrets/` and
 `wikis/`), `spine.toml`, the database and the logs. Its first row, **Version**, names Spine's

@@ -6,6 +6,66 @@ in Dr.Thimble's docs); each entry says which Thalamus it works with.
 
 ## Unreleased
 
+Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
+
+### Breaking changes
+
+- **Every chat is summarized once more**, at the cost of a full run of your language model: the
+  summary has a new field, the user's questions (below). The topic pages whose chats change are
+  rebuilt by it too. In the app, best start it yourself right after the update with
+  **Redo every summary** (under Processing): **Update now** summarizes the chats anew as well, a
+  portion per click, but leaves the existing chat files as they are, without the new section. On
+  the command line: `spine enrich`, `spine wiki rewrite`, `spine sync`. Your corrections go along
+  as the previous summary.
+- With prompt files of your own (`[enrich] prompt`, `merge_prompt`), copy the rules for
+  `user_questions` and `open_questions` from the shipped ones; with a `page_prompt` of your own,
+  the sentence that a user's question is never a fact or a decision and the two rules on
+  conflicts. With a language pack of your
+  own, add `$user_questions` to its `chat.md`; without it the section is missing.
+- Going back to Spine 2.2 with Colliculus switched on, take the line `colliculus` out of `[app]` in
+  `spine.toml` first: 2.2 does not know it and then ignores all of `[app]`, the port included.
+
+### Features
+
+- The chat file has a section **User questions**: what you wanted to know in the chat.
+- **Colliculus** is a second companion app beside Thalamus: it finds the questions worth talking
+  about in your chats, and your agent asks you. The switch **Start Colliculus with Spine** (Data &
+  instance, `[app] colliculus`, off by default) starts it with Spine and shows it in the card
+  **Companion apps** and in the sidebar.
+- The prompt now says what belongs into the open questions of a chat.
+- **Contradictions** on a topic page are now what is still open, also between two chats of yours,
+  and no longer every change of mind. Once a newer chat or page says what holds, the entry leaves
+  the page and the change goes into the history. Pages take it on when they are next written;
+  `spine wiki regen --all` rewrites all of them at once.
+- **Corrections**: a short note in the wiki's folder `_corrections/` settles a contradiction on a
+  topic page, or takes it off without saying what holds (`dismissed: true`). `SCHEMA.md` in the
+  wiki shows how to write one. With Colliculus switched on, every run takes your answers over as
+  such notes, and a contradiction you delete there leaves the page. Every Spine that builds pages
+  of the same wiki needs this release.
+- The links to Thalamus and Colliculus stand apart from Spine's own pages in the sidebar.
+
+### Fixes
+
+- An answer of the language model that starts with a `<think>` block, also an empty one, is read;
+  before, every call to such a server failed as invalid.
+- Saving the settings no longer replaces a `spine.toml` that is a link by a plain file: the file it
+  points to is changed.
+- Removing a sink, a connection or a source no longer takes the comment above the next section of
+  `spine.toml` with it, and a new source no longer lands below that comment.
+- The card **Companion apps** no longer shows an app as not running when it came up just as the
+  page asked.
+- `spine-app --quit` and `--url` no longer say that Spine is not running when it runs and only its key
+  `secrets/app.secret` was deleted: they end with exit code 2 and say so. A second start says so as
+  well, after three seconds.
+- Only your own user account can read what is private in what Spine creates: the instance folder, `secrets/`,
+  `logs/` and the database. In an instance folder from before, the database, `logs/`, `secrets/` and
+  the archive in `knowledge/` lose the rights of others at the next start; a folder you chose with
+  `--config`, and the wikis, keep theirs. Nothing changes on Windows.
+- On Windows, git takes paths of more than 260 characters in the wikis Spine keeps, as a topic page in a
+  deep folder may have.
+- The icon of Thalamus in the sidebar and in the card **Companion apps** follows dark mode in Safari too.
+- The card **Companion apps** links an app only at a local address; a warning an app printed before
+  its address became part of the link.
 - Corrected in the app's help and the docs: the official claude.ai export may lack the text of
   attached files for older chats, also in a new export of "all". They said that every export since
   December 2026 has it.

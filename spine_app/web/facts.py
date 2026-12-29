@@ -1,13 +1,15 @@
 """The page of the unconfirmed facts: per wiki sink whose facts this instance decides (facts in
 its accepts, its maintainer spine.toml's author) the open proposals for its pages, each with
-the evidence of its facts' chats and its edit as a diff (queries.facts, the SSOT read-only) and Yes / No (Match again in place
-of Yes when its place changed: release, which writes nothing and puts its facts back for the
+the evidence of its facts' chats and its edit as a diff (queries.facts, the SSOT read-only) and
+Yes / No (Match again in place of Yes when its place changed: release, which writes nothing and
+puts its facts back for the
 next run), and with several facts a box (x) beside each that marks it: "Reject marked" runs
 `reject <id> --fact <n>…`, only those facts, the others go back to be matched again. After a
 decision the page comes back at the page of the wiki decided on (page_anchor), and so does the
 run panel once the job ended (`at`, run_panel.RUN_BACK). Deciding runs
 `spine facts confirm|reject|release <ids…> --sink <name>` as a job of the runner, shown in the
-run panel of the page; the app never writes the SSOT or the wiki itself. Only ids of open proposals of that sink are sent (at most MAX_IDS per job); the CLI
+run panel of the page; the app never writes the SSOT or the wiki itself. Only ids of open proposals
+of that sink are sent (at most MAX_IDS per job); the CLI
 checks them again. The navigation's item with the number of open proposals comes from here as
 well (facts_nav, read once per page load)."""
 from __future__ import annotations

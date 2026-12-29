@@ -49,6 +49,7 @@ from spine_app.queries.settings import (CLAUDE_FORMATS, FORMAT_NAMES, MAIN_FORMA
                                         read_settings, source_key_name)
 from spine_app.queries.sources import console_known
 from spine_app.i18n import text_key
+from spine_app.toml_file import keep_comments
 from spine_app.web.filters import format_name
 from spine_app.web.language import t
 from spine_app.web.settings import (NO_FILE, Refusal, _edit, _secret_not_kept, _Stale,
@@ -360,6 +361,7 @@ def remove_source(index: int):
                 or not isinstance(entries[index], dict)
                 or entries[index].get("path") != expected):
             raise _Stale
+        keep_comments(doc, entries[index])
         if len(entries) == 1:
             del doc["sources"]        # no `sources = []` left behind
         else:

@@ -24,7 +24,8 @@ pytest.importorskip("tomlkit")
 from spine.fsio import remove_tree                             # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine_app.actions import Runner, one_step                  # noqa: E402
-from spine_app.instance import open_instance, remove_ssot_copies  # noqa: E402
+from spine_app.instance import open_instance                    # noqa: E402
+from spine_app.ssot_copies import remove_ssot_copies            # noqa: E402
 from spine_app.version import DISTRIBUTION                      # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
 from tests.helpers import AUTHOR_LINE, ingest_copy              # noqa: E402

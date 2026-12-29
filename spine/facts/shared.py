@@ -116,7 +116,8 @@ def _dump(value: object) -> str:
 def render_facts_file(author: str, facts: Sequence[Fact]) -> str:
     """The text of a facts file of `author` holding `facts` (their `user` is not written: it is
     the file's `author`): `{"author": ..., "facts": [...]}`, the facts sorted by key and scope,
-    indented, keys sorted, ending with a newline; each chat_date as the day only. The same facts in any order give the same text, so
+    indented, keys sorted, ending with a newline; each chat_date as the day only. The same facts in
+    any order give the same text, so
     the file changes only when they do. A fact parse_facts_file would refuse (an empty key or
     chat id, no ISO date, a lone surrogate: _value_problem) is left out, so writing the text as
     UTF-8 never fails and the file always reads back; own_facts leaves such facts out before."""

@@ -19,7 +19,7 @@ approvals = "Freigaben"
 facts = "Unbestätigte Fakten"
 chats = "Chats"
 settings = "Einstellungen"
-thalamus = "Thalamus ↗"
+companion = "{name} ↗"
 
 [base.nav.approvals_open]
 one = "{count} Freigabe offen"
@@ -79,24 +79,27 @@ section_unusable = "Der Abschnitt [{section}] der spine.toml lässt sich nicht v
 [app_table]
 unlock = "[app] unlock muss eine Liste aus {valid} sein"
 
-# Thalamus, der Zugang der Agenten zu den Wikis und Banken (spine_app/thalamus.py), wo die
-# Einstellungen und die Übersicht von ihm sprechen.
-[thalamus]
-not_installed = "Thalamus ist nicht installiert; installiere Spine mit Dr.Thimble neu."
-# Die Zeile von Thalamus in der Karte „Begleit-Apps“ der Übersicht (overview.html): was er ist,
-# ob er läuft (ohne Antwort in kurzer Zeit gilt er als nicht laufend) oder die App ihn gerade
-# startet, sein Link und seine Knöpfe, und die Überschrift über der Ausgabe von Thalamus, wenn ein
-# Start oder Stopp von dort scheiterte (ohne Ausgabe ein kurzer Grund).
-running = "Thalamus läuft."
-starting = "Thalamus wird gerade gestartet …"
-not_running = "Thalamus läuft nicht oder antwortet nicht."
-purpose = "MCP-Server für das Gedächtnis deiner Agenten"
+# Die Begleit-Apps Thalamus und Colliculus (spine_app/companions.py), je {name}: eine Zeile in der
+# Karte „Begleit-Apps“ der Übersicht (overview.html): ob die App läuft (ohne Antwort in kurzer Zeit
+# gilt sie als nicht laufend) oder Spine sie gerade startet, ihr Link und ihre Knöpfe, und die
+# Überschrift über ihrer Ausgabe, wenn ein Start oder Stopp von dort scheiterte (ohne Ausgabe ein
+# kurzer Grund).
+[apps]
+not_installed = "{name} ist nicht installiert; installiere Spine mit Dr.Thimble neu."
+running = "{name} läuft."
+starting = "{name} wird gerade gestartet …"
+not_running = "{name} läuft nicht oder antwortet nicht."
 open = "Öffnen ↗"
 start = "Starten"
 stop = "Stoppen"
-not_started = "Thalamus ist nicht gestartet:"
-not_stopped = "Thalamus ist nicht gestoppt:"
+not_started = "{name} ist nicht gestartet:"
+not_stopped = "{name} ist nicht gestoppt:"
 no_output = "keine Ausgabe, siehe {log}"
+
+# Was jede ist, nach ihrem Namen.
+[apps.purpose]
+thalamus = "MCP-Server für das Gedächtnis deiner Agenten"
+colliculus = "Fragen, über die es sich zu sprechen lohnt"
 
 # Warum eine Änderung der spine.toml vor der Prüfung des Kerns abgelehnt wurde
 # (spine_app/config_edit.py).
@@ -656,11 +659,11 @@ unchecked = "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein L
 cloning = "Gespeichert. Die Arbeitskopie wird jetzt angelegt (spine wiki init); was dabei geschieht, zeigt der Lauf."
 not_cloned = "Gespeichert. Die Arbeitskopie legt die App nicht von selbst an, weil gerade ein Lauf oder eine andere Aktion läuft; drück später auf „Arbeitskopie anlegen“."
 key_kept = "Gespeichert. Die Quelle nimmt den Schlüssel aus {file}, der schon da war; gehört er zu einer anderen Instanz, gib hier den richtigen ein."
-# Der Thalamus-Schalter, an oder aus gespeichert, und Thalamus damit gestartet oder gestoppt;
+# Der Schalter einer Begleit-App, an oder aus gespeichert, und die App damit gestartet oder gestoppt;
 # aus gespeichert, während keiner läuft oder antwortet: nichts gestoppt.
-started = "Gespeichert. Thalamus läuft."
-stopped = "Gespeichert. Thalamus ist gestoppt."
-not_running = "Gespeichert. Thalamus läuft nicht oder antwortet nicht."
+started = "Gespeichert. {name} läuft."
+stopped = "Gespeichert. {name} ist gestoppt."
+not_running = "Gespeichert. {name} läuft nicht oder antwortet nicht."
 
 # Was ein Speichern nicht ganz geschafft hat (settings.ERRORS): das Home-Wiki ließ sich nicht anlegen.
 [settings.errors]
@@ -1082,18 +1085,20 @@ no_backup = "Die Sicherung lässt sich nicht anlegen: {reason}"
 not_removed = "Die hochgeladene Sicherung lässt sich nicht entfernen: {reason}"
 no_upload = "Es liegt keine hochgeladene Sicherung vor: Bitte die Datei noch einmal hochladen und die Vorschau prüfen."
 
-# Die Karte Thalamus (_settings_data.html, data.save_thalamus): ihre Zustandszeile, der Schalter
-# und seine Hilfe, und die Überschrift über der Ausgabe von Thalamus, wenn ein Start oder Stopp
-# scheiterte.
-[settings.thalamus]
-title = "Thalamus"
+# Die Karte einer Begleit-App (_settings_data.html, data.save_companion): ihre Zustandszeile, der
+# Schalter und die Überschrift über der Ausgabe der App, wenn ein Start oder Stopp scheiterte.
+[settings.apps]
 on = "an"
 off = "aus"
 not_installed = "nicht installiert"
-switch = "Thalamus mit Spine starten"
-help = "Thalamus lässt Claude Desktop und Claude Code deine Wikis und Banken lesen. Ist der Schalter an, startet er mit Spine; die Karte auf der Übersicht und „Thalamus ↗“ in der Seitenleiste öffnen ihn."
-not_started = "Gespeichert, aber Thalamus ist nicht gestartet:"
-not_stopped = "Gespeichert, aber Thalamus ist nicht gestoppt:"
+switch = "{name} mit Spine starten"
+not_started = "Gespeichert, aber {name} ist nicht gestartet:"
+not_stopped = "Gespeichert, aber {name} ist nicht gestoppt:"
+
+# Was jeder Schalter tut.
+[settings.apps.help]
+thalamus = "Thalamus lässt Claude Desktop und Claude Code deine Wikis und Banken lesen. Ist der Schalter an, startet er mit Spine; die Karte auf der Übersicht und „Thalamus ↗“ in der Seitenleiste öffnen ihn."
+colliculus = "Colliculus findet Fragen in den Chats deines Home-Wikis, und dein Agent spricht mit dir darüber. Ist der Schalter an, startet Colliculus mit Spine; die Karte auf der Übersicht und „Colliculus ↗“ in der Seitenleiste öffnen die App. Die erste Suche liest alle deine Chats und kann das Sprachmodell eine Stunde beschäftigen."
 
 # Die Vorschau eines Wiederherstellens (restore.html), nach dem Hochladen.
 [settings.restore]
@@ -1121,6 +1126,7 @@ settings_missing = "{path}: keine _meta/wiki.toml; `spine wiki init` ausführen"
 facts_kept = "{path} wurde anderswo geändert und ließ sich nicht zusammenführen: die Fakten dieser Instanz bleiben, die der anderen Seite sind weg"
 facts_author = "Dieses Wiki nimmt Fakten an: der Autor '{author}' kann die Fakten-Datei _facts/NAME.json nicht benennen: {why}"
 chats_not_accepted = "Dieses Wiki nimmt keine Chats an (accepts in _meta/wiki.toml): {chats} Chat-Datei(en) nicht geschrieben; sie entstehen später nur mit `spine sync --replay`, sobald accepts wieder chats enthält"
+answers_left = "Nicht alle Antworten aus Colliculus wurden übernommen: {reason}"
 not_maintainer = "Nur der Maintainer „{maintainer}“ ändert die Einstellungen dieses Wikis (du bist „{author}“)"
 
 [core.enrich]

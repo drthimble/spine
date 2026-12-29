@@ -651,8 +651,8 @@ def _home_wiki(wikis: list[tuple[str, dict]]) -> tuple[str, dict] | None:
 def _wiki_settings(repo: Path | None, author: str, *, local_home: bool) -> dict:
     """The WikiForm keys of the _meta/wiki.toml of the wiki whose working copy is `repo` (None:
     no path), for the top-level `author` ("" without one): `settings` and `settings_error` as
-    read, `maintains`, and `pages`; `local_home`: it is the home wiki without a forge, which the app sets up without pages
-    (spine_app.home_wiki)."""
+    read, `maintains`, and `pages`; `local_home`: it is the home wiki without a forge, which the app
+    sets up without pages (spine_app.home_wiki)."""
     try:
         settings = None if repo is None else wiki_settings.read_settings(repo)
     except (wiki_settings.WikiSettingsError, OSError, UnicodeDecodeError) as exc:

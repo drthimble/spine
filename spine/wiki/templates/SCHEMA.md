@@ -35,7 +35,9 @@ _meta/mapping.toml              where spine put every other topic label
 _meta/paths.toml                where each topic page lies, written by spine
 _meta/review.md                 what wants a look: new topics, merges, pages written, problems
 _meta/candidates.md             the topic candidates with few chats, linked from INDEX.md
+_meta/set-aside.json            only where needed: contradictions like one taken off, but kept
 _meta/pages/<topic>.json        the content and the sources of each generated page
+_corrections/<name>.md          short notes that settle a contradiction on a topic page (below)
 _facts/<author>.json            the facts a person shares with this wiki (accepts facts), spine's
                                 internals: one file per author
 ```
@@ -52,8 +54,9 @@ the one at the top it leaves only if its front matter names a person as `author`
 
 ## Chat files
 
-A chat file holds the chat's summary, decisions, state changes, rejected options and open
-questions; it carries no hard facts. Its front matter has `author: "spine:<name>"`, `<name>`
+A chat file holds the chat's summary, the user's questions (what they wanted to know, never a
+fact or a decision), decisions, state changes, rejected options and open questions; it carries
+no hard facts. Its front matter has `author: "spine:<name>"`, `<name>`
 being the person whose chat it is (the `author` of their spine), `chat_id`, `source`, `title`,
 `chat_date`, `updated` (the date of the chat's last message), `content_fingerprint`, `tags` and
 `topics`, the chat's topic labels.
@@ -113,10 +116,11 @@ page. spine never splits it into subtopics: a split moves chat files only.
   pages of people it rests on (plain links, no ✓). A statement carries a ✓ and a link only when
   it is a verbatim quote of a page of a person; a reworded, cut-off or struck-through text never
   gets the ✓.
-- **"Widersprüche"** shows where sources disagree, each side with its source and date. The rank
-  decides the current state: a page of a person over a chat over a page of an agent. The
-  contradiction stays shown all the same. The same person changing a value over time is history,
-  not a contradiction.
+- **"Widersprüche"** shows what is still open: statements that cannot both hold, each side with
+  its source and date, also from chats of one person. The rank decides the current state: a page
+  of a person over a chat over a page of an agent; a person's page against one of the others is
+  always shown. Once a newer source says what holds, the contradiction leaves the page and the
+  change goes into the history. You can say it yourself: see "Corrections".
 - A changed page of a person or an agent reaches its topic page on the next run, with one call
   per topic page and run, however many of its pages changed.
 
@@ -130,6 +134,45 @@ matter" in `_meta/review.md`. A page without an `author` is read as yours and li
 listed under "Broken links"; spine never repairs them. The `ignore` line in `wiki-schema.toml`
 is the one line you maintain there: globs you add to it are kept, and the files they match are
 not read as pages.
+
+## Corrections: `_corrections/`
+
+To settle a contradiction on a topic page, write a short file `_corrections/<name>.md`:
+
+```markdown
+---
+author: "sam"
+title: "Heating the workshop"
+chat_date: "2026-12-27"
+topics: ["home/workshop"]
+---
+
+The workshop is no longer heated.
+```
+
+`topics` is the `topic_id` of the page, on one line in brackets; `author`
+says who settled it. Without `chat_date` the date at the start of the file name counts
+(`2026-12-27-workshop.md`). A file name has only the letters a to z (either case), digits, `-`, `_`
+and `.`. The topic page takes the note in on the next run, as a chat of that date: it overrules
+what is older, and a newer chat overrules it. A note dated ahead is not used before its day.
+Commit your file: a page links it. It counts nowhere as a chat, and it never overrules
+a page of a person: edit that page instead.
+
+To take a contradiction off the page without saying what holds, add `dismissed: true` and give its
+subject as the `title`. To recognise it also when spine words it differently, add its sources, as in
+`conflict: ["2026/hermes-c80d2500", "@home/shed.md"]` (written as under "Citing sources").
+A note takes off one contradiction: one with the same subject and at least one of its sources, or
+one that spine words differently but that has the same sources, or at least two of them, and most
+of the words of the `title`. In doubt the entry stays. A source of the same day as the note does
+not reopen the matter, one of a later day does.
+
+spine writes such files itself from your answers in Colliculus, with `author: "spine:<name>"` as in
+a chat file: they are no pages you checked. It never changes them afterwards (a later answer to
+the same question is one more file); only when a topic is split does it put the new topic into
+`topics`. A file it cannot use is named in `_meta/review.md` under "Page problems". When you change or delete a note, the page is
+rebuilt; a contradiction taken off with `dismissed: true` can come back once its file is gone. A
+file from Colliculus that you delete is written again while Colliculus still reports the answer:
+edit it instead.
 
 ## Topics: `_meta/topics.toml`
 
@@ -150,7 +193,7 @@ entry is a path relative to the repo, any other entry a topic.
 
 Every statement on a topic page cites the sources it comes from. In the page data a chat is a
 marker such as `[2026/hermes-c80d2500]`: the path of the chat file without `chats/` and `.md`; a
-page of a person or an agent is `@` and its path (`[@homelab/ports.md]`). The rendered page turns
+correction is `corrections/` and its file name without `.md`; a page of a person or an agent is `@` and its path (`[@homelab/ports.md]`). The rendered page turns
 each run of markers into one parenthesis of links, named by the chat's date or the page's title,
 relative to the page:
 
@@ -158,5 +201,5 @@ relative to the page:
 Hermes runs on the Mini ([2026-08-31](../../chats/2026/hermes-c80d2500.md), [2026-09-06](../../chats/2026/hermes-2c592a4e.md)).
 ```
 
-The sources section at the end of a page lists every chat of the page, newest first, then its
-pages. Chat files link no topic pages.
+The sources section at the end of a page lists every chat and correction of the page, newest
+first, then its pages. Chat files link no topic pages.

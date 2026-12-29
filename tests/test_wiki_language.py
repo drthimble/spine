@@ -73,7 +73,8 @@ def test_a_pack_formats_the_page_date_and_missing_chats():
 def _without_new_words(toml: str) -> str:
     lines = [line for line in toml.splitlines(keepends=True)
              if not line.startswith(("page_from", "missing", "years", "checked",
-                                     "agent_pages", "all_pages", "as_of", "wiki_pages"))]
+                                     "agent_pages", "all_pages", "as_of", "wiki_pages",
+                                     "correction", "decisions", "dismissed"))]
     return "".join(lines)
 
 
@@ -82,7 +83,7 @@ def test_every_shipped_pack_has_the_optional_words():
         text = (folder / "pack.toml").read_text(encoding="utf-8")
         assert "page_from = " in text and "missing = " in text, folder.name
         for word in ("years = ", "checked = ", "agent_pages = ", "all_pages = ", "as_of = ",
-                     "wiki_pages = "):
+                     "wiki_pages = ", "correction = ", "decisions = ", "dismissed = "):
             assert word in text, (folder.name, word)
 
 
@@ -98,6 +99,9 @@ def test_own_pack_without_new_words_falls_back(tmp_path):
     de = find_pack("de", tmp_path / "languages")
     assert (de.all_pages, de.as_of, de.count("wiki_pages", 1)) == (
         "Alle Seiten", "Stand {date}", "1 Seite")
+    # The headings of a correction, later again.
+    assert (de.correction, de.decisions, de.dismissed) == (
+        "Korrektur", "Entscheidungen", "Nicht weiter verfolgt")
     own_pack(tmp_path, "fr", **{"pack.toml": old.replace('"English"', '"Français"', 1)})
     fr = find_pack("fr", tmp_path / "languages")
     assert (fr.page_date("2026-05-28"), fr.count("missing", 1)) == (

@@ -80,8 +80,9 @@ _BY_REASON = {
         "test_archive.py::test_source_gone_after_its_folder_was_listed_is_skipped",
     ],
     "the fake Thalamus is a .cmd file there, whose child outlives it when it is killed": [
-        "test_app_thalamus.py::test_start_gives_up_after_the_timeout",
+        "test_app_companions.py::test_start_gives_up_after_the_timeout",
         "test_app_web.py::test_thalamus_route_goes_to_the_card[no_answer]",
+        "test_app_web.py::test_two_apps_that_do_not_answer_cost_one_timeout",
     ],
 }
 POSIX_ONLY = {name: reason for reason, names in _BY_REASON.items() for name in names}

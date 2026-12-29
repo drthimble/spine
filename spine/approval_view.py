@@ -94,7 +94,7 @@ def list_chats(cfg: Config, name: str, db: str | Path, *, match: str | None = No
     """The chats the manual sink `name` waits to have decided (status "new" or "changed"),
     newest activity first (EventLog.document_overview, which also applies `source`);
     `include_decided` adds the decided ones ("approved", "rejected"). Each has its own title and
-    the title of its stored enrichment, current or not (_summary_title); `match` keeps the chats
+    the title of its stored enrichment, current or not (summary_title); `match` keeps the chats
     whose own title, enrichment title or document_id contains it, in any case.
     Only a chat sync would deliver once approved is listed: one deleted, waiting for a
     precondition or routed elsewhere by the tags filter is not. The SSOT is the file `db`,
@@ -104,7 +104,7 @@ def list_chats(cfg: Config, name: str, db: str | Path, *, match: str | None = No
     sink = manual_sink(cfg, name)
     with _stores(db, readonly) as (log, enrich_store, approval_store):
         _, gate = _built(cfg, sink, log, enrich_store, approval_store)
-        titled = [(info, _summary_title(info.document_id, enrich_store))
+        titled = [(info, summary_title(info.document_id, enrich_store))
                   for info in log.document_overview(source=source)]
         if match is not None:
             needle = match.casefold()
@@ -149,12 +149,11 @@ def preview(cfg: Config, name: str, db: str | Path, document_id: str, *,
     `=== <id> ===`, `context:`, `timestamp:` and `tags:` lines, a blank line and its content as
     it is. A chat that waits ("deferred") is shown as what it waits for (the verdict's
     `waiting`): while it waits for its enrichment its tags are not known yet, and the tags line
-    says so; a chat file is made from the enrichment alone, so it is not shown then: one text
-    `(not summarized yet: …)` instead, also when the sink cannot render the chat
-    without an enrichment (RuntimeError, WikiSink.render_chat), and for every sink with a
-    `home` (another wiki, a summary sink), whose item follows the enrichment through the home
-    wiki; the enrichment's state is read from the gate's EnrichmentCurrent, so it needs
-    nothing of the sink. While such a sink's chat waits for the home wiki: `(not in the
+    says so; the item of a sink that requires the enrichment (a wiki, a summary sink) is made
+    from it, so it is not shown then: one text `(not summarized yet: …)` instead, and the sink
+    never renders a stale enrichment, which may lack a field of today's; its state is read from
+    the gate's EnrichmentCurrent, so it needs nothing of the sink. While the chat of a sink with
+    a `home` (another wiki, a summary sink) waits for the home wiki: `(not in the
     home wiki yet: <id>: <reason>)`, the reason render_chat gives (no file there yet, one that
     cannot be read, or one of an older state of the chat). These lines are coded (_status), so
     the app shows them in its language. The sink is built (wiring.gate_for) before
@@ -192,7 +191,7 @@ def _built(cfg: Config, sink: SinkConfig, log: EventLog, enrich_store: EnrichSto
     return built, gate
 
 
-def _summary_title(document_id: str, enrich_store: EnrichStore) -> str | None:
+def summary_title(document_id: str, enrich_store: EnrichStore) -> str | None:
     """The title of the chat's stored enrichment, current or not (a readable title even while a
     new one is due), on one line as DocumentInfo.title; None without an enrichment."""
     enrichment = enrich_store.get(document_id)
@@ -217,10 +216,11 @@ def _texts(sink, gate: Gate, log: EventLog, document_id: str) -> list[str]:
     """preview's texts of the chat, for the built `sink` and its `gate`."""
     verdict = gate.verdict(document_id)
     if (EnrichmentCurrent.name in verdict.waiting
-            and getattr(sink, "home", None) is not None):
-        # The item would fail on the home wiki's file, which waits for the enrichment as well:
-        # name the enrichment's state, as for the home wiki. The chat waits for it, so the
-        # gate has an EnrichmentCurrent, holding the store the enrichment is read from.
+            and getattr(sink, "enrichment", None) == "required"):
+        # The item is made from the enrichment (for another wiki and a summary sink through the
+        # home wiki's file): name its state, and never render a stale one, whose result may lack
+        # a field (ENRICH_VERSION). The chat waits for it, so the gate has an EnrichmentCurrent,
+        # holding the store the enrichment is read from.
         enrichment = next(p for p in gate.preconditions if isinstance(p, EnrichmentCurrent))
         why = ("chat.no_enrichment" if enrichment.store.get(document_id) is None
                else "chat.enrichment_stale")
@@ -259,9 +259,5 @@ def _text(item, *, deferred: bool) -> str:
                 f"timestamp: {item.timestamp}\ntags: {shown}\n\n{item.content}")
         return text if item.content.endswith("\n") else text + "\n"
     if isinstance(item, ChatFile):
-        if deferred:
-            # Made from the stored enrichment, which is stale: never its old summary.
-            return _status("preview.not_summarized", item.chat_id,
-                           Message("chat.enrichment_stale", {}))
         return item.text if item.text.endswith("\n") else item.text + "\n"
     return json.dumps(item, ensure_ascii=False, indent=2) + "\n"

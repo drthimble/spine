@@ -62,14 +62,6 @@ MAX_DESCRIPTION = 400
 MAX_ENTRIES = {"decisions": 30, "rejected": 20, "history": 20}
 # How long a text of an entry that Spine merged may get (see _within).
 MERGED_CHARS = 400
-# How long a text of an entry that Spine merged may get (see _within).
-MERGED_CHARS = 400
-# What the model is told to do about a list over its limit (the repair round carries it).
-_MERGE = {"decisions": "merge the oldest decisions into one entry per period with all their "
-                       "sources",
-          "rejected": "merge the options rejected longest ago into one entry per period with "
-                      "all their sources",
-          "history": "merge the oldest entries into one line per period with all their sources"}
 
 # A source's author in the user message when it has none.
 _NO_AUTHOR = "unknown"
@@ -571,7 +563,9 @@ class _Check:
         if refs and not cite:
             raise PageResultError(f"{where}: no source markers here")
         for ref in refs:
-            self._ref(ref, where)
+            # `corrections/x.md` may be a person's page without its `@`: put right below.
+            if self._page_ref(ref) is None:
+                self._ref(ref, where)
         if not cite:
             return value
         return _BARE.sub(lambda m: f"[{self._page_ref(m[1]) or m[1]}]", value)

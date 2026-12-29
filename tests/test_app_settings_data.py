@@ -8,14 +8,13 @@ import pytest
 flask = pytest.importorskip("flask")
 pytest.importorskip("tomlkit")
 
-from spine_app import thalamus                                  # noqa: E402
 from spine_app.app_table import read_app_settings               # noqa: E402
-from spine_app.thalamus import LOG_NAME, running_url            # noqa: E402
-from tests.app_helpers import (BASE, OWN, app, client, fake_thalamus, in_english,  # noqa: E402,F401
-                               runner, secret, thalamus_handovers, thalamus_scenario)
+from spine_app.companions import COLLICULUS, THALAMUS, CompanionError  # noqa: E402
+from tests.app_helpers import (BASE, OWN, app, client, fake_colliculus, fake_thalamus, in_english,  # noqa: E402,F401
+                               runner, secret, companion_handovers, companion_scenario)
 from tests.app_html import Node, disabled, english_page, form, is_open  # noqa: E402
 from tests.app_settings_helpers import (NOT_INSTALLED, SOURCE, _card, _fold,  # noqa: E402,F401
-                                        _followed, _help, _infos, inst, _no_thalamus, _ok, _opened,
+                                        _followed, _help, _infos, inst, _no_companion, _ok, _opened,
                                         _page, _parsed, _refusal, _states)
 
 
@@ -28,7 +27,7 @@ THALAMUS_TEXT = ("Thalamus lässt Claude Desktop und Claude Code deine Wikis und
 
 def _thalamus_at(monkeypatch, exe: Path) -> None:
     """Thalamus is installed as `exe` (a fake_thalamus)."""
-    monkeypatch.setattr(thalamus, "find_thalamus", lambda argv0=None: exe)
+    monkeypatch.setattr(THALAMUS, "find", lambda argv0=None: exe)
 
 
 def _switch(client, on: bool):
@@ -57,12 +56,12 @@ def test_thalamus_switch_on_writes_and_starts(client, inst, fake_thalamus, monke
     assert response.headers["Location"] == "/settings/data?started=thalamus#thalamus"
     assert read_app_settings(inst.config_path).thalamus is True
     assert inst.config_path.read_text(encoding="utf-8") == SOURCE + "\n[app]\nthalamus = true\n"
-    url = running_url(fake_thalamus)
+    url = THALAMUS.running_url(fake_thalamus)
     assert url is not None
     starts = (fake_thalamus.parent / "starts.log").read_text(encoding="utf-8").splitlines()
     assert [json.loads(line) for line in starts] == [
         ["app", "--include", str(inst.config_path), "--no-browser"]]
-    assert "started" in (inst.logs_dir / LOG_NAME).read_text(encoding="utf-8")
+    assert "started" in (inst.logs_dir / THALAMUS.log_name).read_text(encoding="utf-8")
     page = _followed(client, response)
     card = _card(page, "thalamus")
     assert _states(page)["thalamus"] == "an" and "thalamus" in _opened(page)
@@ -70,9 +69,9 @@ def test_thalamus_switch_on_writes_and_starts(client, inst, fake_thalamus, monke
     assert _thalamus_box(card).has("checked")
     # Saved once more while it runs: the include goes to the running one, no second start.
     assert _switch(client, True).status_code == 303
-    assert running_url(fake_thalamus) == url
+    assert THALAMUS.running_url(fake_thalamus) == url
     assert len((fake_thalamus.parent / "starts.log").read_text(encoding="utf-8").splitlines()) == 1
-    assert thalamus_handovers(fake_thalamus, 1) == [
+    assert companion_handovers(fake_thalamus, 1) == [
         ["app", "--include", str(inst.config_path), "--no-browser"]]
 
 
@@ -85,7 +84,7 @@ def test_thalamus_switch_off_removes_the_key_and_stops(client, inst, fake_thalam
     # Off, the key goes, and [app] with it when nothing else is left in it.
     inst.config_path.write_text(SOURCE + app_before, encoding="utf-8")
     _thalamus_at(monkeypatch, fake_thalamus)
-    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    THALAMUS.start(fake_thalamus, inst.config_path, inst.logs_dir)
     page = _page(client, part="data")
     assert _states(page)["thalamus"] == "an"
     assert _thalamus_box(_card(page, "thalamus")).has("checked")
@@ -93,7 +92,7 @@ def test_thalamus_switch_off_removes_the_key_and_stops(client, inst, fake_thalam
     assert response.status_code == 303
     assert response.headers["Location"] == "/settings/data?stopped=thalamus#thalamus"
     assert inst.config_path.read_text(encoding="utf-8") == SOURCE + app_after
-    assert running_url(fake_thalamus) is None
+    assert THALAMUS.running_url(fake_thalamus) is None
     page = _followed(client, response)
     assert _states(page)["thalamus"] == "aus"
     assert _ok(_card(page, "thalamus")) == ["Gespeichert. Thalamus ist gestoppt."]
@@ -125,9 +124,9 @@ def test_thalamus_start_without_output_names_the_log(client, inst, fake_thalamus
     _thalamus_at(monkeypatch, fake_thalamus)
 
     def fails(exe, config_path, logs_dir):
-        raise thalamus.ThalamusError("")
+        raise CompanionError("")
 
-    monkeypatch.setattr(thalamus, "start", fails)
+    monkeypatch.setattr(THALAMUS, "start", fails)
     response = _switch(client, True)
     assert response.status_code == 422
     [warning] = _card(_parsed(response), "thalamus").all("[data-note=warn]")
@@ -140,7 +139,7 @@ def test_thalamus_start_error_is_shown(client, inst, fake_thalamus, monkeypatch)
     # under its heading, line by line.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     _thalamus_at(monkeypatch, fake_thalamus)
-    thalamus_scenario(fake_thalamus, fail_start=True)
+    companion_scenario(fake_thalamus, fail_start=True)
     response = _switch(client, True)
     assert response.status_code == 422
     assert read_app_settings(inst.config_path).thalamus is True
@@ -152,9 +151,9 @@ def test_thalamus_start_error_is_shown(client, inst, fake_thalamus, monkeypatch)
     assert len(warning.all("br")) >= 1                      # the heading on a line of its own
     assert _thalamus_box(card).has("checked")
     # A stop that fails says so the same way; the key is gone all the same.
-    thalamus_scenario(fake_thalamus)
-    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
-    thalamus_scenario(fake_thalamus, fail_quit=True)
+    companion_scenario(fake_thalamus)
+    THALAMUS.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    companion_scenario(fake_thalamus, fail_quit=True)
     response = _switch(client, False)
     assert response.status_code == 422
     assert read_app_settings(inst.config_path).thalamus is False
@@ -205,3 +204,56 @@ def test_thalamus_card_in_english(client, inst):
         "Thalamus lets Claude Desktop and Claude Code read your wikis and banks. While the "
         "switch is on, it starts with Spine; the card on the overview and “Thalamus ↗” in the "
         "sidebar open it.")
+
+
+# --- Colliculus, the same card of its own ------------------------------------------------------
+
+def _switch_colliculus(client, on: bool):
+    return client.post(f"{BASE}/settings/colliculus", data={"on": "on"} if on else {},
+                       headers=OWN)
+
+
+def test_colliculus_switch_leaves_thalamus_alone(client, inst, fake_thalamus, fake_colliculus,
+                                                 monkeypatch):
+    inst.config_path.write_text(SOURCE + "[app]\nthalamus = true\n", encoding="utf-8")
+    monkeypatch.setattr(THALAMUS, "find", lambda argv0=None: fake_thalamus)
+    monkeypatch.setattr(COLLICULUS, "find", lambda argv0=None: fake_colliculus)
+    thalamus = THALAMUS.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    page = _page(client, part="data")
+    assert _states(page)["colliculus"] == "aus"
+    card = _card(page, "colliculus")
+    box = form(card, "/settings/colliculus").one("input[type=checkbox][name=on]")
+    assert box.closest("label").text == "Colliculus mit Spine starten" and not box.has("checked")
+    assert _help(card).text.startswith("Colliculus findet Fragen in den Chats deines Home-Wikis")
+
+    response = _switch_colliculus(client, on=True)
+    assert response.headers["Location"] == "/settings/data?started=colliculus#colliculus"
+    assert COLLICULUS.running_url(fake_colliculus) is not None
+    settings = read_app_settings(inst.config_path)
+    assert settings.thalamus is True and settings.colliculus is True
+    page = _followed(client, response)
+    assert _ok(_card(page, "colliculus")) == ["Gespeichert. Colliculus läuft."]
+    assert _ok(_card(page, "thalamus")) == []
+
+    response = _switch_colliculus(client, on=False)
+    assert response.headers["Location"] == "/settings/data?stopped=colliculus#colliculus"
+    assert COLLICULUS.running_url(fake_colliculus) is None
+    assert THALAMUS.running_url(fake_thalamus) == thalamus
+    assert inst.config_path.read_text(encoding="utf-8") == SOURCE + "[app]\nthalamus = true\n"
+
+
+def test_colliculus_cannot_be_switched_on_when_not_installed(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    response = _switch_colliculus(client, on=True)
+    assert response.status_code == 422
+    page = _parsed(response)
+    assert _refusal(_card(page, "colliculus")) == NOT_INSTALLED.replace("Thalamus", "Colliculus")
+    assert _infos(_card(page, "thalamus")) == [NOT_INSTALLED]       # no refusal there
+    assert inst.config_path.read_text(encoding="utf-8") == SOURCE
+
+
+def test_a_companion_s_confirmation_at_another_card_is_a_plain_one(client, inst):
+    # An address typed by hand: no text about an app without a name.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    page = _parsed(client.get(f"{BASE}/settings/data?started=backup&stopped=sources"))
+    assert "{name}" not in page.text and "Gespeichert.  " not in page.text

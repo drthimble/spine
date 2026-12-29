@@ -31,7 +31,8 @@ from spine.messages import parse_line as parse_message          # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
 from spine.wiki.paths import PATHS_FILE, render_paths          # noqa: E402
 from spine.wiki.repo import MissingWorkingCopy                  # noqa: E402
-from spine_app import thalamus                                  # noqa: E402
+from spine_app import companions                                # noqa: E402
+from spine_app.companions import COLLICULUS, THALAMUS, CompanionError  # noqa: E402
 from spine_app.actions import Runner, StepProgress, one_step    # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
 from spine_app.queries.overview import RunInfo                  # noqa: E402
@@ -39,14 +40,14 @@ from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED,  # noqa: E402
                                 NOTE_NOT_WRITTEN, NOTE_OFF, NOTE_RAISED)
 from spine_app.web import create_app                            # noqa: E402
 from spine_app.web.filters import local_time                    # noqa: E402
-from spine_app.web.overview import run_starts, runs_now                     # noqa: E402
+from spine_app.web.overview import _companion_row, run_starts, runs_now                  # noqa: E402
 from spine_app.web.run_panel import (RUN_LINES, run_bar, run_context,  # noqa: E402
                                      run_hints)
 from spine_app.web.security import cookie_name                  # noqa: E402
 from spine_app.web.sidebar import sidebar_cookie                # noqa: E402
-from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, fake_thalamus,  # noqa: E402,F401
+from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, fake_colliculus, fake_thalamus,  # noqa: E402,F401
                                in_english, in_german, in_request, log_in, output_value, runner,
-                               secret, strict, thalamus_handovers, thalamus_scenario,
+                               secret, strict, companion_handovers, companion_scenario,
                                wait_until)
 from tests.app_html import (UMLAUT, Node, disabled, english_page, fields, is_open,  # noqa: E402
                             notes, parse)
@@ -330,7 +331,8 @@ def _requests(app):
     adapter = app.url_map.bind(f"127.0.0.1:{PORT}")
     found = []
     for rule in app.url_map.iter_rules():
-        values = {name: 0 if type(converter).__name__ == "IntegerConverter" else "x"
+        stand_ins = {"IntegerConverter": lambda _: 0, "AnyConverter": lambda c: min(c.items)}
+        values = {name: stand_ins.get(type(converter).__name__, lambda _: "x")(converter)
                   for name, converter in rule._converters.items()}
         url = adapter.build(rule.endpoint, values, force_external=True)
         found += [(rule.endpoint, method, url) for method in sorted(rule.methods - {"OPTIONS"})]
@@ -997,9 +999,9 @@ def thalamus_calls(monkeypatch):
         calls.url_calls += 1
         return real_running_url(exe)
 
-    real_running_url = thalamus.running_url
-    monkeypatch.setattr(thalamus, "find_thalamus", find)
-    monkeypatch.setattr(thalamus, "running_url", url)
+    real_running_url = THALAMUS.running_url
+    monkeypatch.setattr(THALAMUS, "find", find)
+    monkeypatch.setattr(THALAMUS, "running_url", url)
     return calls
 
 
@@ -1009,11 +1011,14 @@ def _thalamus_card(page: Node) -> Node:
 
 
 def _assert_thalamus_logo(node: Node) -> None:
-    """`node` shows Thalamus' logo (the copy of its favicon, day or night itself) and no line
+    """`node` shows Thalamus' logo (copies of its day icon and night logo) and no line
     icon; alt="", the text beside it names the app."""
     img = node.one("img")
     assert (img["class"], img["src"], img["alt"]) == (
-        "app-logo", "/static/thalamus-favicon.svg", "")
+        "app-logo", "/static/thalamus-day.svg", "")
+    night = node.one("source")
+    assert (night["srcset"], night["media"]) == (
+        "/static/thalamus-logo.svg", "(prefers-color-scheme: dark)")
     assert node.first("svg") is None
 
 
@@ -1024,7 +1029,7 @@ def _card_buttons(card: Node) -> list[tuple[str, str]]:
 
 def test_no_thalamus_card_when_switched_off(client, inst, secret, thalamus_calls, fake_thalamus):
     thalamus_calls.exe = fake_thalamus
-    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)     # running all the same
+    THALAMUS.start(fake_thalamus, inst.config_path, inst.logs_dir)     # running all the same
     thalamus_calls.url_calls = 0
     page = _page(log_in(client, secret))
     assert page.first("[data-card=apps]") is None
@@ -1035,7 +1040,7 @@ def test_no_thalamus_card_when_switched_off(client, inst, secret, thalamus_calls
 def test_thalamus_card_running(client, inst, secret, thalamus_calls, fake_thalamus):
     inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
     thalamus_calls.exe = fake_thalamus
-    url = thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    url = THALAMUS.start(fake_thalamus, inst.config_path, inst.logs_dir)
     thalamus_calls.url_calls = 0
     page = _page(log_in(client, secret))
     card = _thalamus_card(page)
@@ -1082,8 +1087,8 @@ def test_thalamus_card_while_the_app_starts_it(client, inst, secret, thalamus_ca
     # running.
     inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
     thalamus_calls.exe = fake_thalamus
-    url = thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir) if running else None
-    monkeypatch.setattr(thalamus, "starting", lambda: True)
+    url = THALAMUS.start(fake_thalamus, inst.config_path, inst.logs_dir) if running else None
+    monkeypatch.setattr(THALAMUS, "starting", lambda: True)
     card = _thalamus_card(_page(log_in(client, secret)))
     if running:
         assert card.one(".d").text == "Thalamus läuft."
@@ -1098,10 +1103,25 @@ def test_thalamus_card_while_the_app_starts_it(client, inst, secret, thalamus_ca
     card = _thalamus_card(english_page(in_english(client).get(f"{BASE}/")))
     assert card.one(".d").text == "Thalamus is starting …"
     # Once the start has ended, the card fetched anew shows the state, without polling.
-    monkeypatch.setattr(thalamus, "starting", lambda: False)
+    monkeypatch.setattr(THALAMUS, "starting", lambda: False)
     card = _thalamus_card(english_page(client.get(f"{BASE}/")))
     assert card.one(".d").text == "Thalamus is not running or does not answer."
     assert card.get("hx-get") is None
+
+
+def test_a_start_that_ends_while_the_row_asks_still_counts(monkeypatch, tmp_path):
+    # The companion comes up, and Spine's own start of it ends, just after it was asked for its URL: the
+    # row says "starting" and asks again. Asked the other way round it would offer "Start" for good.
+    under_way = [True]
+
+    def not_yet(exe):
+        under_way.clear()
+
+    monkeypatch.setattr(THALAMUS, "find", lambda: tmp_path / "thalamus")
+    monkeypatch.setattr(THALAMUS, "starting", lambda: bool(under_way))
+    monkeypatch.setattr(THALAMUS, "running_url", not_yet)
+    row = _companion_row(THALAMUS)
+    assert row["url"] is None and row["starting"]
 
 
 def test_thalamus_route_waits_for_the_apps_start(client, inst, secret, thalamus_calls,
@@ -1110,10 +1130,10 @@ def test_thalamus_route_waits_for_the_apps_start(client, inst, secret, thalamus_
     inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
     thalamus_calls.exe = fake_thalamus
     order = []
-    monkeypatch.setattr(thalamus, "wait_for_start",
-                        lambda timeout=thalamus.START_TIMEOUT: order.append("waited"))
-    real_url = thalamus.running_url
-    monkeypatch.setattr(thalamus, "running_url",
+    monkeypatch.setattr(THALAMUS, "wait_for_start",
+                        lambda timeout=companions.START_TIMEOUT: order.append("waited"))
+    real_url = THALAMUS.running_url
+    monkeypatch.setattr(THALAMUS, "running_url",
                         lambda exe: order.append("asked") or real_url(exe))
     response = log_in(client, secret).get(f"{BASE}/thalamus")
     assert response.status_code == 303
@@ -1141,7 +1161,7 @@ def test_start_and_stop_from_the_card(client, inst, secret, thalamus_calls, fake
     response = client.post(f"{BASE}/thalamus/start", headers=OWN)
     assert response.status_code == 303
     assert response.headers["Location"] == "/#thalamus"
-    url = thalamus.running_url(fake_thalamus)
+    url = THALAMUS.running_url(fake_thalamus)
     assert url is not None
     starts = (fake_thalamus.parent / "starts.log").read_text(encoding="utf-8").splitlines()
     assert [json.loads(line) for line in starts] == [
@@ -1152,11 +1172,11 @@ def test_start_and_stop_from_the_card(client, inst, secret, thalamus_calls, fake
     assert client.post(f"{BASE}/thalamus/start", headers=OWN).status_code == 303
     assert len((fake_thalamus.parent / "starts.log").read_text(
         encoding="utf-8").splitlines()) == 1
-    assert len(thalamus_handovers(fake_thalamus, 1)) == 1
+    assert len(companion_handovers(fake_thalamus, 1)) == 1
     response = client.post(f"{BASE}/thalamus/stop", headers=OWN)
     assert response.status_code == 303
     assert response.headers["Location"] == "/#thalamus"
-    assert thalamus.running_url(fake_thalamus) is None
+    assert THALAMUS.running_url(fake_thalamus) is None
     assert _card_buttons(_thalamus_card(_page(client))) == [
         ("Starten", "/thalamus/start#thalamus")]
     # The switch stays as it was: the card starts and stops, the settings decide.
@@ -1168,7 +1188,7 @@ def test_start_error_shows_in_the_card(client, inst, secret, thalamus_calls, fak
     inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
     thalamus_calls.exe = fake_thalamus
     log_in(client, secret)
-    thalamus_scenario(fake_thalamus, fail_start=True)
+    companion_scenario(fake_thalamus, fail_start=True)
     response = client.post(f"{BASE}/thalamus/start", headers=OWN)
     assert response.status_code == 422
     card = _thalamus_card(parse(response.get_data(as_text=True)))
@@ -1182,9 +1202,9 @@ def test_start_error_shows_in_the_card(client, inst, secret, thalamus_calls, fak
     assert _thalamus_card(_page(client)).all("[data-note=warn]") == []
     assert _thalamus_card(_page(client, "/?thalamus_error=x")).all("[data-note=warn]") == []
     # A stop that fails says so the same way, in the language of the page that sent it.
-    thalamus_scenario(fake_thalamus)
-    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
-    thalamus_scenario(fake_thalamus, fail_quit=True)
+    companion_scenario(fake_thalamus)
+    THALAMUS.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    companion_scenario(fake_thalamus, fail_quit=True)
     response = in_english(client).post(f"{BASE}/thalamus/stop", headers=OWN)
     [warning] = _thalamus_card(english_page(response, 422)).all("[data-note=warn]")
     assert warning.text == "Thalamus did not stop: fake thalamus: cannot quit"
@@ -1202,9 +1222,9 @@ def test_start_output_is_text_and_never_empty(client, inst, secret, thalamus_cal
     thalamus_calls.exe = fake_thalamus
 
     def fails(exe, config_path, logs_dir):
-        raise thalamus.ThalamusError(output)
+        raise CompanionError(output)
 
-    monkeypatch.setattr(thalamus, "start", fails)
+    monkeypatch.setattr(THALAMUS, "start", fails)
     response = log_in(client, secret).post(f"{BASE}/thalamus/start", headers=OWN)
     assert response.status_code == 422
     raw = response.get_data(as_text=True)
@@ -1217,17 +1237,17 @@ def test_start_and_stop_do_nothing_while_switched_off(client, inst, secret, thal
                                                       fake_thalamus):
     # A page from before the switch went off: back to the overview, Thalamus left as it is.
     thalamus_calls.exe = fake_thalamus
-    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
-    url = thalamus.running_url(fake_thalamus)
+    THALAMUS.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    url = THALAMUS.running_url(fake_thalamus)
     log_in(client, secret)
     for route in ("stop", "start"):
         response = client.post(f"{BASE}/thalamus/{route}", headers=OWN)
         assert response.status_code == 303
         assert response.headers["Location"] == "/#thalamus"
-    assert thalamus.running_url(fake_thalamus) == url
-    thalamus.stop(fake_thalamus)
+    assert THALAMUS.running_url(fake_thalamus) == url
+    THALAMUS.stop(fake_thalamus)
     assert client.post(f"{BASE}/thalamus/start", headers=OWN).status_code == 303
-    assert thalamus.running_url(fake_thalamus) is None
+    assert THALAMUS.running_url(fake_thalamus) is None
     assert len((fake_thalamus.parent / "starts.log").read_text(
         encoding="utf-8").splitlines()) == 1
     assert thalamus_calls.finds == 0
@@ -1252,7 +1272,7 @@ def test_sidebar_links_thalamus_when_switched_on(client, inst, secret, thalamus_
                                                  fake_thalamus):
     inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
     thalamus_calls.exe = fake_thalamus
-    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    THALAMUS.start(fake_thalamus, inst.config_path, inst.logs_dir)
     thalamus_calls.url_calls = 0
     log_in(client, secret)
     # After "Einstellungen", into a new tab, never asking Thalamus: the overview asks once for
@@ -1281,7 +1301,7 @@ def test_thalamus_route_redirects_to_its_url(client, inst, secret, thalamus_call
                                              fake_thalamus):
     inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
     thalamus_calls.exe = fake_thalamus
-    url = thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    url = THALAMUS.start(fake_thalamus, inst.config_path, inst.logs_dir)
     thalamus_calls.url_calls = 0
     response = log_in(client, secret).get(f"{BASE}/thalamus")
     assert response.status_code == 303
@@ -1298,9 +1318,9 @@ def test_thalamus_route_goes_to_the_card(client, inst, secret, thalamus_calls, f
     if case != "not_installed":
         thalamus_calls.exe = fake_thalamus
     if case == "no_answer":
-        thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
-        thalamus_scenario(fake_thalamus, hang_url=True)
-        monkeypatch.setattr(thalamus, "STATUS_TIMEOUT", 0.5)
+        THALAMUS.start(fake_thalamus, inst.config_path, inst.logs_dir)
+        companion_scenario(fake_thalamus, hang_url=True)
+        monkeypatch.setattr(companions, "STATUS_TIMEOUT", 0.5)
         thalamus_calls.url_calls = 0
     began = time.monotonic()
     response = log_in(client, secret).get(f"{BASE}/thalamus")
@@ -1313,7 +1333,7 @@ def test_thalamus_route_goes_to_the_card(client, inst, secret, thalamus_calls, f
 def test_thalamus_route_while_switched_off(client, inst, secret, thalamus_calls, fake_thalamus):
     # A page from before the switch went off: the overview, Thalamus not asked.
     thalamus_calls.exe = fake_thalamus
-    thalamus.start(fake_thalamus, inst.config_path, inst.logs_dir)
+    THALAMUS.start(fake_thalamus, inst.config_path, inst.logs_dir)
     thalamus_calls.url_calls = 0
     response = log_in(client, secret).get(f"{BASE}/thalamus")
     assert response.status_code == 303
@@ -1333,6 +1353,118 @@ def test_sidebar_with_invalid_app_table(client, inst, secret, thalamus_calls, fa
     response = client.get(f"{BASE}/thalamus")
     assert response.status_code == 303 and response.headers["Location"] == "/"
     assert thalamus_calls.url_calls == 0
+
+
+# --- Colliculus beside Thalamus ----------------------------------------------------------------
+
+BOTH_ON = CONFIGURED + "[app]\nthalamus = true\ncolliculus = true\n"
+COLLICULUS_ROW = "Colliculus: Fragen, über die es sich zu sprechen lohnt"
+
+
+@pytest.fixture
+def both(monkeypatch, fake_thalamus, fake_colliculus):
+    """Both companion apps installed, as fakes: (Thalamus, Colliculus)."""
+    monkeypatch.setattr(THALAMUS, "find", lambda argv0=None: fake_thalamus)
+    monkeypatch.setattr(COLLICULUS, "find", lambda argv0=None: fake_colliculus)
+    return fake_thalamus, fake_colliculus
+
+
+def _app_rows(page: Node) -> dict[str, Node]:
+    return {row["data-app"]: row for row in page.all("[data-card=apps] [data-app]")}
+
+
+def test_colliculus_alone(client, inst, secret, both):
+    # Only what is switched on shows: its row and its link, nothing of Thalamus.
+    inst.config_path.write_text(CONFIGURED + "[app]\ncolliculus = true\n", encoding="utf-8")
+    page = _page(log_in(client, secret))
+    [(key, row)] = _app_rows(page).items()
+    assert key == row["id"] == "colliculus"
+    assert row.one(".t").text == COLLICULUS_ROW
+    img = row.one("img")
+    assert (img["class"], img["src"]) == ("app-logo", "/static/colliculus-day.svg")
+    assert row.one("source")["srcset"] == "/static/colliculus-logo.svg"
+    for path in (img["src"], row.one("source")["srcset"]):
+        with client.get(f"{BASE}{path}") as response:
+            assert response.status_code == 200
+    assert row.one(".d").text == "Colliculus läuft nicht oder antwortet nicht."
+    assert _card_buttons(row) == [("Starten", "/colliculus/start#colliculus")]
+    assert _thalamus_link(page) is None
+    link = page.one('nav a[href="/colliculus"]')
+    assert (link.text, link["target"], link["rel"]) == ("Colliculus ↗", "_blank", "noreferrer")
+    row = _app_rows(english_page(in_english(client).get(f"{BASE}/")))["colliculus"]
+    assert row.one(".t").text == "Colliculus: questions worth talking about"
+
+
+def test_both_apps_each_in_its_own_state(client, inst, secret, both, monkeypatch):
+    inst.config_path.write_text(BOTH_ON, encoding="utf-8")
+    url = COLLICULUS.start(both[1], inst.config_path, inst.logs_dir)
+    monkeypatch.setattr(THALAMUS, "starting", lambda: True)
+    page = _page(log_in(client, secret))
+    rows = _app_rows(page)
+    assert list(rows) == ["thalamus", "colliculus"]
+    assert [a["href"] for a in page.all("nav a")][-3:] == ["/settings", "/thalamus", "/colliculus"]
+    # Only the one that is starting fetches itself anew.
+    assert rows["thalamus"]["hx-select"] == "#thalamus"
+    assert rows["thalamus"].one(".d").text == "Thalamus wird gerade gestartet …"
+    assert rows["colliculus"].get("hx-get") is None
+    assert rows["colliculus"].one("a", text="Öffnen ↗")["href"] == url
+    assert _card_buttons(rows["colliculus"]) == [("Stoppen", "/colliculus/stop#colliculus")]
+
+
+def test_one_app_missing_leaves_the_other_row_as_it_is(client, inst, secret, both, monkeypatch):
+    inst.config_path.write_text(BOTH_ON, encoding="utf-8")
+    monkeypatch.setattr(COLLICULUS, "find", lambda argv0=None: None)
+    THALAMUS.start(both[0], inst.config_path, inst.logs_dir)
+    rows = _app_rows(_page(log_in(client, secret)))
+    assert rows["thalamus"].one(".d").text == "Thalamus läuft."
+    assert notes(rows["colliculus"]) == [
+        ("info", "Colliculus ist nicht installiert; installiere Spine mit Dr.Thimble neu.")]
+    assert rows["colliculus"].all("button") == []
+
+
+def test_colliculus_opened_started_and_stopped(client, inst, secret, both):
+    inst.config_path.write_text(BOTH_ON, encoding="utf-8")
+    log_in(client, secret)
+    assert client.get(f"{BASE}/colliculus").headers["Location"] == "/#colliculus"   # none runs
+    response = client.post(f"{BASE}/colliculus/start", headers=OWN)
+    assert response.headers["Location"] == "/#colliculus"
+    url = COLLICULUS.running_url(both[1])
+    assert url is not None and THALAMUS.running_url(both[0]) is None
+    assert client.get(f"{BASE}/colliculus").headers["Location"] == url
+    assert (inst.logs_dir / "colliculus.log").exists()
+    assert client.post(f"{BASE}/colliculus/stop", headers=OWN).status_code == 303
+    assert COLLICULUS.running_url(both[1]) is None
+
+
+def test_a_failure_stands_in_its_own_row(client, inst, secret, both):
+    inst.config_path.write_text(BOTH_ON, encoding="utf-8")
+    companion_scenario(both[1], fail_start=True)
+    response = log_in(client, secret).post(f"{BASE}/colliculus/start", headers=OWN)
+    assert response.status_code == 422
+    rows = _app_rows(parse(response.get_data(as_text=True)))
+    [warning] = rows["colliculus"].all("[data-note=warn]")
+    assert warning.text == ("Colliculus ist nicht gestartet: fake colliculus: cannot start")
+    assert rows["thalamus"].all("[data-note=warn]") == []
+
+
+def test_two_apps_that_do_not_answer_cost_one_timeout(client, inst, secret, both, monkeypatch):
+    inst.config_path.write_text(BOTH_ON, encoding="utf-8")
+    for exe in both:
+        companion_scenario(exe, hang_url=True)
+    monkeypatch.setattr(companions, "STATUS_TIMEOUT", 1.5)
+    log_in(client, secret)
+    began = time.monotonic()
+    rows = _app_rows(_page(client))
+    assert time.monotonic() - began < 2.8
+    assert [row.one(".d").text for row in rows.values()] == [
+        "Thalamus läuft nicht oder antwortet nicht.",
+        "Colliculus läuft nicht oder antwortet nicht."]
+
+
+def test_only_the_companions_have_such_routes(client, inst, secret):
+    log_in(client, secret)
+    assert client.get(f"{BASE}/hypothalamus").status_code == 404
+    assert client.post(f"{BASE}/hypothalamus/start", headers=OWN).status_code == 404
 
 
 def test_every_response_forbids_framing(client, secret):
@@ -2274,11 +2406,12 @@ def test_two_cards_side_by_side_come_from_the_shared_stylesheet():
 
 
 def test_thalamus_logo_is_served(client):
-    # The copy of Thalamus' favicon the sidebar and the card "Companion apps" show.
-    response = client.get(f"{BASE}/static/thalamus-favicon.svg")    # no cookie needed
-    assert response.status_code == 200 and response.mimetype == "image/svg+xml"
-    assert response.get_data(as_text=True).startswith("<svg ")
-    response.close()
+    # The copies of Thalamus' icons the sidebar and the card "Companion apps" show.
+    for name in ("thalamus-day.svg", "thalamus-logo.svg"):
+        response = client.get(f"{BASE}/static/{name}")    # no cookie needed
+        assert response.status_code == 200 and response.mimetype == "image/svg+xml"
+        assert response.get_data(as_text=True).startswith("<svg ")
+        response.close()
 
 
 def test_every_page_loads_the_shared_stylesheet_before_its_own(client, secret):

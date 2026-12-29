@@ -362,6 +362,14 @@ def test_shipped_prompts_carry_the_previous_summary_rule(path):
     assert "Ticked hard" not in text and "[x]" not in text
 
 
+def test_shipped_prompts_explain_the_questions():
+    enrich, merge = (" ".join(path.read_text(encoding="utf-8").split())
+                     for path in (DEFAULT_PROMPT, DEFAULT_MERGE_PROMPT))
+    assert "- user_questions: what the user wanted to know in this chat, at most three" in enrich
+    assert "- open_questions: what this chat leaves open for the user" in enrich
+    assert "- user_questions: the questions of the whole chat, at most three" in merge
+
+
 # --- the prompts: files the configuration points to, with shipped defaults ---
 
 # Hints with `$` and braces: a filled-in value is never read as a placeholder again.

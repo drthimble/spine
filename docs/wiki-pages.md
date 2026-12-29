@@ -54,7 +54,8 @@ up to `related_limit` topics with a page that share at least `related_min_shared
 first, then its pages. A fixed section without content shows `—`. Every statement cites its
 sources: the LLM writes a marker such as `[2026/hermes-c80d2500]` (the chat file's path without
 `chats/` and `.md`) or `[@homelab/ports.md]` (`@` and the path of a page of a person or an agent),
-and spine turns the markers into links named by the chat's date or the page's title. A link is
+or `[corrections/<name>]` (a correction), and spine turns the markers into links named by the
+chat's date or the page's title. A link is
 made only to what exists after the run.
 
 **✓ is only for what a person wrote.** A statement in a list (current state, decisions,
@@ -96,10 +97,14 @@ any path outside `chats/` and the folders starting with `_`, is a source of the 
   joins, the page is built anew (`new`).
 - **Otherwise** the page is a summary, built from chats and pages together, with "Checked" and
   "Contradictions" parts. **Rank when sources disagree: a page of a person over a chat over a page of
-  an agent.** The rank decides the current state; the contradiction stays shown under
-  "Contradictions" ("Widersprüche") with each side's source and date. The same person changing a value over time (their
-  chats, or a page's versions) is history, not a conflict. A person's page against a chat or an
-  agent page is always one.
+  an agent.** The rank decides the current state.
+  "Contradictions" ("Widersprüche") shows what is still open: statements that cannot both hold,
+  each side with its source and date, also when both come from chats of one person. What the
+  sources already settle (a corrected mistake, a decision a later one replaced) is history. A
+  person's page against a chat or an agent page is always shown. A contradiction is resolved by
+  talking about it, by a short note in `_corrections/` (see [Corrections](#corrections)) or by
+  editing your page: once a newer source says what holds, the next run takes it off the page and
+  notes the change in the history.
 - **`INDEX.md` and `README.md`** list these pages under their topic (`INDEX.md`) and, for a wiki
   without chats (one whose `accepts` lacks `chats`), count them where the chats would be;
   `README.md` links `chats/` only when the wiki has chats.
@@ -208,6 +213,42 @@ entry ending in `.md` is a file relative to the repo (`how-to/hindsight-setup.md
 topic with a page (an alias works). An entry that leads nowhere is left out and listed under
 "Page problems".
 
+### Corrections
+
+A file in `_corrections/` settles a contradiction on a topic page. `SCHEMA.md` in every wiki shows
+how to write one by hand; the model gets it as an ordinary chat of its date, so all rules of
+[When a page is written](#when-a-page-is-written) apply: new, it is folded in; changed or deleted,
+the page is rebuilt. A date without a time counts as the end of that day; a note dated ahead waits
+for its day. A correction makes no
+topic page, reaches only pages the model writes, and counts nowhere as a chat.
+
+With `dismissed: true` it only takes the contradiction off the page. Spine does that itself,
+without the model, before a page is saved. A note takes off one contradiction, and only one
+with the same subject and at least one of its sources, or one that has the same sources, or at
+least two of them, and more than half of the longer words of the note's `title`; without
+`conflict` only the same subject counts.
+Of several the likeliest goes; in doubt the entry stays. Others like it are remembered in
+`_meta/set-aside.json` and stay on later runs too; once one of them has left the page or been
+reworded, the note takes off only an entry with exactly its subject. Entries with exactly the
+same subject are one matter to Spine: if they share a source with the note, they can all go, one per
+page and run. A note works on the page of the topic and on those above and below it; there, while the topic
+has a page of its own, only the same subject counts. A source of the same day as the note does not
+reopen the matter, one of a later day does.
+
+**From Colliculus:** while `[app] colliculus` is on, every run that builds the pages of a wiki
+(from the app or the command line) first asks Colliculus (`colli corrections`) for your answers to
+its contradictions and writes each as a file, once, with `author: "spine:<name>"` as in a chat
+file: what an agent reports of a talk does not count as a page you checked. What you change in it
+stays, and a later answer to the same question is one more file. The run's `corrections=<n>` says
+how many. Only answers about this very folder count, not those about a wiki of the same name in
+another Spine. If Colliculus is missing or does not answer, or an answer cannot be used, the run goes on and prints
+a `NOTE`, which the app shows with the last run as a warning. A file taken over that you delete by
+hand may come back while Colliculus still reports the answer; leave its `chat_date` as it is, since
+Spine tells a later answer by it. Spine commits the files it wrote (also when you delete one) and
+those a split gave another topic; what you write by hand you commit yourself, and `_meta/review.md` names one that a
+page cites and git does not have. All instances that build pages need this release: an older
+Spine skips the folder and rebuilds pages without it.
+
 ### Splitting a page
 
 When a page's content grows larger than `split_tokens`, one LLM call proposes subtopics: it gets
@@ -218,7 +259,7 @@ the page's overview, the existing subtopics and every chat of the page (its titl
 unless its topic has a page already; so is one that `topics.toml` sends elsewhere. In the chat
 files of the groups kept, the labels that name the page's topic become `<topic>/<slug>` (the
 `topics` line only; the enrichment in the SSOT keeps the original labels). The page and its new
-subpages are rebuilt in the same run, and a subpage that grows too large is split in turn.
+subpages are rebuilt in the same run; the page's corrections move with their group, and a subpage that grows too large is split in turn.
 
 A page is checked once per run at most; if nothing was split, the next try waits until the page
 has grown by `promote_chats` chats ("Large pages" in `review.md` shows it meanwhile). A page whose
@@ -329,9 +370,10 @@ A file that cannot be read or is invalid skips the wiki before anything is writt
 - **The chat template** belongs to the home wiki; every other wiki copies its chat files. The
   home wiki takes the `chat.md` of the pack of `[enrich] language`, the language of the
   summaries. Placeholders: `$summary`
-  (required), `$title`, `$source`, `$chat_date`, `$decisions`, `$state_changes`, `$rejected`,
-  and `$open_questions`. A chat file holds no hard facts (`$hard_facts` is an unknown placeholder
-  and a template error). A new template applies to the chat files written from then on.
+  (required), `$title`, `$source`, `$chat_date`, `$user_questions`, `$decisions`,
+  `$state_changes`, `$rejected` and `$open_questions`. A chat file holds no hard facts
+  (`$hard_facts` is an unknown placeholder and a template error). A new template applies to the
+  chat files written from then on.
 - **The page template's** placeholders are `$title`, `$overview`, `$chat_count`, `$first`,
   `$last`, `$related`, `$contents`, `$state`, `$sections`, `$subtopics`, `$decisions`,
   `$rejected`, `$history`, `$sources`, `$checked` (the line of checked pages) and `$conflicts`;
@@ -395,6 +437,9 @@ page_from = "neu aufgebaut {date}"  # optional: a topic page's last full rebuild
 years = "Chats nach Jahr"       # optional: the link to chats/ in README.md
 all_pages = "Alle Seiten"       # optional: the title of INDEX.md in a wiki that takes no chats
 as_of = "Stand {date}"          # optional: the date in its head line
+correction = "Korrektur"        # optional, as the next two: the words of a correction Spine writes
+decisions = "Entscheidungen"
+dismissed = "Nicht weiter verfolgt"
 
 [count]                         # one: at exactly 1, other: else; each with {count}
 chats = { one = "{count} Chat", other = "{count} Chats" }
@@ -410,7 +455,8 @@ wiki_pages = { one = "{count} Seite", other = "{count} Seiten" }  # optional: th
                                 # wiki that takes no chats, in INDEX.md
 ```
 
-Every key is required except `page_from`, `years`, `all_pages`, `as_of`, `count.missing`,
+Every key is required except `page_from`, `years`, `all_pages`, `as_of`, `correction`,
+`decisions`, `dismissed`, `count.missing`,
 `count.checked`, `count.agent_pages` and `count.wiki_pages`, every text non-empty, and no other key is allowed. An own pack without the
 optional ones takes them from the shipped pack of its id, else from `en`. In INDEX.md they follow a topic whose page exists: `· neu aufgebaut 28.11.2026` (its
 last full rebuild; folding new chats in keeps that date) and, only when chats that belong in the

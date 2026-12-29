@@ -25,7 +25,7 @@ from tests.app_helpers import BASE, OWN, app, client, runner, secret  # noqa: E4
 from tests.app_html import Node, fields, form, is_open, options, parse  # noqa: E402
 from tests.app_settings_helpers import (EXPORT, KEY, SOURCE, _add, _add_form,  # noqa: E402,F401
                                         _card, _entry, _export_url, _fold, _followed, _help, inst,
-                                        _lines, _manifest_file, _more, _no_thalamus, _ok, _opened,
+                                        _lines, _manifest_file, _more, _no_companion, _ok, _opened,
                                         _page, _parsed, _path_field, _raw, _send_manifest,
                                         _source_rows, _states, _text, _upload, _warns)
 
@@ -745,9 +745,23 @@ def test_rejected_source_keeps_the_input_and_the_file(client, inst):
     sent = fields(_add_form(page))                                # the input is kept
     assert (sent["format"], sent["path"]) == ("hermes-legacy", "some/where")
     assert inst.config_path.read_bytes() == before
-    assert not (inst.home / "spine.toml.new").exists()
+    assert [p.name for p in inst.home.glob("*spine.toml*")] == ["spine.toml"]
     assert _add(client, "hermes-legacy", "  ").status_code == 303  # blank: its own folder
     assert load_config(inst.config_path).sources[0].path == "knowledge/hermes-legacy"
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_remove_leaves_the_comment_of_the_next_section(client, inst, index):
+    second = '\n# The old chats.\n[[sources]]\npath = "old"\nformat = "claude-chat"\nname = "old"\n'
+    behind = "\n# --- The language model ---\n# [enrich]\n"
+    inst.config_path.write_text(SOURCE + second + behind, encoding="utf-8")
+    path = tomllib.loads(inst.config_path.read_text(encoding="utf-8"))["sources"][index]["path"]
+    response = client.post(f"{BASE}/settings/sources/{index}/remove", data={"path": path}, headers=OWN)
+    assert response.status_code == 303
+    text = inst.config_path.read_text(encoding="utf-8")
+    assert "# The old chats.\n" in text and text.endswith(behind)
+    [left] = load_config(inst.config_path).sources
+    assert left.path != path
 
 
 def test_remove_of_a_changed_list_is_refused(client, inst):

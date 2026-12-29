@@ -1,7 +1,7 @@
 # wiki-schema.toml – written by spine on every wiki run, for Thalamus' wiki check
 base = 2
 anchors = "{anchors}"
-ignore = ["_meta/**", "_templates/**", "_facts/**", "SCHEMA.md"]
+ignore = ["_meta/**", "_templates/**", "_facts/**", "_corrections/**", "SCHEMA.md"]
 
 # Every page: `author` says who wrote it (a name: a person; "spine:<name>": a chat file;
 # "spine": a topic page; "agent:<client>": an agent), `stale_after` how many days it stays

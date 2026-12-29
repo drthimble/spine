@@ -20,7 +20,7 @@ approvals = "Approvals"
 facts = "Unconfirmed facts"
 chats = "Chats"
 settings = "Settings"
-thalamus = "Thalamus ↗"
+companion = "{name} ↗"
 
 [base.nav.approvals_open]
 one = "{count} approval open"
@@ -80,24 +80,26 @@ section_unusable = "The [{section}] table of spine.toml cannot be used"
 [app_table]
 unlock = "[app] unlock must be a list of {valid}"
 
-# Thalamus, the agents' access to the wikis and banks (spine_app/thalamus.py), where the
-# settings and the overview speak of it.
-[thalamus]
-not_installed = "Thalamus is not installed; reinstall Spine with Dr.Thimble."
-# Thalamus' row in the overview's card “Companion apps” (overview.html): what it is, whether it
-# runs (one that does not answer in a short time counts as not running) or the app is starting
-# it, its link and buttons, and the heading over Thalamus' output when a start or stop from there
-# failed (a short reason when there is none).
-running = "Thalamus is running."
-starting = "Thalamus is starting …"
-not_running = "Thalamus is not running or does not answer."
-purpose = "MCP server for your agents' memory"
+# The companion apps, Thalamus and Colliculus (spine_app/companions.py), {name} each: a row in the
+# overview's card “Companion apps” (overview.html): whether the app runs (one that does not answer
+# in a short time counts as not running) or Spine is starting it, its link and buttons, and the
+# heading over its output when a start or stop from there failed (a short reason when there is none).
+[apps]
+not_installed = "{name} is not installed; reinstall Spine with Dr.Thimble."
+running = "{name} is running."
+starting = "{name} is starting …"
+not_running = "{name} is not running or does not answer."
 open = "Open ↗"
 start = "Start"
 stop = "Stop"
-not_started = "Thalamus did not start:"
-not_stopped = "Thalamus did not stop:"
+not_started = "{name} did not start:"
+not_stopped = "{name} did not stop:"
 no_output = "no output, see {log}"
+
+# What each is, after its name.
+[apps.purpose]
+thalamus = "MCP server for your agents' memory"
+colliculus = "questions worth talking about"
 
 # Why a change of spine.toml was refused before the core's check (spine_app/config_edit.py).
 [config_edit]
@@ -650,11 +652,11 @@ unchecked = "Saved. The check didn't start because a run or another action is in
 cloning = "Saved. The working copy is being created now (spine wiki init); the run shows how it goes."
 not_cloned = "Saved. The app does not create the working copy by itself, as a run or another action is in progress; press “Create working copy” later."
 key_kept = "Saved. The source takes the key from {file}, which was already there; if it belongs to another instance, enter the right one here."
-# The Thalamus switch, saved on or off, and Thalamus started or stopped with it; saved off
+# The switch of a companion app, saved on or off, and the app started or stopped with it; saved off
 # while none runs or answers: nothing stopped.
-started = "Saved. Thalamus is running."
-stopped = "Saved. Thalamus has stopped."
-not_running = "Saved. Thalamus is not running or does not answer."
+started = "Saved. {name} is running."
+stopped = "Saved. {name} has stopped."
+not_running = "Saved. {name} is not running or does not answer."
 
 # Why a save could not do everything (settings.ERRORS): the home wiki could not be set up.
 [settings.errors]
@@ -1073,17 +1075,20 @@ no_backup = "The backup cannot be created: {reason}"
 not_removed = "The uploaded backup cannot be removed: {reason}"
 no_upload = "There is no uploaded backup. Please upload the file again and check its preview."
 
-# The Thalamus card (_settings_data.html, data.save_thalamus): its state line, the switch and
-# its help, and the heading over Thalamus' output when a start or stop failed.
-[settings.thalamus]
-title = "Thalamus"
+# The card of a companion app (_settings_data.html, data.save_companion): its state line, the
+# switch, and the heading over the app's output when a start or stop failed.
+[settings.apps]
 on = "on"
 off = "off"
 not_installed = "not installed"
-switch = "Start Thalamus with Spine"
-help = "Thalamus lets Claude Desktop and Claude Code read your wikis and banks. While the switch is on, it starts with Spine; the card on the overview and “Thalamus ↗” in the sidebar open it."
-not_started = "Saved, but Thalamus did not start:"
-not_stopped = "Saved, but Thalamus did not stop:"
+switch = "Start {name} with Spine"
+not_started = "Saved, but {name} did not start:"
+not_stopped = "Saved, but {name} did not stop:"
+
+# What each switch does.
+[settings.apps.help]
+thalamus = "Thalamus lets Claude Desktop and Claude Code read your wikis and banks. While the switch is on, it starts with Spine; the card on the overview and “Thalamus ↗” in the sidebar open it."
+colliculus = "Colliculus finds questions in the chats of your home wiki, and your agent talks about them with you. While the switch is on, it starts with Spine; the card on the overview and “Colliculus ↗” in the sidebar open it. Its first search reads all your chats and may keep the language model busy for an hour."
 
 # The preview of a restore (restore.html), shown after the upload.
 [settings.restore]
@@ -1112,6 +1117,7 @@ settings_missing = "{path}: no _meta/wiki.toml; run `spine wiki init`"
 facts_kept = "{path} was changed elsewhere and could not be merged: this instance's facts stay, the other side's are gone"
 facts_author = "this wiki accepts facts: the author '{author}' cannot name the facts file _facts/NAME.json: {why}"
 chats_not_accepted = "this wiki does not accept chats (accepts in _meta/wiki.toml): {chats} chat file(s) not written; they are written later only by `spine sync --replay` once accepts has chats again"
+answers_left = "not all answers from Colliculus were taken over: {reason}"
 not_maintainer = "only the maintainer '{maintainer}' changes the settings of this wiki (you are '{author}')"
 
 [core.enrich]

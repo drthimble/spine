@@ -1,7 +1,7 @@
-/* The look both apps share, Spine's and Thalamus': this file is the same byte for byte in both
-   (spine_app/web/static/base.css in Spine, src/thalamus/interfaces/web/static/base.css in
-   Thalamus). Change both: Dr.Thimble refuses to build a zip while they differ. Each app's own
-   rules are in its app.css, which its pages load after this file.
+/* The look Spine, Thalamus and Colliculus share: this file is the same byte for byte in all three
+   (spine_app/web/static/ in Spine, src/thalamus/interfaces/web/static/ in Thalamus,
+   colliculus_app/web/static/ in Colliculus). Change all: Dr.Thimble refuses to build a zip while
+   they differ. Each app's own rules are in its app.css, which its pages load after this file.
    The look is that of Spine's draft (docs/superpowers/specs/2026-11-10-v2-mockups/
    frontend-entwurf.html, view 1) without its frames: the window fills the tab. System fonts
    only, no images from outside. Sections: tokens, base, frame (sidebar, main column, page head),
@@ -9,7 +9,7 @@
    the sidebar, narrow windows. */
 
 /* --- tokens ---------------------------------------------------------------------------------
-   Every colour of both apps is one of these tokens; no other rule, template or script names a
+   Every colour of the apps is one of these tokens; no other rule, template or script names a
    colour. Text on any background of the page (the window's, the sidebar's, a tile's, a chip's,
    a note's) has at least 4.5:1 contrast: --muted and --faint for secondary text, --link for
    links; --on-accent on --accent (a primary button, a badge) too. The focus ring (--focus) has
@@ -68,8 +68,14 @@ code{font:12.5px/1.4 var(--mono);background:var(--win);border:1px solid var(--li
 .nav a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;color:var(--text);text-decoration:none;font-size:13.5px}
 .nav a.on{background:var(--hover);font-weight:500}
 .nav svg{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
-/* The companion app's logo (its favicon, day or night itself) at the size of an icon, scaled
-   like .logo: the link to the other app in the sidebar, its row in Spine's card "Companion apps". */
+/* The links to the other apps, set apart from the app's own pages by a line, at the same indent. */
+.nav .apps{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+/* The companion app's logo, day or night by its <picture> like .logo (a favicon that picks itself
+   stays the day icon in Safari's dark mode), at the size of an icon and scaled like .logo: the link
+   to the other app in the sidebar, its row in the card "Companion apps". The <picture> has no
+   box; its <source> must have none either, or it counts as a flex item and its gap indents the link. */
+.nav picture,.row picture{display:contents}
+.nav source,.row source{display:none}
 .app-logo{width:16px;height:16px;flex:none;transform:scale(var(--logo-scale))}
 .side-foot{margin:auto 0 0;padding:12px 10px 4px;border-top:1px solid var(--line)}
 .side-foot form{margin:0}
@@ -271,6 +277,7 @@ table.list td:not(.title):not(:first-child){white-space:nowrap;color:var(--muted
   .brand{padding:0 8px 0 0}
   .side-fold{display:none}
   .nav{display:flex;flex-wrap:wrap;gap:2px}
+  .nav .apps{display:flex;flex-wrap:wrap;gap:2px;flex-basis:100%;margin-top:6px;padding-top:8px}
   .side-foot{margin:0 0 0 auto;padding:0;border-top:0;display:flex;align-items:center;gap:8px}
   .lang{margin-top:0}
   .main{padding:20px 16px}

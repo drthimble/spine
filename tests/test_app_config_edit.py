@@ -49,7 +49,7 @@ def test_edit_keeps_comments_and_unknown_sections(inst):
     edit_config(inst.config_path, _set_port(8123))
     assert inst.config_path.read_text(encoding="utf-8") == HAND_WRITTEN + "\n[app]\nport = 8123\n"
     assert load_config(inst.config_path).enrich.model == "m"
-    assert not (inst.home / "spine.toml.new").exists()
+    assert [p.name for p in inst.home.glob("*spine.toml*")] == ["spine.toml"]
 
 
 def test_edit_keeps_crlf_line_ends(inst):
@@ -77,7 +77,7 @@ def test_rejected_edit_leaves_the_file_and_no_new_file(inst, change, message):
         edit_config(inst.config_path, change)
     assert message in str(exc.value)
     assert inst.config_path.read_bytes() == before
-    assert not (inst.home / "spine.toml.new").exists()
+    assert [p.name for p in inst.home.glob("*spine.toml*")] == ["spine.toml"]
 
 
 def test_relative_paths_resolve_in_the_same_folder(inst, monkeypatch):
@@ -119,7 +119,7 @@ def test_unparsable_file_is_rejected_unchanged(inst, content, code):
     assert [message.code for message in messages_of(exc.value.text)] == [code]
     assert called == []
     assert inst.config_path.read_bytes() == content
-    assert not (inst.home / "spine.toml.new").exists()
+    assert [p.name for p in inst.home.glob("*spine.toml*")] == ["spine.toml"]
 
 
 def test_edit_keeps_the_mode_of_the_file(inst):
@@ -128,6 +128,15 @@ def test_edit_keeps_the_mode_of_the_file(inst):
     inst.config_path.chmod(0o600)
     edit_config(inst.config_path, _set_port(8123))
     assert stat.S_IMODE(inst.config_path.stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need a right there")
+def test_a_linked_file_stays_linked(inst, tmp_path):
+    real = tmp_path / "dotfiles.toml"
+    inst.config_path.rename(real)
+    inst.config_path.symlink_to(real)
+    edit_config(inst.config_path, _set_port(8123))
+    assert inst.config_path.is_symlink() and "8123" in real.read_text(encoding="utf-8")
 
 
 def test_write_secret_mode_0600_and_value(inst):
@@ -173,10 +182,16 @@ def test_write_text_file_replaces_atomically(tmp_path):
     # An empty one (`sources = []`) is replaced, not left as an inline array.
     ('sources = []\ndb = "x"\n',
      'db = "x"\n\n[[sources]]\npath = "p"\nformat = "claude-chat"\n'),
-    # Another entry is added after the last one, before a following table.
+    # Another entry is added after the last one, above a following table and its comment.
     ('[[sources]]\npath = "a"  # first\nformat = "claude-code"\n\n[enrich]\nmodel = "m"\n',
      '[[sources]]\npath = "a"  # first\nformat = "claude-code"\n\n'
-     '[[sources]]\npath = "p"\nformat = "claude-chat"\n[enrich]\nmodel = "m"\n'),
+     '[[sources]]\npath = "p"\nformat = "claude-chat"\n\n[enrich]\nmodel = "m"\n'),
+    ('[[sources]]\npath = "a"\n\n# --- Where it goes ---\n[sinks.w]\nprovider = "wiki"\n',
+     '[[sources]]\npath = "a"\n\n[[sources]]\npath = "p"\nformat = "claude-chat"\n\n'
+     '# --- Where it goes ---\n[sinks.w]\nprovider = "wiki"\n'),
+    # The entries as an array of inline tables stay one.
+    ('sources = [{path = "a"}]\n\n[enrich]\nmodel = "m"\n',
+     'sources = [{path = "a"}, {path = "p",format = "claude-chat"}]\n\n[enrich]\nmodel = "m"\n'),
 ])
 def test_append_table_adds_an_entry_to_an_array_of_tables(before, after):
     doc = tomlkit.parse(before)
@@ -290,6 +305,18 @@ def test_drop_named_takes_a_table_and_an_empty_key_out():
     config_edit.drop_named(doc, "sinks", "b")
     assert doc.unwrap() == {"db": "x", "enrich": {"model": "m"}}
     assert "sinks" not in tomlkit.dumps(doc)
+
+
+@pytest.mark.parametrize("key, name, comment", [
+    ("sinks", "full", "# The summaries into Hindsight.\n[sinks.summary]"),
+    ("sinks", "summary", "# Hindsight servers.\n[hindsight.mini]"),
+])
+def test_drop_named_leaves_the_comment_of_the_next_section_above_it(key, name, comment):
+    doc = tomlkit.parse(SPINE_TOML)
+    config_edit.drop_named(doc, key, name)
+    text = tomlkit.dumps(doc)
+    assert f"\n\n{comment}\n" in text and f"[{key}.{name}]" not in text
+    assert text.count("#") == SPINE_TOML.count("#")
 
 
 def test_app_table_is_the_table_itself():

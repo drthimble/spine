@@ -175,6 +175,6 @@ from a source of its own (`wiki = "<name>"`), as Thalamus' own documentation des
 repo needs the connection's token. Thalamus leaves `_meta/` (spine's bookkeeping) out of search
 by default, as every path segment that starts with `_`; `SCHEMA.md` stays searchable, since
 agents need the conventions. Spine is the wiki's only writer.
-`thalamus validate <clone>` checks the wiki against its `wiki-schema.toml`, which leaves out
+`thal validate <clone>` checks the wiki against its `wiki-schema.toml`, which leaves out
 `_meta/`, `_templates/`, `_facts/` and `SCHEMA.md`, takes `README.md` and `INDEX.md` as index pages and builds
 heading anchors by the rule its `anchors` names (GitLab's for a wiki on GitLab).

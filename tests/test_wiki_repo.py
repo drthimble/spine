@@ -115,7 +115,7 @@ def test_commit_all_commits_only_wiki_paths_and_not_topics_toml(tmp_path):
     assert set(WIKI_PATHS) == {":(glob)chats/**/*.md", "README.md", "INDEX.md",
                                "_meta/mapping.toml", "_meta/review.md", "_meta/candidates.md",
                                "_meta/paths.toml", ":(glob)_meta/pages/**/*.json", "SCHEMA.md",
-                               "wiki-schema.toml"}
+                               "_meta/set-aside.json", "wiki-schema.toml"}
 
 
 def test_commit_all_commits_the_topic_pages_it_is_given(tmp_path):

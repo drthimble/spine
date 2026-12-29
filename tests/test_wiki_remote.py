@@ -131,7 +131,7 @@ def _squash_into_main(a, branch):
 def test_auth_env_carries_the_token_only_as_a_header(tmp_path):
     env = auth_env(TOKEN)
     assert not any(TOKEN in value or f"spine:{TOKEN}" in value for value in env.values())
-    assert env["GIT_CONFIG_COUNT"] == "6"
+    assert env["GIT_CONFIG_COUNT"] == "7"
     # An empty value first: any extra header configured before is dropped.
     assert (env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]) == ("http.extraHeader", "")
     assert env["GIT_CONFIG_KEY_1"] == "http.extraHeader"
@@ -158,7 +158,7 @@ def test_auth_env_disables_credential_helpers_and_prompts(tmp_path, monkeypatch,
         assert env["GIT_TRACE_REDACT"] == "1"      # a trace never shows the header
         assert (env["LC_ALL"], env["LANGUAGE"]) == ("C", "C")   # spine matches git's English
         for key, value in (("http.followRedirects", "false"), ("http.lowSpeedLimit", "1000"),
-                           ("http.lowSpeedTime", "60")):
+                           ("http.lowSpeedTime", "60"), ("core.longpaths", "true")):
             assert spine_git.run(repo, "config", "--get", key,
                                  token=token).stdout.strip() == value
     env = auth_env(TOKEN)
@@ -199,11 +199,11 @@ def test_auth_env_keeps_the_inherited_config_entries_and_appends_its_own(tmp_pat
     monkeypatch.setenv("GIT_CONFIG_KEY_1", "user.name")
     monkeypatch.setenv("GIT_CONFIG_VALUE_1", "Inherited Name")
     env = auth_env(TOKEN)
-    assert env["GIT_CONFIG_COUNT"] == "8"
-    assert [env[f"GIT_CONFIG_KEY_{index}"] for index in range(8)] == [
+    assert env["GIT_CONFIG_COUNT"] == "9"
+    assert [env[f"GIT_CONFIG_KEY_{index}"] for index in range(9)] == [
         "safe.directory", "user.name",
         "http.extraHeader", "http.extraHeader", "credential.helper", "http.followRedirects",
-        "http.lowSpeedLimit", "http.lowSpeedTime"]
+        "http.lowSpeedLimit", "http.lowSpeedTime", "core.longpaths"]
     repo = init_repo(tmp_path / "wiki")
     for key, value in (("safe.directory", "/srv/wikis/*"), ("user.name", "Inherited Name"),
                        ("http.followRedirects", "false"),

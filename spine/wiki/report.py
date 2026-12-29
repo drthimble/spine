@@ -3,7 +3,8 @@ list of chats per year (`chats/<year>/README.md`) and the review view (`_meta/re
 from the topic model and the status of the pages after the page step (v2-wiki-team-app-design
 §5.5.1, §5.5.2). A wiki that takes no chats holds the pages people write, in the folders they
 chose: there the folders are the outline, a `README.md` in every folder and an INDEX.md of
-every page by its folder (render_folder_readmes, render_folder_index). README.md, INDEX.md and the year lists are in the wiki's language: their
+every page by its folder (render_folder_readmes, render_folder_index). README.md, INDEX.md and the
+year lists are in the wiki's language: their
 templates, words, counts and dates come from its language pack (spine.wiki.language); spine renders
 the lists and fills them in as a whole. review.md stays English. All are plain text and carry no
 date of today, only dates of chats and pages, so an unchanged wiki renders the same bytes and a run

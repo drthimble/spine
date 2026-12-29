@@ -30,7 +30,8 @@ MAX_SUMMARY_VERSIONS = 100
 # The hidden options `unlock` may name, each a list of what it offers (unsupported_formats).
 UNLOCKS = ("unsupported", "experimental")
 # The keys a message about an unknown key names as valid: never `unlock`.
-_SHOWN_APP_KEYS = frozenset({"port", "enrich_batch", "summary_versions", "thalamus"})
+_SHOWN_APP_KEYS = frozenset({"port", "enrich_batch", "summary_versions", "thalamus",
+                             "colliculus"})
 _APP_KEYS = _SHOWN_APP_KEYS | {"unlock"}
 
 
@@ -41,8 +42,9 @@ class AppSettings:
     enrich_batch: int = DEFAULT_ENRICH_BATCH
     # the earlier versions of a summary a chat's page lists at most
     summary_versions: int = DEFAULT_SUMMARY_VERSIONS
-    # whether the app starts Thalamus (spine_app.thalamus) with itself
+    # whether the app starts these companion apps (spine_app.companions) with itself
     thalamus: bool = False
+    colliculus: bool = False
     # the hidden options the app offers too (UNLOCKS); none unless named
     unlock: frozenset[str] = frozenset()
     # Why the defaults stand in for the file's [app], if they do: English, holding the core's
@@ -82,8 +84,8 @@ def app_settings_of(data: dict) -> AppSettings:
     the file already); the defaults without one. An [app] that is no table, an unknown key, a
     port that is no integer from 1024 to 65535, an enrich_batch that is no integer from 1 to
     MAX_ENRICH_BATCH, a summary_versions that is no integer from 1 to MAX_SUMMARY_VERSIONS, a
-    thalamus that is no bool, or an unlock that is no list of UNLOCKS gives the defaults with
-    `error` saying so."""
+    thalamus or colliculus that is no bool, or an unlock that is no list of UNLOCKS gives the
+    defaults with `error` saying so."""
     app = data.get("app", {})
     if not isinstance(app, dict):
         return _refused("config.app_not_table")
@@ -101,11 +103,12 @@ def app_settings_of(data: dict) -> AppSettings:
             return _refused("config.integer_from_to", where="[app]", key=key, low=low, high=high)
         numbers[key] = value
     port, batch, versions = numbers["port"], numbers["enrich_batch"], numbers["summary_versions"]
-    thalamus = app.get("thalamus", False)
-    if not isinstance(thalamus, bool):
-        return _refused("config.not_a_boolean", where="[app]", key="thalamus")
+    switches = {key: app.get(key, False) for key in ("thalamus", "colliculus")}
+    for key, on in switches.items():
+        if not isinstance(on, bool):
+            return _refused("config.not_a_boolean", where="[app]", key=key)
     unlock = app.get("unlock", [])
     if not isinstance(unlock, list) or not all(isinstance(u, str) and u in UNLOCKS for u in unlock):
         return AppSettings(error=KeyedText("app_table.unlock", valid=", ".join(UNLOCKS)))
     return AppSettings(port=port, enrich_batch=batch, summary_versions=versions,
-                       thalamus=thalamus, unlock=frozenset(unlock))
+                       unlock=frozenset(unlock), **switches)

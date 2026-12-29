@@ -7,6 +7,9 @@ page_from = "rebuilt {date}"
 years = "Chats by year"
 all_pages = "All pages"
 as_of = "As of {date}"
+correction = "Correction"
+decisions = "Decisions"
+dismissed = "Not pursued further"
 
 [count]
 chats = { one = "{count} chat", other = "{count} chats" }

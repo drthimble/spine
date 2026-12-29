@@ -175,6 +175,10 @@ def test_body_lines_and_empty_lists(tmp_path):
         "\n"
         "Prose, 150-400 words, chronological within the chat.\n"
         "\n"
+        "## Fragen des Nutzers\n"
+        "\n"
+        "- Where should the summaries live?\n"
+        "\n"
         "## Entscheidungen\n"
         "\n"
         "- `ai/x` Summaries live in git (~~Own database~~)\n"
@@ -384,8 +388,8 @@ def test_parse_front_matter_has_no_chat_checks():
 def test_chat_template_errors(tmp_path):
     path = tmp_path / "chat.md"
     path.write_text("$summary $foo $bar\n", encoding="utf-8")
-    allowed = ("$title, $source, $chat_date, $summary, $decisions, $state_changes, $rejected, "
-               "$open_questions")
+    allowed = ("$title, $source, $chat_date, $summary, $user_questions, $decisions, "
+               "$state_changes, $rejected, $open_questions")
     with pytest.raises(TemplateFileError, match=re.escape(
             f"{path}: unknown placeholder(s): $bar, $foo; allowed: {allowed}")):
         load_chat_template(path)
@@ -431,14 +435,23 @@ def test_list_items_stay_one_line(tmp_path):
                             {"topic": "ai/x", "text": "Kept", "supersedes": " \n "}],
               "state_changes": [{"topic": "ai/x", "before": "a\nb", "after": "c\n\nd"}],
               "rejected": [{"topic": "ai/x", "option": "x\ny", "reason": "because\nof z"}],
-              "open_questions": ["Why\nnot?"]}
+              "open_questions": ["Why\nnot?"], "user_questions": ["Is it\nworth it?"]}
     cf = render_chat_file(dataclasses.replace(enrichment, result=result), events, _default(),
                           author=AUTHOR)
     for line in ("\n- `ai/x` Summaries live in git now (~~Own database~~)\n- `ai/x` Kept\n",
                  "\n- `ai/x` ~~a b~~ → c d\n",
                  "\n- `ai/x` ~~x y~~: because of z\n",
-                 "\n- Why not?\n"):
+                 "\n- Why not?\n",
+                 "\n- Is it worth it?\n"):
         assert line in cf.text
+
+
+def test_a_chat_without_user_questions_shows_a_dash(tmp_path):
+    doc, events, enrichment = _chat(tmp_path)
+    result = {**enrichment.result, "user_questions": []}
+    cf = render_chat_file(dataclasses.replace(enrichment, result=result), events, _default(),
+                          author=AUTHOR)
+    assert "\n## Fragen des Nutzers\n\n—\n\n## Entscheidungen\n" in cf.text
 
 
 def test_empty_struck_through_fields_render_a_dash(tmp_path):

@@ -51,19 +51,21 @@ The overview shows the instance at a glance:
   (just "approved only" while none are open), "Tags: …" (with "+ no tag" when it also takes
   chats without one) for a tag filter, "all chats" for a sink that takes everything, and
   "names the author". A radar sink, which has no form, shows its name alone.
-- **Companion apps**, the apps that come with Spine, one row each. Thalamus' row, and with it
-  the card, shows only while **Start Thalamus with Spine** is on (`[app] thalamus`, see
-  [Data & instance](app-settings.md#data--instance)): "**Thalamus**: MCP server for your agents' memory". Each
-  load of the overview asks Thalamus once whether it runs (`thalamus app --url`, waiting at most
-  3 seconds). **Thalamus is running.** comes with **Open ↗**, which opens Thalamus' page in a new
-  tab, and **Stop** (`thalamus app --quit`). **Thalamus is not running or does not answer.**
-  comes with **Start**, which starts it as the switch does and waits until it answers. The app
-  opens its overview at once, before Thalamus it starts with itself answers: until that start has
-  ended the row says **Thalamus is starting …**, without a button, and updates itself every
-  second. The buttons do not change the switch: it decides whether Thalamus starts with Spine. A
-  start or stop that fails shows Thalamus' output in its row ("no output, see logs/thalamus.log"
-  when it printed nothing). Without Thalamus (a development install) the row says it is not
-  installed. Quitting Spine never ends Thalamus. On Windows only the
+- **Companion apps**, the apps that come with Spine, one row each: "**Thalamus**: MCP server for
+  your agents' memory" and "**Colliculus**: questions worth talking about". A row shows
+  only while the app's switch is on (**Start Thalamus with Spine**, **Start Colliculus with
+  Spine**: `[app] thalamus` and `colliculus`, see
+  [Data & instance](app-settings.md#data--instance)); with none on there is no card. Each load of
+  the overview asks each app once whether it runs (`thal app --url`, `colli app --url`, both
+  at the same time, waiting at most 3 seconds). **Thalamus is running.** comes with **Open ↗**,
+  which opens its page in a new tab, and **Stop** (`thal app --quit`). **Thalamus is not
+  running or does not answer.** comes with **Start**, which starts it as the switch does and waits
+  until it answers. Spine opens its overview at once, before the apps it starts with itself
+  answer: until such a start has ended the row says **Thalamus is starting …**, without a button,
+  and updates itself every second. The buttons do not change the switch: it decides whether the
+  app starts with Spine. A start or stop that fails shows the app's output in its row ("no output,
+  see logs/thalamus.log" when it printed nothing). An app that is not installed (a development
+  install) says so in its row. Quitting Spine never ends a companion app. On Windows only the
   tests have done this so far.
 
 The overview also says when a wiki has no working copy yet (create it in the settings, see

@@ -23,6 +23,7 @@ from spine.wiki.repo import commit_all, write_file
 # side's page is not spine's (_adopted): a person adopted it, and their text is kept.
 _GENERATED = re.compile(r"README\.md|INDEX\.md|SCHEMA\.md|wiki-schema\.toml|_meta/mapping\.toml"
                         r"|_meta/review\.md|_meta/candidates\.md|_meta/paths\.toml"
+                        r"|_meta/set-aside\.json"
                         r"|chats/[0-9]{4}/README\.md|_meta/pages/.+|_facts/[^/]+\.json")
 # An author's facts file: only the author's instances write it, so a conflict there is two of
 # them writing at once; both sides are merged (_merged_facts).

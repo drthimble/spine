@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sqlite3
 from collections.abc import Iterable, Iterator, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -75,6 +77,8 @@ def connect(db_path: str | Path, *, readonly: bool = False) -> sqlite3.Connectio
             con.close()
             raise
         return con
+    with suppress(OSError):     # a new file is the user's alone; its -wal and -shm take its mode
+        os.close(os.open(db_path, os.O_CREAT | os.O_EXCL, 0o600))
     con = sqlite3.connect(str(db_path), timeout=BUSY_TIMEOUT)
     try:
         con.execute("PRAGMA journal_mode=WAL")

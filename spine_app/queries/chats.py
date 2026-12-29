@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from spine.approval_view import (ApprovalChat, ApprovalError, SinkError, chat_error, list_chats,
-                                 preview)
+                                 preview, summary_title)
 from spine.branches import enumerate_branches
 from spine.config import Config, home_wiki
 from spine.enrich.store import EnrichStore
@@ -145,7 +145,7 @@ def read_chats(config_path: Path, *, match: str | None = None) -> ChatsView:
             rows: list[ChatRow] = []
             listed = 0
             for info in log.document_overview():
-                enrich_title = _enrich_title(enrich_store, info.document_id)
+                enrich_title = summary_title(info.document_id, enrich_store)
                 if needle is not None and not any(
                         needle in _folded(s) for s in (info.title, info.document_id,
                                                        enrich_title or "")) \
@@ -194,7 +194,7 @@ def read_chat_page(config_path: Path, document_id: str, sink: str | None = None,
                     else home_chat_file(home_repo, document_id, events)[0])
             first = events[0]               # the oldest by offset, as document_overview's
             row = ChatRow(document_id, first.source, document_title(first.meta, first.content),
-                          _enrich_title(enrich_store, document_id),
+                          summary_title(document_id, enrich_store),
                           max(event.ts for event in events), text is not None,
                           _Pending(ssot.path).of(document_id) if deleted else None)
     except DB_ERRORS as exc:
@@ -389,13 +389,6 @@ def _summary_matches(home_repo: Path | None, log: EventLog, document_id: str,
         return found is not None and needle in _folded(chat_file_body(found[1]))
     except READ_ERRORS:
         return False
-
-
-def _enrich_title(enrich_store: EnrichStore, document_id: str) -> str | None:
-    """The title of the chat's stored enrichment, current or not, on one line (as approval_view
-    has it for the approvals page); None without an enrichment."""
-    enrichment = enrich_store.get(document_id)
-    return None if enrichment is None else " ".join(enrichment.title.split())
 
 
 def _folded(text: str) -> str:

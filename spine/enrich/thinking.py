@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from spine.config import EnrichConfig
-from spine.enrich.llm import ChatClient, EndpointError
+from spine.enrich.llm import ChatClient, EndpointError, without_thought
 from spine.errtext import os_reason
 from spine.probe import ProbeError
 
@@ -126,7 +126,8 @@ def _answers_directly(enrich: EnrichConfig, extra_body: dict,
     # may repeat the endpoint's answer.
     except Exception as exc:
         raise ProbeError(f"a test request failed: {type(exc).__name__}") from None
-    return reply.finish_reason == "stop" and bool(reply.content.strip()) and not reply.thinking
+    return (reply.finish_reason == "stop" and bool(without_thought(reply.content).strip())
+            and not reply.thinking)
 
 
 def load_ways(path: Path | None) -> list[ThinkingWay]:

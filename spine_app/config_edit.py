@@ -1,12 +1,14 @@
 """The app writes spine.toml through the core's check (spec §5.4): it reads the file afresh with
-tomlkit, applies a change, writes the result as spine.toml.new next to it (so relative paths such
-as a token_file resolve as they will), has spine.config.load_config check that file, and only
-then puts it in place with os.replace. What the change does not touch stays as it was, comments
-and order included. Valid is what load_config accepts; the app checks only its own [app] table on
+tomlkit, applies a change, writes the result to a draft next to it (so relative paths such as a
+token_file resolve as they will), has spine.config.load_config check that draft, and only then
+puts it in place (toml_file.write_document). What the change does not touch stays as it was,
+comments and order included. Valid is what load_config accepts; the app checks only its own [app] table on
 top. Secrets never go into spine.toml: write_secret puts each into a file of its own under
 secrets/, which spine.toml names by a relative `…_file = "secrets/<name>"`.
 
 No Flask here: the routes call this module and show a ConfigRejected next to their form."""
+# Counterparts: Thalamus' src/thalamus/core/config_edit.py and Colliculus' colliculus/config_edit.py, each with code of
+# its own for the same job. What all three need of TOML stands in toml_file.py, the same file in all three.
 from __future__ import annotations
 
 import os
@@ -28,11 +30,13 @@ from spine.messages import Message, coded_text
 from spine_app.app_table import read_app_settings
 from spine_app.i18n import KeyedText
 from spine_app.instance import Instance
+from spine_app.toml_file import (add_table, keep_comments, read_document, set_keys, take_trailing,
+                                 write_document)
 
 # A secret file's name: one plain file name below secrets/, never a path, never hidden.
 _SECRET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
-# One edit at a time: the server answers in several threads, and spine.toml.new has one name.
+# One edit at a time: the server answers in several threads, and an edit reads before it writes.
 _edit_lock = threading.Lock()
 
 
@@ -56,43 +60,38 @@ class ConfigRejected(Exception):
 def edit_config(config_path: Path, change: Callable[[tomlkit.TOMLDocument], None]) -> None:
     """Apply `change` to the spine.toml at `config_path` (an empty document when there is none)
     and write it, if load_config and read_app_settings accept the result: else ConfigRejected
-    with their message, and neither spine.toml nor a spine.toml.new is left changed. A file that
-    cannot be read, is no UTF-8 text or no TOML tomlkit can parse is a ConfigRejected before
-    `change` runs. The written file keeps the mode of the one it replaces. An error of `change`
+    with their message, spine.toml is as it was and no draft is left. A file that cannot be read,
+    is no UTF-8 text or no TOML tomlkit can parse is a ConfigRejected before `change` runs. The
+    written file keeps the mode of the one it replaces, and a spine.toml that is a link stays one. An error of `change`
     itself, or one writing the file, goes to the caller (nothing is replaced then)."""
     config_path = Path(config_path)
-    new = config_path.with_name(config_path.name + ".new")
     with _edit_lock:
         try:
-            # Bytes, decoded: a text read would turn the file's CRLF line ends into LF.
-            text = config_path.read_bytes().decode("utf-8")
+            doc = read_document(config_path)
         except FileNotFoundError:
-            text = ""
+            doc = tomlkit.document()
         except UnicodeDecodeError:
             raise ConfigRejected.coded("config.not_utf8", path=str(config_path)) from None
         except OSError as exc:
             raise ConfigRejected.coded("config.unreadable", path=str(config_path),
                                        why=os_reason(exc)) from None
-        try:
-            doc = tomlkit.parse(text)
         except tomlkit.exceptions.TOMLKitError as exc:
             raise ConfigRejected.coded("config.invalid_toml", path=str(config_path),
                                        why=str(exc)) from None
         change(doc)
-        try:
-            _write(new, tomlkit.dumps(doc))
-            if config_path.exists():
-                shutil.copymode(config_path, new)
-            try:
-                load_config(new)
-            except ConfigError as exc:
-                raise ConfigRejected(coded_text(exc.message)) from None
-            error = read_app_settings(new).error
-            if error is not None:
-                raise ConfigRejected(error)
-            os.replace(new, config_path)
-        finally:
-            new.unlink(missing_ok=True)     # gone after os.replace; left by a rejection or error
+        write_document(config_path, doc, _check)
+
+
+def _check(path: Path) -> None:
+    """Whether load_config and read_app_settings accept the file at `path`, else a ConfigRejected
+    with their message."""
+    try:
+        load_config(path)
+    except ConfigError as exc:
+        raise ConfigRejected(coded_text(exc.message)) from None
+    error = read_app_settings(path).error
+    if error is not None:
+        raise ConfigRejected(error)
 
 
 def app_table(doc: tomlkit.TOMLDocument, *, create: bool = False) -> dict | None:
@@ -124,9 +123,10 @@ def tables(doc: tomlkit.TOMLDocument, key: str) -> list:
 
 def append_table(doc: tomlkit.TOMLDocument, key: str, values: dict) -> None:
     """Append a table of `values` to the array of tables `key` of `doc` (`[[key]]`), which a
-    missing or empty `key` starts at the end of the document, after a blank line. A `key` that
-    holds anything else than an array of tables is a ConfigRejected (`tables`), `doc`
-    unchanged. For a `change` of edit_config: the routes never import tomlkit."""
+    missing or empty `key` starts at the end of the document, after a blank line; a further one
+    goes above the comment of the next section. A `key` that holds anything else than an array of
+    tables is a ConfigRejected (`tables`), `doc` unchanged. For a `change` of edit_config: the
+    routes never import tomlkit."""
     entries = tables(doc, key)
     if entries == []:
         doc.pop(key, None)
@@ -135,7 +135,11 @@ def append_table(doc: tomlkit.TOMLDocument, key: str, values: dict) -> None:
             doc.add(tomlkit.nl())
         doc.append(key, tomlkit.aot())
         entries = doc[key]
+    trailing = take_trailing(entries[-1]) if entries and isinstance(entries, tomlkit.items.AoT) else []
+    if trailing:
+        entries[-1].add(tomlkit.nl())
     entries.append(values)
+    entries[-1].value.body.extend(trailing)
 
 
 def named_tables(doc: tomlkit.TOMLDocument, key: str):
@@ -161,57 +165,20 @@ def named_tables(doc: tomlkit.TOMLDocument, key: str):
 def set_named(doc: tomlkit.TOMLDocument, key: str, name: str, values: dict) -> None:
     """Set `values` in the table [key.<name>] of `doc`: a new table at the end of `[key]` (which
     named_tables starts if need be), else `values` set in the one there, whose other keys,
-    layout and comments stay. A `key` that holds no named tables is a ConfigRejected.
-
-    tomlkit keeps the blank lines and comments between a table's last key and the next header
-    in that table: they belong to what follows. So a new key goes before them, not after the
-    comment of the next section; a new table takes them over from the table before it (which
-    keeps one blank line), so the comment stays above the section it stood above, and a new
-    table that something follows ends in a blank line, never glued to the header after it."""
+    layout and comments stay. A `key` that holds no named tables is a ConfigRejected. New keys
+    and tables go above the comment of the next section (toml_file)."""
     named = named_tables(doc, key)
-    if name in named:
-        table = named[name]
-        trailing = _trailing(table)
-        for value_key, value in values.items():
-            table[value_key] = value
-        table.value.body.extend(trailing)
-        return
-    tables = [t for t in named.values() if isinstance(t, tomlkit.items.Table)]
-    trailing = _trailing(tables[-1]) if tables else []
-    if tables:
-        tables[-1].add(tomlkit.nl())
-        while trailing and isinstance(trailing[0][1], tomlkit.items.Whitespace):
-            trailing.pop(0)                 # the blank line stays with the table before
-    table = tomlkit.table()
-    table.update(values)
-    places = [i for i, (item_key, _) in enumerate(doc.body) if item_key is not None and item_key.key == key]
-    after = doc.body[places[-1] + 1][1] if places and places[-1] + 1 < len(doc.body) else None
-    if trailing or (after is not None and not isinstance(after, tomlkit.items.Whitespace)):
-        table.add(tomlkit.nl())             # something follows right after: a blank line before it
-    table.value.body.extend(trailing)
-    named[name] = table
-
-
-def _trailing(table) -> list:
-    """Take the blank lines and comments after the last key of `table` (a tomlkit Table) out of
-    it and return them, as its body held them. Taken from the end only: the positions of its
-    keys stay as tomlkit indexed them."""
-    body = table.value.body
-    start = len(body)
-    while start and body[start - 1][0] is None and isinstance(
-            body[start - 1][1], (tomlkit.items.Whitespace, tomlkit.items.Comment)):
-        start -= 1
-    trailing = body[start:]
-    del body[start:]
-    return trailing
+    set_keys(named[name] if name in named else add_table(doc, key, name), values)
 
 
 def drop_named(doc: tomlkit.TOMLDocument, key: str, name: str) -> None:
     """Take the table [key.<name>] out of `doc`; `[key]` goes as well once it holds none (no
-    empty `[key]` left behind). A `key` that holds no named tables is a ConfigRejected."""
+    empty `[key]` left behind), but not the comment of the next section. A `key` that holds no named
+    tables is a ConfigRejected."""
     if key not in doc:
         return
     named = named_tables(doc, key)
+    keep_comments(doc, named.get(name))
     named.pop(name, None)
     if not named:
         del doc[key]
@@ -311,11 +278,6 @@ def new_hidden_file(folder: Path, name: str, suffix: str) -> tuple[int, Path]:
             return os.open(path, flags, 0o666), path
         except FileExistsError:
             continue
-
-
-def _write(path: Path, text: str) -> None:
-    with open(path, "w", encoding="utf-8", newline="") as fh:
-        _synced(fh, text)
 
 
 def _synced(fh, text: str) -> None:

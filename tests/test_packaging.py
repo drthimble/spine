@@ -6,7 +6,6 @@ import subprocess
 import sys
 import tomllib
 import zipfile
-from fnmatch import fnmatch
 from pathlib import Path
 
 import pytest
@@ -30,8 +29,8 @@ def test_build_backend_declared():
     # Without [build-system] uv treats the project as virtual and installs no entry points, so
     # `uv run --extra app spine-app` would find no spine-app.
     build = _pyproject()["build-system"]
-    assert build["build-backend"] == "setuptools.build_meta"
-    assert "setuptools>=77" in build["requires"]
+    assert build["build-backend"] == "hatchling.build"
+    assert "hatchling>=1.27" in build["requires"]
 
 
 def test_app_script_and_extra_declared():
@@ -61,19 +60,11 @@ def test_app_script_and_extra_declared():
     # The in-loop stop of launcher.serve relies on waitress internals; a major release may move
     # them.
     assert "waitress>=3.0,<4" in data["project"]["optional-dependencies"]["app"]
-    patterns = data["tool"]["setuptools"]["package-data"]["spine_app.web"]
-    assert {"templates/*.html", "static/*.css", "static/*.js", "static/*.svg",
-            "static/*.ico"} <= set(patterns)
 
 
-def test_every_language_pack_file_is_package_data():
+def test_the_language_packs_ship_from_the_package():
     from spine.wiki.language import SHIPPED_LANGUAGES
-    patterns = _pyproject()["tool"]["setuptools"]["package-data"]["spine.wiki"]
-    files = [file for file in (ROOT / "spine" / "wiki" / "lang").rglob("*") if file.is_file()]
-    assert files and SHIPPED_LANGUAGES == ROOT / "spine" / "wiki" / "lang"
-    for file in files:
-        rel = file.relative_to(ROOT / "spine" / "wiki").as_posix()
-        assert any(fnmatch(rel, pattern) for pattern in patterns), rel
+    assert SHIPPED_LANGUAGES == ROOT / "spine" / "wiki" / "lang"
 
 
 def _build_dependency_not_cached(stderr: str) -> bool:
@@ -84,12 +75,13 @@ def _build_dependency_not_cached(stderr: str) -> bool:
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="builds the wheel with uv")
-def test_wheel_ships_the_app_files(tmp_path):
-    # Built from a copy of the sources, so the build leaves nothing in the repository (build/,
-    # *.egg-info); --offline: uv takes setuptools from its cache.
+def test_wheel_ships_every_file_of_the_packages(tmp_path):
+    # Built from a copy of the sources, so the build leaves nothing in the repository; --offline:
+    # uv takes hatchling from its cache.
     src = tmp_path / "src"
     src.mkdir()
-    shutil.copy(ROOT / "pyproject.toml", src)
+    for name in ("pyproject.toml", "README.md", "LICENSE", "NOTICE", ".gitignore"):
+        shutil.copy(ROOT / name, src)
     for package in ("spine", "spine_app"):
         shutil.copytree(ROOT / package, src / package,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
@@ -97,16 +89,15 @@ def test_wheel_ships_the_app_files(tmp_path):
                           "--out-dir", str(tmp_path / "dist"), str(src)],
                          capture_output=True, check=False, text=True)
     if out.returncode != 0 and _build_dependency_not_cached(out.stderr):
-        pytest.skip("uv's cache lacks a build dependency (setuptools) for an offline build")
+        pytest.skip("uv's cache lacks a build dependency (hatchling) for an offline build")
     assert out.returncode == 0, out.stderr
     [wheel] = (tmp_path / "dist").glob("*.whl")
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
-    assert {"spine_app/web/static/htmx.min.js", "spine_app/web/static/app.css",
-            "spine_app/web/static/base.css",
-            "spine_app/web/static/app.js", "spine_app/web/static/spine-logo.svg",
-            "spine_app/web/static/spine-day.svg", "spine_app/web/static/spine-favicon.svg",
-            "spine_app/web/static/thalamus-favicon.svg",
-            "spine_app/web/static/spine.ico", "spine_app/web/templates/_run.html", "spine_app/web/templates/quit_running.html",
-            "spine_app/web/templates/overview.html", "spine/enrich/thinking_off.json",
-            "spine/wiki/lang/de/pack.toml", "spine/wiki/lang/en/year.md"} <= names
+    # The prompts, templates, language packs, catalogs and static files as well as the code.
+    files = {file.relative_to(src).as_posix() for package in ("spine", "spine_app")
+             for file in (src / package).rglob("*") if file.is_file()}
+    assert {"spine_app/web/static/htmx.min.js", "spine_app/web/templates/_run.html",
+            "spine_app/i18n/de.toml", "spine/enrich/thinking_off.json",
+            "spine/wiki/lang/de/pack.toml", "spine/wiki/lang/en/year.md"} <= files
+    assert files == {name for name in names if not name.startswith("drthimble_spine-")}

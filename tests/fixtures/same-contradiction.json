@@ -1,0 +1,68 @@
+{
+  "about": "Whether an entry of a topic page is still the contradiction the user decided on. The same file lies in Spine and Colliculus, and both test their own rule against it: change it in both.",
+  "cases": [
+    {
+      "name": "the same subject and one source in common",
+      "note": {"subject": "Heating the shed", "sources": ["2026/a", "2026/b"], "day": "2026-02-01"},
+      "entry": {"subject": "heating the shed", "claims": [
+        {"text": "It stays cold.", "sources": [["2026/a", "2026-01-10"]]},
+        {"text": "It gets a stove.", "sources": [["2026/c", "2026-01-12"]]}
+      ]},
+      "same": true
+    },
+    {
+      "name": "the same subject and no source in common",
+      "note": {"subject": "Heating the shed", "sources": ["2026/a", "2026/b"], "day": "2026-02-01"},
+      "entry": {"subject": "Heating the shed", "claims": [
+        {"text": "It stays cold.", "sources": [["2026/c", "2026-01-12"]]},
+        {"text": "It gets a stove.", "sources": [["2026/d", "2026-01-13"]]}
+      ]},
+      "same": false
+    },
+    {
+      "name": "reworded, with the same sources",
+      "note": {"subject": "Heating the shed", "sources": ["2026/a", "2026/b"], "day": "2026-02-01"},
+      "entry": {"subject": "Shed: heating or not", "claims": [
+        {"text": "It stays cold.", "sources": [["2026/a", "2026-01-10"]]},
+        {"text": "It gets a stove.", "sources": [["2026/b", "2026-01-11"]]}
+      ]},
+      "same": true
+    },
+    {
+      "name": "reworded, with only one source in common",
+      "note": {"subject": "Heating the shed", "sources": ["2026/a", "2026/b"], "day": "2026-02-01"},
+      "entry": {"subject": "Shed: heating or not", "claims": [
+        {"text": "It stays cold.", "sources": [["2026/a", "2026-01-10"]]},
+        {"text": "It gets a stove.", "sources": [["2026/c", "2026-01-12"]]}
+      ]},
+      "same": false
+    },
+    {
+      "name": "the same sources, but another matter",
+      "note": {"subject": "Heating the shed", "sources": ["2026/a", "2026/b"], "day": "2026-02-01"},
+      "entry": {"subject": "Colour of the fence", "claims": [
+        {"text": "It is green.", "sources": [["2026/a", "2026-01-10"]]},
+        {"text": "It is white.", "sources": [["2026/b", "2026-01-11"]]}
+      ]},
+      "same": false
+    },
+    {
+      "name": "a further source of the day of the decision",
+      "note": {"subject": "Heating the shed", "sources": ["2026/a", "2026/b"], "day": "2026-02-01"},
+      "entry": {"subject": "Heating the shed", "claims": [
+        {"text": "It stays cold.", "sources": [["2026/a", "2026-01-10"]]},
+        {"text": "It gets a stove.", "sources": [["2026/b", "2026-01-11"], ["2026/c", "2026-02-01"]]}
+      ]},
+      "same": true
+    },
+    {
+      "name": "a further source newer than the decision opens the matter again",
+      "note": {"subject": "Heating the shed", "sources": ["2026/a", "2026/b"], "day": "2026-02-01"},
+      "entry": {"subject": "Heating the shed", "claims": [
+        {"text": "It stays cold.", "sources": [["2026/a", "2026-01-10"]]},
+        {"text": "It gets a stove.", "sources": [["2026/b", "2026-01-11"], ["2026/c", "2026-02-02"]]}
+      ]},
+      "same": false
+    }
+  ]
+}

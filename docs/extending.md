@@ -462,10 +462,11 @@ Python, templates and `app.js` hold no text of their own (`test_no_german_left_i
 
 ## Changing the app's look
 
-The app's pages load two stylesheets from `spine_app/web/static/`: `base.css`, the look Spine and
-Thalamus share, and then `app.css`, Spine's own rules. `base.css` is the same byte for byte in
-Thalamus (`src/thalamus/interfaces/web/static/base.css`): change both copies, as Dr.Thimble
-builds no zip while they differ. A rule only Spine needs goes into `app.css`.
+The app's pages load two stylesheets from `spine_app/web/static/`: `base.css`, the look Spine,
+Thalamus and Colliculus share, and then `app.css`, Spine's own rules. `base.css` is the same byte
+for byte in Thalamus (`src/thalamus/interfaces/web/static/`) and Colliculus
+(`colliculus_app/web/static/`): change all three copies, as Dr.Thimble builds no zip while they
+differ. A rule only Spine needs goes into `app.css`.
 
 Every colour is a token in a `:root` block of `base.css`, once for light and once for dark
 (`prefers-color-scheme: dark`); rules, templates and scripts use the tokens only, so dark mode

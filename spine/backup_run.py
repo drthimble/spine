@@ -333,7 +333,7 @@ def _wiki_config(cfg: Config | None) -> Config:
 def _unpacked_db(z: BackupZip, db_path: str, *, keep_folders: bool) -> Iterator[Path]:
     """The database of `z` unpacked into a private temp file `.<db-name>.restore-zip.<random>.tmp`
     beside the database `db_path` (on its file system, where the app's start removes one a
-    killed restore left: spine_app.instance.remove_ssot_copies), removed when the block ends,
+    killed restore left: spine_app.ssot_copies), removed when the block ends,
     whatever happens. Missing folders of `db_path` are made; without `keep_folders` (a
     preview) those left empty are removed again."""
     target = Path(db_path)

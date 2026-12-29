@@ -544,6 +544,13 @@ def test_the_child_gets_messages_as_json(make_runner):
     assert output_value(job, f"{MESSAGES_ENV}=") == "json"
 
 
+def test_the_child_finds_the_tools_next_to_the_app(make_runner, tmp_path, monkeypatch):
+    # uv puts Colliculus' program next to spine-app; the child is `python -m spine`.
+    monkeypatch.setattr(sys, "argv", [str(tmp_path / "tools" / "spine-app")])
+    job = _finished(make_runner([{"env": "PATH"}]).start("t", _steps(["run"])))
+    assert output_value(job, "PATH=").split(os.pathsep)[-1] == str(tmp_path / "tools")
+
+
 def test_message_lines_go_to_the_jobs_messages(make_runner):
     job = _finished(make_runner([{"lines": ["before", *CUT_LINES, NO_COPY.json_line(),
                                             "sink 'w': " + NO_COPY.text, CUT.json_line()]}])
