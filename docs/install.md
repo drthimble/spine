@@ -15,7 +15,7 @@ zip that installs Spine, [Thalamus](https://github.com/drthimble/thalamus) and
 [Colliculus](https://github.com/drthimble/colliculus) together on macOS and Windows (and on Linux, without a shortcut). Its installer fetches uv and
 a Python 3.14 of uv's own, installs each program with exactly the package versions its zip
 names, makes the shortcut **Dr.Thimble** and starts Spine. From then on the shortcut starts the
-app. The commands `spine`, `spine-app`, `thalamus` and `colli` land in uv's folder for tools. Dr.Thimble's
+app. The commands `spine`, `spine-app`, `thal` and `colli` land in uv's folder for tools. Dr.Thimble's
 README says how to install, update and uninstall.
 
 The app keeps its data in its instance folder (macOS `~/Library/Application Support/spine`,
@@ -68,7 +68,7 @@ does not read `uv.lock`: it takes the newest versions `pyproject.toml` allows.
 ## Thalamus and Colliculus
 
 Spine's app can start Thalamus and Colliculus and link to them (the overview's card **Companion
-apps**, see [Data & instance](app-settings.md#data--instance)). It finds the commands `thalamus`
+apps**, see [Data & instance](app-settings.md#data--instance)). It finds the commands `thal`
 and `colli` next to its own program, where Dr.Thimble puts them, or on `PATH`; without one the app
 says that it is not installed. To run Thalamus from source, or alone in a container, see
 [its README](https://github.com/drthimble/thalamus); Colliculus from source,

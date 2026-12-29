@@ -378,7 +378,7 @@ command and `logs/colliculus.log` for the log.
 **Thalamus** has the switch **Start Thalamus with Spine** (`[app] thalamus`, off by default).
 Thalamus lets Claude Desktop and Claude Code read your wikis and banks. Ticked and saved, the
 app writes `thalamus = true` into `[app]` and starts Thalamus at once
-(`thalamus app --include <spine.toml> --no-browser`, its output appended to
+(`thal app --include <spine.toml> --no-browser`, its output appended to
 `logs/thalamus.log`; one that runs already, started by hand perhaps, takes the include over and
 no second one starts), and waits until it answers: **Saved. Thalamus is running.** From then on
 every start of the app starts it too, and its row in the card **Companion apps** on
@@ -386,10 +386,10 @@ every start of the app starts it too, and its row in the card **Companion apps**
 of every page has **Thalamus ↗** after **Settings**: it opens Thalamus' page in a new tab, or,
 when Thalamus is not installed, does not run or does not answer within a few seconds, the card
 **Companion apps**, which says which (with **Start** when it is installed). Only the click asks
-Thalamus (`thalamus app --url`), after the app's own start of it has ended; a page reads just the
+Thalamus (`thal app --url`), after the app's own start of it has ended; a page reads just the
 switch for it. Unticked and saved, the
 key goes (and `[app]` with it when nothing else is left in it), and the app stops a running
-Thalamus (`thalamus app --quit`): **Saved. Thalamus has stopped.**, or **Saved. Thalamus is not
+Thalamus (`thal app --quit`): **Saved. Thalamus has stopped.**, or **Saved. Thalamus is not
 running or does not answer.** when there was none to stop. A start or stop that fails keeps the
 switch as saved and shows Thalamus' output at the card (a start: the last lines it wrote to
 `logs/thalamus.log`; "no output, see logs/thalamus.log" when it printed nothing).

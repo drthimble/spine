@@ -56,9 +56,9 @@ The overview shows the instance at a glance:
   only while the app's switch is on (**Start Thalamus with Spine**, **Start Colliculus with
   Spine**: `[app] thalamus` and `colliculus`, see
   [Data & instance](app-settings.md#data--instance)); with none on there is no card. Each load of
-  the overview asks each app once whether it runs (`thalamus app --url`, `colli app --url`, both
+  the overview asks each app once whether it runs (`thal app --url`, `colli app --url`, both
   at the same time, waiting at most 3 seconds). **Thalamus is running.** comes with **Open ↗**,
-  which opens its page in a new tab, and **Stop** (`thalamus app --quit`). **Thalamus is not
+  which opens its page in a new tab, and **Stop** (`thal app --quit`). **Thalamus is not
   running or does not answer.** comes with **Start**, which starts it as the switch does and waits
   until it answers. Spine opens its overview at once, before the apps it starts with itself
   answer: until such a start has ended the row says **Thalamus is starting …**, without a button,

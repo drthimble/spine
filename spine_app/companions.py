@@ -209,6 +209,7 @@ def _spawn_detached(argv: list[str], log: BinaryIO, title: str) -> subprocess.Po
 
 
 # In the order the pages show them.
+# Thalamus' command is `thal`; its older name, which every version has, is the one called.
 THALAMUS = Companion("thalamus", "Thalamus", "thalamus", text_key("apps.purpose.thalamus"),
                      text_key("settings.apps.help.thalamus"))
 COLLICULUS = Companion("colliculus", "Colliculus", "colli", text_key("apps.purpose.colliculus"),
