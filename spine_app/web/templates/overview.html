@@ -46,15 +46,24 @@
     {% if open_approvals %}<div class="s"><a href="{{ url_for('approvals.page') }}">{{ t("overview.approvals_open", count=open_approvals) }}</a></div>{% endif %}
     {% if open_facts %}<div class="s"><a href="{{ url_for('facts.page') }}">{{ t("base.nav.facts_open", count=open_facts) }}</a></div>{% endif %}
   </div>
-  {# The topic pages of the wiki whose pages this instance builds, by its name; "–" says why: no
-     wiki builds its pages here, or it has none yet. #}
+  {# The topic pages of every wiki whose pages this instance builds from chats: one wiki by its
+     name with a big number, several a line each. "–": that wiki has no page yet, or (with the
+     reason) no wiki builds its pages here. #}
   <div class="stat" data-card="topics">
-    <div class="k">{{ t("overview.topics", name=ov.topics_wiki) if ov.topics_wiki else t("overview.topics_plain") }}</div>
-    {% if ov.topics is none %}
-    <div class="v">–</div>
-    <div class="s">{{ t("overview.topics_no_pages") if ov.topics_wiki else t("overview.topics_no_wiki") }}</div>
+    {% if ov.topics|length > 1 %}
+    <div class="k">{{ t("overview.topics_plain") }}</div>
+    {% for wiki in ov.topics %}
+    <div class="per-wiki"><span>{{ wiki.name }}</span> <b>{{ "–" if wiki.pages is none else wiki.pages }}</b></div>
+    {% endfor %}
     {% else %}
-    <div class="v">{{ ov.topics }}</div>
+    {% set wiki = ov.topics|first if ov.topics else none %}
+    <div class="k">{{ t("overview.topics", name=wiki.name) if wiki else t("overview.topics_plain") }}</div>
+    {% if wiki and wiki.pages is not none %}
+    <div class="v">{{ wiki.pages }}</div>
+    {% else %}
+    <div class="v">–</div>
+    <div class="s">{{ t("overview.topics_no_pages") if wiki else t("overview.topics_no_wiki") }}</div>
+    {% endif %}
     {% endif %}
   </div>
   <div class="stat" data-card="last-run">

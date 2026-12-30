@@ -13,10 +13,16 @@ from spine.log import EventLog
 from spine.messages import coded, recorded_text
 from spine.runlog import RunLog, RunRecord
 from spine.wiki.paths import PATHS_FILE, PathsFileError, load_paths
-from spine.wiki.settings import builds_pages_in
+from spine.wiki.settings import builds_chat_pages_in
 from spine_app.queries.settings import in_instance_folder
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
                                     read_only)
+
+
+@dataclass(frozen=True)
+class WikiTopics:
+    name: str            # the wiki's
+    pages: int | None    # its topic pages; None when it has none yet (_count_topics)
 
 
 @dataclass(frozen=True)
@@ -124,10 +130,9 @@ class Overview:
     db_error: str | None = None
     chats_total: int = 0
     chats_this_week: int = 0
-    # Topic pages (_meta/paths.toml) of the first wiki of spine.toml whose pages this instance
-    # builds (builds_pages_in: its _meta/wiki.toml); None without one.
-    topics: int | None = None
-    topics_wiki: str | None = None      # the name of that wiki; None without one
+    # Every wiki whose topic pages this instance builds from chats (builds_chat_pages_in: its
+    # _meta/wiki.toml), in the order of spine.toml.
+    topics: tuple[WikiTopics, ...] = ()
     last_run: RunInfo | None = None
     sources: tuple[SourceInfo, ...] = ()
     sinks: tuple[SinkInfo, ...] = ()
@@ -159,12 +164,11 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
     sources = tuple(map(_source_info, cfg.sources))
     wikis = [sink for sink in cfg.sinks.values() if sink.provider == "wiki"]
     home = next((wiki for wiki in wikis if wiki.home), None)     # home = true as written
-    topics_wiki = next((w for w in wikis if builds_pages_in(Path(w.repo), cfg.author)), None)
     home_missing = cfg.enrich is not None and (
         home is None or (home.forge is None and _without_copy(home)))
     common = dict(db_path=db_path,
-                  topics=_count_topics(topics_wiki),
-                  topics_wiki=topics_wiki.name if topics_wiki is not None else None,
+                  topics=tuple(WikiTopics(w.name, _count_topics(w)) for w in wikis
+                               if builds_chat_pages_in(Path(w.repo), cfg.author)),
                   sources=sources, sinks=tuple(_sink_info(sink) for sink in cfg.sinks.values()),
                   enrich=cfg.enrich is not None,
                   wiki_without_copy=next((w.name for w in wikis
@@ -218,12 +222,9 @@ def _without_copy(wiki: SinkConfig) -> bool:
     return not os.path.lexists(wiki.repo)
 
 
-def _count_topics(wiki: SinkConfig | None) -> int | None:
+def _count_topics(wiki: SinkConfig) -> int | None:
     """The topic pages of `wiki`: the entries of its _meta/paths.toml (a topic page of every
-    form, a list of links too); None without a wiki, without that file or with one that cannot
-    be read."""
-    if wiki is None:
-        return None
+    form, a list of links too); None without that file or with one that cannot be read."""
     repo = Path(wiki.repo)
     if not os.path.lexists(repo / PATHS_FILE):
         return None

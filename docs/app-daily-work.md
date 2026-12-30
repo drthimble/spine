@@ -12,9 +12,11 @@ The overview shows the instance at a glance:
   approvals and some are open, a line says how many ("3 approvals open"), and another while facts
   wait for your decision ("3 facts open"). The numbers link to **Chats**, **Approvals** and
   **Unconfirmed facts**.
-- **Topic pages in the wiki "<name>"**: the topic pages of the first wiki that maintains pages
-  (the home wiki keeps none). A "–" says why there is no number: "no wiki maintains topic pages",
-  or "no topic page made yet".
+- **Topic pages in the wiki "<name>"**: the topic pages of the wiki whose pages you maintain. With
+  several such wikis the tile is called **Topic pages** and has a line for each, in the order of
+  `spine.toml`. The home wiki keeps no topic pages, and a wiki that takes only facts gets none from
+  chats, so neither is listed. A "–" stands for a wiki without a topic page yet; with one wiki or
+  none, the tile says why: "no topic page made yet" or "no wiki maintains topic pages".
 - **Last run**: what happened ("Update", "Sources read in", "Sending", "Summarizing", "Wiki
   change", "Approval", …), when it started and how long it took, and its state, in the same
   words as the run panel: "finished, no errors", "finished, with warnings", "finished, with

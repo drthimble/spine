@@ -43,6 +43,8 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
   such notes, and a contradiction you delete there leaves the page. Every Spine that builds pages
   of the same wiki needs this release.
 - The links to Thalamus and Colliculus stand apart from Spine's own pages in the sidebar.
+- The overview shows the topic pages of every wiki you maintain, a line for each; before, it showed
+  only the first one in `spine.toml` and did not say that there were others.
 
 ### Fixes
 

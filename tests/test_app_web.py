@@ -780,6 +780,20 @@ def test_topics_name_their_wiki_or_why_there_is_none(client, inst, secret):
         "Themenseiten – kein Wiki pflegt Themenseiten"
 
 
+def test_topics_list_every_wiki_when_there_are_several(client, inst, secret):
+    wikis = "".join(f'[sinks.{name}]\nprovider = "wiki"\nrepo = "wikis/{name}"\n{home}'
+                    for name, home in (("base", "home = true\n"), ("team", ""), ("own", "")))
+    inst.config_path.write_text(CONFIGURED + wikis, encoding="utf-8")
+    write_wiki_settings(inst.home / "wikis" / "base", pages=False)
+    for name in ("team", "own"):
+        write_wiki_settings(inst.home / "wikis" / name)
+    (inst.home / "wikis" / "team" / PATHS_FILE).write_text(
+        render_paths({"ai/a": "ai/a-aaaaaa.md"}), encoding="utf-8")
+    topics = _page(log_in(client, secret)).one("[data-card=topics]")
+    assert topics.one(".k").text == "Themenseiten"
+    assert [row.text for row in topics.all(".per-wiki")] == ["team 1", "own –"]
+
+
 def test_sink_chips_say_what_the_sink_does(client, inst, secret, monkeypatch):
     # The home wiki says so right after its provider; a manual sink counts its open approvals.
     monkeypatch.setattr("spine_app.web.approvals.approvals_open", lambda name: 3)

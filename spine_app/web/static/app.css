@@ -36,6 +36,10 @@ form.decide-one{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-
 .stat a.v{color:inherit;text-decoration:none}   /* the tile "Chats" leads to the chats */
 .stat a.v:hover{text-decoration:underline}
 .stat .wait{color:var(--faint)}
+/* The topic pages of several wikis: a line each, its name and its number. */
+.stat .per-wiki{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:13px}
+.stat .per-wiki span{min-width:0;overflow-wrap:anywhere}
+.stat .per-wiki b{font-size:20px;font-weight:600;letter-spacing:-.02em}
 /* The last run's warnings and the reasons of what failed fold out under their line. */
 .stat details.reasons{font-size:12px;color:var(--faint)}
 .stat details.reasons>summary{cursor:pointer;color:var(--muted)}

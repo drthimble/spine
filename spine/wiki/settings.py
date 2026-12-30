@@ -113,6 +113,16 @@ def builds_pages_in(repo: Path, author: str | None) -> bool:
         return False
 
 
+def builds_chat_pages_in(repo: Path, author: str | None) -> bool:
+    """builds_pages_in for a wiki that takes chats: topic pages are made from chats, so a wiki
+    that takes facts alone gets none, even with pages on."""
+    try:
+        settings = read_settings(repo)
+    except (WikiSettingsError, OSError, UnicodeDecodeError):
+        return False
+    return builds_pages(settings, author) and "chats" in settings.accepts
+
+
 def decides_facts(settings: WikiSettings | None, author: str | None) -> bool:
     """Whether `author` decides the facts of the wiki (runs its basket, spine/facts/run.py): the
     wiki has settings, accepts facts and `author` is the maintainer; pages on or off."""

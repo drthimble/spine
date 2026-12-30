@@ -414,18 +414,18 @@ def write_paths(repo: Path, paths: dict[str, str]) -> None:
     (repo / PATHS_FILE).write_text(render_paths(paths), encoding="utf-8")
 
 
-def test_topics_counts_the_topic_pages_of_the_wiki_that_maintains_pages(tmp_path):
-    # The wiki whose pages this instance builds, as its _meta/wiki.toml says (builds_pages).
+def _topics(cfg: Path) -> list[tuple[str, int | None]]:
+    return [(wiki.name, wiki.pages) for wiki in read_overview(cfg, today=TODAY).topics]
+
+
+def test_topics_counts_the_topic_pages_of_a_wiki_that_maintains_pages(tmp_path):
+    # A wiki whose pages this instance builds, as its _meta/wiki.toml says (builds_pages).
     cfg = _config(tmp_path, AUTHOR_LINE + '[sinks.wiki]\nprovider = "wiki"\nrepo = "wiki"\n')
-    today = TODAY
-    ov = read_overview(cfg, today=today)
-    assert (ov.topics, ov.topics_wiki) == (None, None)           # no settings yet
+    assert _topics(cfg) == []                                    # no settings yet
     write_wiki_settings(tmp_path / "wiki", maintainer="Bo Other")
-    ov = read_overview(cfg, today=today)
-    assert (ov.topics, ov.topics_wiki) == (None, None)           # another one builds them
+    assert _topics(cfg) == []                                    # another one builds them
     write_wiki_settings(tmp_path / "wiki")
-    ov = read_overview(cfg, today=today)
-    assert (ov.topics, ov.topics_wiki) == (None, "wiki")         # no _meta/paths.toml yet
+    assert _topics(cfg) == [("wiki", None)]                      # no _meta/paths.toml yet
     # The topic pages are the entries of _meta/paths.toml (a topic of one segment too), not
     # the page data: a list of links has none.
     pages = tmp_path / "wiki" / "_meta" / "pages"
@@ -433,24 +433,25 @@ def test_topics_counts_the_topic_pages_of_the_wiki_that_maintains_pages(tmp_path
     (pages / "a.json").write_text("{}", encoding="utf-8")
     write_paths(tmp_path / "wiki", {"kitchen": "kitchen/kitchen-aaaaaa.md",
                                     "ai/x": "ai/x-bbbbbb.md"})
-    assert read_overview(cfg, today=today).topics == 2
+    assert _topics(cfg) == [("wiki", 2)]
     (tmp_path / "wiki" / "_meta" / "paths.toml").write_text("[paths\n", encoding="utf-8")
-    assert read_overview(cfg, today=today).topics is None       # cannot be read
-    assert read_overview(_config(tmp_path, AUTHOR_LINE + ""), today=today).topics is None
+    assert _topics(cfg) == [("wiki", None)]                      # cannot be read
+    assert _topics(_config(tmp_path, AUTHOR_LINE)) == []
 
 
-def test_topics_skip_the_home_wiki_without_pages(tmp_path):
-    # The home wiki keeps no pages: the first wiki of spine.toml whose pages this instance
-    # builds counts.
-    cfg = _config(tmp_path, AUTHOR_LINE + _HOME_WIKI + _forge_wiki("team") + _forge_wiki("other"))
+def test_topics_name_every_wiki_with_pages_from_chats(tmp_path):
+    # In the order of spine.toml; the home wiki keeps no pages, and a wiki that takes facts
+    # alone gets none from chats.
+    cfg = _config(tmp_path, AUTHOR_LINE + _HOME_WIKI + _forge_wiki("facts") + _forge_wiki("team")
+                  + _forge_wiki("other"))
     for name, count in (("home", 5), ("team", 2), ("other", 1)):
         write_paths(tmp_path / name, {f"ai/t{i}": f"ai/t{i}-aaaaaa.md" for i in range(count)})
         write_wiki_settings(tmp_path / name, pages=name != "home")
-    ov = read_overview(cfg, today=TODAY)
-    assert (ov.topics, ov.topics_wiki) == (2, "team")
-    only_home = _config(tmp_path, AUTHOR_LINE + _HOME_WIKI)
-    ov = read_overview(only_home, today=TODAY)
-    assert (ov.topics, ov.topics_wiki) == (None, None)
+    write_wiki_settings(tmp_path / "facts", accepts=["facts"])
+    assert _topics(cfg) == [("team", 2), ("other", 1)]
+    write_wiki_settings(tmp_path / "facts", accepts=["chats", "facts"])
+    assert _topics(cfg) == [("facts", None), ("team", 2), ("other", 1)]
+    assert _topics(_config(tmp_path, AUTHOR_LINE + _HOME_WIKI)) == []
 
 
 def test_sources_and_sinks_are_listed(tmp_path):
