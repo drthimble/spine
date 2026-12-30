@@ -331,8 +331,8 @@ def test_sinks_know_the_home_wiki_and_their_provider(tmp_path):
 
 
 def test_last_run_skips_backups_decisions_and_delete_previews(tmp_path):
-    """A backup, a successful approval decision (approve, reject: the page "Freigaben" shows its
-    outcome) and the preview of a deletion (rc 2: it asks for --yes) are not the run the
+    """A backup, a successful decision (approve, reject, facts: the pages "Freigaben" and
+    "Unbestätigte Fakten" show its outcome) and the preview of a deletion (rc 2: it asks for --yes) are not the run the
     overview is about; the run before them is the last run. A real deletion is shown."""
     cfg = _last_run_with(tmp_path, {})
     with closing(RunLog(tmp_path / "spine.db")) as runs:
@@ -342,6 +342,8 @@ def test_last_run_skips_backups_decisions_and_delete_previews(tmp_path):
                 ("approve", 0, {"approve": {"sink": "team", "document_ids": ["a"]}}),
                 ("reject", 0, {"reject": {"sink": "team", "document_ids": ["a"],
                                           "failed": []}}),
+                ("facts", 0, {"facts": {"action": "reject", "sink": "facts_wiki", "ids": [1],
+                                        "rejected": [1], "failed": []}}),
                 *[("delete", 2, {"delete": {"document_ids": ["a"], "preview": True}})] * 25]:
             run_id = runs.start(command, "2026-11-14T09:00:00+00:00")
             runs.finish(run_id, "2026-11-14T09:00:01+00:00", rc, details)
@@ -353,7 +355,7 @@ def test_last_run_skips_backups_decisions_and_delete_previews(tmp_path):
     assert read_overview(cfg, today=TODAY).last_run.command == "run"
 
 
-@pytest.mark.parametrize("command", ["approve", "reject"])
+@pytest.mark.parametrize("command", ["approve", "reject", "facts"])
 def test_last_run_shows_a_failed_decision(tmp_path, command):
     """A decision that failed (a reject whose removal from the bank failed: the chat stays in
     it) is the last run, so it does not pass unnoticed."""

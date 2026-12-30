@@ -273,10 +273,11 @@ def _last_run(db_path: Path, sinks: dict[str, SinkConfig],
 def _shown(run: RunRecord) -> bool:
     """Whether the overview shows `run` as the last run: not a `backup` and not the preview of a
     `spine delete` (rc 2 as it asks for --yes), which change nothing the overview is about, and
-    not a successful approval decision (`approve`, `reject`): the page "Approvals" shows its
-    outcome, and as the last run it would hide the outcome of the last update behind it. A
-    decision that failed is shown (a reject whose removal failed leaves the chat in the bank)."""
-    if run.command == "backup" or (run.command in ("approve", "reject") and run.rc == 0):
+    not a successful decision (`approve`, `reject`, `facts`): the pages "Approvals" and
+    "Unconfirmed facts" show its outcome, and as the last run it would hide the outcome of the
+    last update behind it. A decision that failed is shown (a reject whose removal failed leaves
+    the chat in the bank)."""
+    if run.command == "backup" or (run.command in ("approve", "reject", "facts") and run.rc == 0):
         return False
     return not (run.command == "delete" and (run.details.get("delete") or {}).get("preview"))
 

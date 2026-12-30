@@ -1,10 +1,11 @@
 // The app's own script, beside htmx: the "Copy" buttons, the ticks of a backup's parts, no poll
 // of the run panel while text in it is selected, its "Copy" is in use or its "Output" is being
 // pressed, and the run panel's folded output kept as the user set it across the poll, its state
-// said to a screen reader when the poll changes it, and a summary not saved yet kept when the
-// job ends. A file, no inline script, no inline handler, no text of its own: what a button says
-// comes from its data- attributes, in the page's language. The listeners sit on the document,
-// so they hold for the run panel htmx puts in anew every second.
+// said to a screen reader when the poll changes it, a summary not saved yet kept when the job
+// ends, and the overview loaded anew when the user comes back to it. A file, no inline script,
+// no inline handler, no text of its own: what a button says comes from its data- attributes, in
+// the page's language. The listeners sit on the document, so they hold for the run panel htmx
+// puts in anew every second.
 (function () {
   "use strict";
 
@@ -191,6 +192,24 @@
     var said = state !== null ? state.textContent.trim() : "";
     if (live !== null && said !== "" && live.textContent !== said) {
       live.textContent = said;
+    }
+  });
+
+  // The user comes back to a page with data-reload (the overview): to its tab or window, or with
+  // "back" to a page the browser kept as it was (pageshow, persisted). It was loaded before,
+  // and an update may have begun since, so it is loaded anew. Not while its run panel polls: then
+  // it follows the job by itself.
+  function reloadOnReturn() {
+    if (document.visibilityState === "visible" &&
+        document.querySelector("[data-reload]") !== null &&
+        document.querySelector("#run[hx-get]") === null) {
+      window.location.reload();
+    }
+  }
+  document.addEventListener("visibilitychange", reloadOnReturn);
+  window.addEventListener("pageshow", function (event) {
+    if (event.persisted) {
+      reloadOnReturn();
     }
   });
 })();

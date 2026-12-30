@@ -328,6 +328,7 @@ delete = "Löschen"
 wiki = "Wiki-Änderung"
 approve = "Freigabe"
 reject = "Ablehnung"
+facts = "Fakten-Entscheidung"
 import = "Import"
 restore = "Wiederherstellen"
 
