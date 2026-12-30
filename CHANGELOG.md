@@ -63,6 +63,10 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
   `--config`, and the wikis, keep theirs. Nothing changes on Windows.
 - On Windows, git takes paths of more than 260 characters in the wikis Spine keeps, as a topic page in a
   deep folder may have.
+- The overview is loaded anew when you come back to its tab or with the browser's "back": it could
+  go on showing the run before an update that had begun since.
+- A successful decision on a fact no longer takes the place of the last update under **Last run**,
+  as with approvals; one that failed has a name there.
 - The icon of Thalamus in the sidebar and in the card **Companion apps** follows dark mode in Safari too.
 - The card **Companion apps** links an app only at a local address; a warning an app printed before
   its address became part of the link.

@@ -20,7 +20,9 @@ The overview shows the instance at a glance:
   words as the run panel: "finished, no errors", "finished, with warnings", "finished, with
   errors", "cancelled", "running" (the app's own run) or "not finished (running in a terminal,
   or cancelled)" for a run that never ended: it may run in a terminal, or it was cancelled or
-  killed. Its warnings are a folded list ("2 warnings"), each with its text.
+  killed. Its warnings are a folded list ("2 warnings"), each with its text. A decision on an
+  approval or a fact shows here only when it failed. The overview is loaded anew when you come back
+  to it, so it also shows an update that began in the meantime.
 
   A run that summarized says "5 chats summarized" and how many are left: "84 not summarized
   yet, the next 5 with the next click" (or "with the next click" when one click takes them

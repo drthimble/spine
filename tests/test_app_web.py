@@ -2384,6 +2384,43 @@ def test_run_starts_until_the_run_log_has_the_jobs_run():
     assert not run_starts(run(before), None)
 
 
+def test_the_overview_is_loaded_anew_when_the_user_comes_back(client, inst, secret):
+    # An overview loaded before an update began would go on showing the run before it: the browser
+    # keeps no copy of it, and app.js loads it anew once it is in view again (data-reload).
+    _write_config(inst)
+    log_in(client, secret)
+    response = client.get(f"{BASE}/")
+    assert response.headers["Cache-Control"] == "no-store"
+    assert parse(response.get_data(as_text=True)).all("[data-reload]") != []
+    # Only the overview: another page may hold text typed in and not saved yet.
+    response = client.get(f"{BASE}/chats")
+    assert "Cache-Control" not in response.headers
+    assert parse(response.get_data(as_text=True)).all("[data-reload]") == []
+
+
+def test_an_overview_with_a_failed_start_is_not_loaded_anew(client, inst, secret,
+                                                            thalamus_calls, fake_thalamus):
+    # It answers a POST: loading it anew would send the start again, and drop the error.
+    inst.config_path.write_text(THALAMUS_ON, encoding="utf-8")
+    thalamus_calls.exe = fake_thalamus
+    log_in(client, secret)
+    companion_scenario(fake_thalamus, fail_start=True)
+    response = client.post(f"{BASE}/thalamus/start", headers=OWN)
+    assert response.status_code == 422
+    assert parse(response.get_data(as_text=True)).all("[data-reload]") == []
+
+
+def test_a_failed_decision_on_a_fact_has_a_name_in_the_last_run(client, inst, secret):
+    _write_config(inst)
+    with closing(RunLog(inst.home / "spine.db")) as runs:
+        run_id = runs.start("facts", "2026-11-14T09:00:00+00:00")
+        runs.finish(run_id, "2026-11-14T09:00:01+00:00", 2,
+                    {"facts": {"action": "confirm", "failed": [1]}})
+    log_in(client, secret)
+    assert _last_run(_page(client)).one(".v").text == "Fakten-Entscheidung"
+    assert _last_run(_page(in_english(client))).one(".v").text == "Decision on facts"
+
+
 def test_the_stylesheets_are_served(client):
     # How the pages look is the browser's to judge; that the stylesheets come is the app's:
     # base.css (shared with Thalamus) and app.css (Spine's own).

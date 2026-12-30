@@ -36,6 +36,7 @@ COMMAND_LABELS = {
     "wiki": text_key("overview.commands.wiki"),
     "approve": text_key("overview.commands.approve"),
     "reject": text_key("overview.commands.reject"),
+    "facts": text_key("overview.commands.facts"),
     "import": text_key("overview.commands.import"),
     "restore": text_key("overview.commands.restore"),
 }
@@ -51,7 +52,11 @@ NOT_STOPPED = text_key("apps.not_stopped")
 
 @bp.get("/")
 def page():
-    return _overview()
+    # No copy in the browser: "back" to an overview of before an update would go on showing the
+    # run before it. A page that stayed open is app.js' to load anew (data-reload).
+    response = flask.make_response(_overview())
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def _overview(failed: Companion | None = None, why: str = ""):

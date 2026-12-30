@@ -32,7 +32,9 @@
    for a decision here to those (facts_nav). #}
 {% set open_approvals = approvals_nav() %}
 {% set open_facts = facts_nav() %}
-<div class="stats">
+{# data-reload: app.js loads the page anew when the user comes back to it. Not one with a failed
+   start or stop, which answers a POST: that would be sent again. #}
+<div class="stats"{% if not failed %} data-reload{% endif %}>
   <div class="stat" data-card="chats">
     <div class="k">{{ t("overview.chats") }}</div>
     {% if ov.db_error %}

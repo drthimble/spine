@@ -322,6 +322,7 @@ delete = "Deleting"
 wiki = "Wiki change"
 approve = "Approval"
 reject = "Rejection"
+facts = "Decision on facts"
 import = "Import"
 restore = "Restore"
 
