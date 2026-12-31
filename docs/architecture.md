@@ -104,7 +104,8 @@ corrections`), `programs.py` (where a companion's program is).
 - `config_edit.py`: writes `spine.toml` only after `load_config` accepted the result, keeping
   its comments; `toml_file.py`: how such a file is changed and replaced, the same file in Thalamus
   and Colliculus. `app_table.py`: the `[app]` table. `home_wiki.py`: sets up the home wiki.
-  `thinking.py`: applies what `spine check --enrich` found.
+  `thinking.py`: applies what `spine check --enrich` found. `release_check.py`: asks GitHub for a
+  newer Dr.Thimble, at most once a day.
 - `web/`: the Flask pages (one module per page, `settings/` for the four settings pages), the
   guards of a web app on `127.0.0.1` (`security.py`), the run panel (`run_panel.py`), the
   request's language (`language.py`).

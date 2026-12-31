@@ -22,8 +22,9 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
   the sentence that a user's question is never a fact or a decision and the two rules on
   conflicts. With a language pack of your
   own, add `$user_questions` to its `chat.md`; without it the section is missing.
-- Going back to Spine 2.2 with Colliculus switched on, take the line `colliculus` out of `[app]` in
-  `spine.toml` first: 2.2 does not know it and then ignores all of `[app]`, the port included.
+- Going back to Spine 2.2 with Colliculus switched on or the check for new versions switched off, take
+  the lines `colliculus` and `update_check` out of `[app]` in `spine.toml` first: 2.2 does not know
+  them and then ignores all of `[app]`, the port included.
 
 ### Features
 
@@ -42,6 +43,10 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
   wiki shows how to write one. With Colliculus switched on, every run takes your answers over as
   such notes, and a contradiction you delete there leaves the page. Every Spine that builds pages
   of the same wiki needs this release.
+- **New versions**: the overview says when a newer Dr.Thimble is published. Spine asks GitHub when you
+  open the overview, at most once a day, and sends nothing about you. The switch and **Check now** are
+  under Data & instance (`[app] update_check`, on by default). Only a Spine installed from a published
+  package of Dr.Thimble asks.
 - The links to Thalamus and Colliculus stand apart from Spine's own pages in the sidebar.
 - The overview shows the topic pages of every wiki you maintain, a line for each; before, it showed
   only the first one in `spine.toml` and did not say that there were others.

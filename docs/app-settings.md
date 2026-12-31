@@ -10,7 +10,7 @@ The settings' pages of [the local app](app.md). Backup and restore, on the page
 | **Sources** | `/settings/sources` | **Sources**, **Archive raw data** |
 | **Processing** | `/settings/processing` | **Tags**, **Language model** |
 | **Sinks** | `/settings/sinks` | **Author**, **Wiki**, **Hindsight** |
-| **Data & instance** | `/settings/data` | **Backup**, **Thalamus**, **Colliculus**, **Instance** |
+| **Data & instance** | `/settings/data` | **Backup**, **Thalamus**, **Colliculus**, **New versions**, **Instance** |
 
 **Settings** in the sidebar opens the first page where something is still missing (its tab has a
 red chip that says what, titled **Needs attention**), else **Sources**. Each card but **Instance**
@@ -406,6 +406,20 @@ chats, which may keep the language model busy for an hour. It reads one Spine: s
 it takes this instance's `spine.toml`, also in place of another one it read before. With the
 switch on, every run also takes your answers about contradictions into the wiki whose pages this
 instance builds ([Corrections](wiki-pages.md#corrections)).
+
+**New versions** has the switch **Look for new versions of Dr.Thimble** (`[app] update_check`, on by
+default; only `update_check = false` is written). While it is on, opening the overview asks GitHub
+for the latest release of Dr.Thimble (`https://api.github.com/repos/drthimble/drthimble/releases/latest`),
+at most once in 24 hours, and an hour after a check that failed at the earliest; the page does not
+wait for the answer. The request holds nothing about you, your chats or the version installed;
+GitHub sees your IP address, as with every visit. Nothing is installed by itself. **Check now**
+asks at once, also while the switch is off. The card says when the last check was, which newer build
+there is, and why a check failed: only here, never on the overview. What was found is kept in
+`updates/check.json` of the instance.
+
+The card is there only when Spine was installed from a published package of Dr.Thimble. Installed
+from PyPI, run from the source code or installed from a package built for development (its build ends
+in `.dev`), Spine never asks.
 
 **Instance** shows where the instance keeps its files: its folder (with `secrets/` and
 `wikis/`), `spine.toml`, the database and the logs. Its first row, **Version**, names Spine's

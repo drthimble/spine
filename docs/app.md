@@ -57,7 +57,8 @@ spine-app --url                             # print the start URL of the running
 
 An **instance** is one folder: its `spine.toml`, the database it names, and what the app keeps
 next to them: `secrets/` (the keys and tokens; on macOS and Linux readable by you only),
-`logs/`, `wikis/` (the working copies of the wikis), `app.lock` (one app per instance; never
+`logs/`, `wikis/` (the working copies of the wikis), `updates/` (what the last check for a new
+version found), `app.lock` (one app per instance; never
 delete it) and, while the app runs, `app.json`. Every relative path in `spine.toml` counts from
 that folder.
 
@@ -79,7 +80,8 @@ The app reads its own settings from the `[app]` table of `spine.toml`: `port` (d
 `summary_versions`, the earlier versions of a summary a chat's page lists at most (1 to 100,
 default 10; the home wiki's git history holds the older ones), and `thalamus` and `colliculus`,
 whether the app starts that companion app with itself (default off; the switches on the settings'
-page [Data & instance](app-settings.md#data--instance) set them); see `spine.toml.example`. If
+page [Data & instance](app-settings.md#data--instance) set them), and `update_check`, whether it
+looks for a newer Dr.Thimble (default on; its switch is there too); see `spine.toml.example`. If
 another program holds the port, the app takes a free one and says so.
 Once it serves, it prints `spine-app: http://127.0.0.1:<port>` and opens the browser. With
 `thalamus` or `colliculus` on, it also starts that app with its `spine.toml` included (one that
@@ -125,7 +127,7 @@ The main labels:
 |---|---|
 | Overview · Approvals · Unconfirmed facts · Chats · Settings · Thalamus ↗ · Colliculus ↗ · Quit | Übersicht · Freigaben · Unbestätigte Fakten · Chats · Einstellungen · Thalamus ↗ · Colliculus ↗ · Beenden |
 | Settings' pages: Sources · Processing · Sinks · Data & instance | Eingang · Verarbeitung · Ziele · Daten & Instanz |
-| Cards: Sources, Archive raw data · Tags, Language model · Author, Wiki, Hindsight · Backup, Thalamus, Colliculus, Instance | Quellen, Rohdaten archivieren · Tags, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Thalamus, Colliculus, Instanz |
+| Cards: Sources, Archive raw data · Tags, Language model · Author, Wiki, Hindsight · Backup, Thalamus, Colliculus, New versions, Instance | Quellen, Rohdaten archivieren · Tags, Sprachmodell · Autor, Wiki, Hindsight · Sicherung, Thalamus, Colliculus, Neue Versionen, Instanz |
 | Update now · Cancel · Output · Copy | Jetzt aktualisieren · Abbrechen · Ausgabe · Kopieren |
 | Check · Create working copy · Save · Edit · Remove | Prüfen · Arbeitskopie anlegen · Speichern · Ändern · Entfernen |
 | Language model: Advanced (sampling: temperature, top_p, …) · server default | Sprachmodell: Erweitert · Standard des Servers |

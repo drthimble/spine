@@ -71,6 +71,11 @@ The overview shows the instance at a glance:
   see logs/thalamus.log" when it printed nothing). An app that is not installed (a development
   install) says so in its row. Quitting Spine never ends a companion app. On Windows only the
   tests have done this so far.
+- **New version of Dr.Thimble**, across the whole width below all other cards: only while a newer
+  package than the installed one is published. It names both builds, shows the first paragraph of
+  the release's text and links to its page on GitHub (**Changes and download ↗**); **New version ↓**
+  beside the date leads to it. When it looks, and how to switch that off:
+  [Data & instance](app-settings.md#data--instance).
 
 The overview also says when a wiki has no working copy yet (create it in the settings, see
 [Sinks](app-settings.md#sinks)) and when the home wiki is missing.
