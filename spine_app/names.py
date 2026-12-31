@@ -6,7 +6,8 @@ from pathlib import Path
 DIR_NAME = "spine"  # the instance folder's name below the user's data folder
 CONFIG_NAME = "spine.toml"
 FOLDERS = ("logs",)  # what an instance has besides secrets/
-PRIVATE = ("spine.db*", "knowledge", "backup-tmp", "restore")  # what else no other user of the computer may read
+# What else no other user of the computer may read.
+PRIVATE = ("spine.db*", "knowledge", "backup-tmp", "restore", "updates")
 COMMAND = "spine-app"
 APP_NAME = "spine-app"  # in its messages and in the answer of GET /health
 NOT_FOUND = "no spine.toml at "
@@ -33,3 +34,8 @@ class OwnPaths:
         """Where the card's "Restore" keeps the uploaded backup zip (web.settings.data's
         RESTORE_FILE) until its job ran."""
         return self.home / "restore"
+
+    @property
+    def updates_dir(self) -> Path:
+        """What the app knows of newer versions of Dr.Thimble (release_check)."""
+        return self.home / "updates"

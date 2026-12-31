@@ -374,7 +374,7 @@ def test_an_instance_of_an_earlier_version_is_made_private(tmp_path):
     """What is the app's own; a wiki in the folder may be shared on purpose, and the folder of --config is the
     user's."""
     for home, config in ((tmp_path / "home", None), (tmp_path / "chosen", "spine.toml")):
-        for folder in ("secrets", "logs", "wikis"):
+        for folder in ("secrets", "logs", "updates", "wikis"):
             (home / folder).mkdir(parents=True)
         for file in ("spine.toml", "spine.db", "spine.db-wal"):
             (home / file).write_text("", encoding="utf-8")
@@ -382,5 +382,5 @@ def test_an_instance_of_an_earlier_version_is_made_private(tmp_path):
             path.chmod(0o755 if path.is_dir() else 0o644)
         open_instance(None if config is None else str(home / config), home=home if config is None else None)
         private = {p.name for p in home.iterdir() if stat.S_IMODE(p.stat().st_mode) & 0o077 == 0} - {"data"}
-        expected = {"secrets", "logs", "spine.db", "spine.db-wal"} if config is None else set()
+        expected = {"secrets", "logs", "updates", "spine.db", "spine.db-wal"} if config is None else set()
         assert private == expected and stat.S_IMODE(home.stat().st_mode) == 0o755
