@@ -5,6 +5,7 @@ import io
 import json
 import os
 import stat
+import threading
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -73,7 +74,9 @@ def test_the_request_tells_nothing_about_the_user():
 
 @pytest.mark.parametrize("failure", [
     URLError("no route"), TimeoutError("timed out"), http.client.IncompleteRead(b""),
-    HTTPError(LATEST_URL, 403, "rate limit exceeded", None, None)])
+    HTTPError(LATEST_URL, 403, "rate limit exceeded", None, None),
+    ValueError("proxy URL with no authority"),
+    UnicodeEncodeError("idna", "x", 0, 1, "label too long")])
 def test_a_request_that_fails_is_unreachable(failure):
     def urlopen(request, timeout):
         raise failure
@@ -81,6 +84,13 @@ def test_a_request_that_fails_is_unreachable(failure):
     with pytest.raises(CheckError) as failed:
         fetch_latest(urlopen)
     assert failed.value.kind == "unreachable" and failed.value.detail
+
+
+def test_a_proxy_setting_that_is_none_is_unreachable(monkeypatch):
+    monkeypatch.setenv("https_proxy", "http:/proxy:8080")
+    with pytest.raises(CheckError) as failed:
+        fetch_latest()
+    assert failed.value.kind == "unreachable"
 
 
 def test_the_reason_is_the_systems_words_alone():
@@ -138,12 +148,29 @@ def test_a_check_from_the_future_is_due():
     assert due(CheckState(), NOW)
 
 
+KEPT = ('{"checked_at": "2027-01-14T12:00:00+00:00", "build": "27a14p20", "sha256": null, '
+        '"size": %s, "notes": "%s"}')
+
+
 @pytest.mark.parametrize("text", ["", "[]", "{", '{"checked_at": 3}', '{"checked_at": "soon"}',
                                   '{"checked_at": "2027-01-14T12:00:00"}',
-                                  '{"checked_at": "2027-01-14T12:00:00+00:00", "build": "x"}'])
+                                  '{"checked_at": "2027-01-14T12:00:00+00:00", "build": "x"}',
+                                  KEPT % ("1e999", "x"), KEPT % ("Infinity", "x"),
+                                  KEPT % ("[]", "x")])
 def test_a_broken_file_counts_as_never_checked(tmp_path, text):
     (tmp_path / "check.json").write_text(text, encoding="utf-8")
     assert read_state(tmp_path) == CheckState()
+
+
+def test_a_text_no_page_could_send_is_made_harmless(tmp_path):
+    # Half of a surrogate pair is valid JSON, but no UTF-8.
+    (tmp_path / "check.json").write_text(KEPT % ("1", "a\\ud800b"), encoding="utf-8")
+    assert read_state(tmp_path).release.notes == "a?b"
+    (tmp_path / "check.json").write_text(
+        '{"checked_at": "2027-01-14T12:00:00+00:00", "error": "answer", "detail": "a\\ud800b"}',
+        encoding="utf-8")
+    assert read_state(tmp_path).detail == "a?b"
+    assert parse_release(answer(body="a\ud800b")).notes == "a?b"
 
 
 def test_a_folder_that_cannot_be_written_does_not_stop_the_check(tmp_path):
@@ -158,17 +185,39 @@ def test_the_folder_is_the_users_alone(tmp_path):
     assert stat.S_IMODE((tmp_path / "updates").stat().st_mode) == 0o700
 
 
-def test_two_tabs_ask_once(tmp_path):
+def test_a_second_tab_neither_asks_nor_waits(tmp_path):
+    # Each waiting page would hold one of the server's few threads.
+    began, go_on = threading.Event(), threading.Event()
+
+    def slow():
+        began.set()
+        assert go_on.wait(10)
+        return Release("27a14p20", "")
+
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(refresh, tmp_path, now=NOW, fetch=slow)
+        assert began.wait(10)
+        try:
+            assert refresh(tmp_path, now=NOW, fetch=never) == CheckState()
+        finally:
+            go_on.set()
+        assert first.result(10).release.build == "27a14p20"
+
+
+def test_impatient_clicks_on_check_now_ask_once(tmp_path):
     asked = []
 
     def slow():
         asked.append(1)
-        time.sleep(0.2)
+        time.sleep(0.3)
         return Release("27a14p20", "")
 
-    with ThreadPoolExecutor(2) as pool:
-        states = list(pool.map(lambda _: refresh(tmp_path, now=NOW, fetch=slow), range(2)))
-    assert len(asked) == 1 and states[0] == states[1]
+    with ThreadPoolExecutor(4) as pool:
+        clicks = [pool.submit(refresh, tmp_path, force=True, fetch=slow) for _ in range(4)]
+        states = [click.result(10) for click in clicks]
+    assert len(asked) == 1 and {state.release.build for state in states} == {"27a14p20"}
+    refresh(tmp_path, force=True, fetch=slow)       # a click after that asks again
+    assert len(asked) == 2
 
 
 @pytest.mark.parametrize("build, found", [("26l30o11", True), ("27a14p20", False),

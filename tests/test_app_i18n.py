@@ -602,3 +602,9 @@ def test_no_german_left_in_app_code():
                   for line in JINJA_TAG.sub("", source).splitlines()
                   if any(word in line for word in GERMAN_WORDS)]
     assert found == []
+
+
+def test_a_time_no_calendar_holds_shows_as_it_is(app):
+    with in_request(app, "en"):
+        for timestamp in ("0001-01-01T00:00:00+23:59", "9999-12-31T23:59:59-23:59"):
+            assert local_time(timestamp) == timestamp

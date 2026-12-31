@@ -39,7 +39,7 @@ def local_time(timestamp: str, lang: str | None = None) -> str:
     is."""
     try:
         moment = datetime.fromisoformat(timestamp).astimezone()
-    except ValueError:
+    except (ValueError, OverflowError):     # OverflowError: at the ends of the calendar
         return timestamp
     texts = _texts(lang)
     month = texts.list("format.months")[moment.month - 1]

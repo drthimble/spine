@@ -39,7 +39,7 @@ _DIGEST = re.compile(r"sha256:([0-9a-f]{64})")
 _ERRORS = ("unreachable", "answer")
 
 logger = logging.getLogger(__name__)
-# Held while a check runs: a second tab waits for it and then finds it done.
+# Held while a check runs. Only "Check now" waits for it (refresh).
 _checking = threading.Lock()
 
 
@@ -105,8 +105,8 @@ def fetch_latest(urlopen: Callable | None = None) -> Release:
     fails. `urlopen` takes the request and `timeout`, as urllib's does."""
     request = urllib.request.Request(LATEST_URL, headers={
         "Accept": "application/vnd.github+json", "User-Agent": "drthimble"})
-    urlopen = urlopen or urllib.request.build_opener(HttpsOnly).open
     try:
+        urlopen = urlopen or urllib.request.build_opener(HttpsOnly).open
         with urlopen(request, timeout=TIMEOUT) as answer:
             body = answer.read(_MAX_ANSWER)
     except urllib.error.HTTPError as exc:
@@ -116,9 +116,16 @@ def fetch_latest(urlopen: Callable | None = None) -> Release:
         reason = exc.reason
         raise CheckError("unreachable", os_reason(reason) if isinstance(reason, BaseException)
                          else str(reason)) from None
-    except (OSError, http.client.HTTPException) as exc:
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        # A ValueError: a proxy in the environment, or a redirect, that is no address.
         raise CheckError("unreachable", os_reason(exc)) from None
     return parse_release(body)
+
+
+def _sendable(text: str) -> str:
+    """`text` without what UTF-8 cannot hold (half of a surrogate pair, which JSON may name): a
+    page with it could not be sent."""
+    return text.encode("utf-8", "replace").decode("utf-8")
 
 
 def parse_release(body: bytes) -> Release:
@@ -135,7 +142,7 @@ def parse_release(body: bytes) -> Release:
     digest, size, text = asset.get("digest"), asset.get("size"), data.get("body")
     match = _DIGEST.fullmatch(digest) if isinstance(digest, str) else None
     notes = "\n".join(text.splitlines()).strip().split("\n\n")[0] if isinstance(text, str) else ""
-    return Release(build, notes[:_MAX_NOTES], match and match.group(1),
+    return Release(build, _sendable(notes[:_MAX_NOTES]), match and match.group(1),
                    size if isinstance(size, int) else 0)
 
 
@@ -151,8 +158,10 @@ def read_state(folder: Path) -> CheckState:
         if build is not None:
             if not is_published(build):
                 return CheckState()
-            release = Release(build, str(data["notes"]), data["sha256"], int(data["size"]))
-        return CheckState(checked_at, release, error, str(data.get("detail", "")))
+            if not isinstance(data["size"], int):
+                return CheckState()
+            release = Release(build, _sendable(str(data["notes"])), data["sha256"], data["size"])
+        return CheckState(checked_at, release, error, _sendable(str(data.get("detail", ""))))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return CheckState()
 
@@ -190,8 +199,17 @@ def newer(state: CheckState, build: str | None) -> Release | None:
 def refresh(folder: Path, *, force: bool = False, now: datetime | None = None,
             fetch: Callable[[], Release] = fetch_latest) -> CheckState:
     """What is known after a check, made only when one is due (always with `force`) and kept in
-    `folder`. One that fails keeps the release known before."""
-    with _checking:
+    `folder`. One that fails keeps the release known before.
+
+    Never two at once, and as few as possible waiting: each caller holds one of the server's few
+    threads. While one runs, another caller gets what is known before it; with `force` it waits
+    and takes that one's result, so impatient clicks ask once."""
+    if not _checking.acquire(blocking=False):
+        if force:
+            with _checking:
+                pass
+        return read_state(folder)
+    try:
         state = read_state(folder)
         now = now or datetime.now(UTC)
         if not force and not due(state, now):
@@ -203,3 +221,5 @@ def refresh(folder: Path, *, force: bool = False, now: datetime | None = None,
             state = CheckState(now, state.release, exc.kind, exc.detail)
         _write_state(folder, state)
         return state
+    finally:
+        _checking.release()
