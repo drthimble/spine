@@ -75,7 +75,7 @@ def config_files(cfg: Config, config_path: Path, *,
                  also_forbidden: frozenset[Path] = frozenset()) -> ConfigFiles:
     """The files of the part `config` for the config `cfg` at `config_path`: spine.toml, then
     each existing file the settings NAMED_FILE_KEYS name ([enrich]'s, then each wiki sink's) and
-    each existing file of a language pack it chooses (_named_paths), once, when it lies below the
+    each existing file of a language pack it chooses (named_paths), once, when it lies below the
     config's folder without a link on the way. One in the folder of a wiki sink's repo
     (resolved) is named in `in_wiki` with that sink, not taken. One elsewhere
     (outside, or behind a link), or one whose name the zip cannot hold (spine.toml itself, a `:`
@@ -90,7 +90,7 @@ def config_files(cfg: Config, config_path: Path, *,
     taken = {_CONFIG_NAME.casefold()}
     outside: list[str] = []
     in_wiki: list[tuple[str, str]] = []
-    for path in _named_paths(cfg):
+    for path in named_paths(cfg):
         file = Path(path)
         if not file.is_file():
             continue
@@ -217,7 +217,7 @@ def _wiki_of(path: str, cfg: Config) -> str | None:
                  and resolved.is_relative_to(Path(sink.repo).resolve())), None)
 
 
-def _named_paths(cfg: Config) -> list[str]:
+def named_paths(cfg: Config) -> list[str]:
     """The (anchored) paths the settings NAMED_FILE_KEYS of `cfg` name: [enrich]'s, then each
     wiki sink's in declaration order; then, with the folder of the own language packs
     (Config.languages), the files PACK_FILES of each pack it chooses (chosen_languages) there,

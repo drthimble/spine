@@ -4,7 +4,8 @@ or goes down), or takes the instance's lock, picks a port, serves the app with w
 127.0.0.1 and opens the browser on the start URL; the app runs until its page "Quit" or
 `spine-app --quit` (which asks it over HTTP, as the page does) quits it, or until the end of the
 session sends it SIGTERM or SIGHUP. `spine-app --url` prints the start URL of the running app (for
-Thalamus' link to Spine).
+Thalamus' link to Spine). `spine-app --backup-list` prints what an update must save
+(backup_list).
 
 The module imports without the app extra (the entry point must resolve, and handing over needs
 no Flask): Flask and waitress are imported within main and serve only."""
@@ -28,7 +29,8 @@ from spine.errtext import os_reason
 from spine_app.actions import STOP_GRACE, Runner
 from spine_app.app_table import read_app_settings
 from spine_app.companions import switched_on
-from spine_app.instance import Instance, InstanceError, load_or_create_secret, open_instance
+from spine_app.instance import (Instance, InstanceError, load_or_create_secret, locate_instance,
+                                open_instance)
 from spine_app.running import (HOST, START_TIMEOUT, accepts_connections, fail, print_url,
                                quit_running, remove_own_app_json, start_url, wait_for_turn)
 from spine_app.ssot_copies import remove_ssot_copies
@@ -45,7 +47,7 @@ log = logging.getLogger(__name__)
 
 
 def main(argv: list[str] | None = None) -> int:
-    """spine-app [--config PATH] [--no-browser | --quit | --url]. Exit code 0 once the app has quit or
+    """spine-app [--config PATH] [--no-browser | --quit | --url | --backup-list]. Exit code 0 once the app has quit or
     after handing over to a running one; 2 when the instance cannot be opened (the message on
     stderr names the path, never the secret), another start of the instance holds its lock and
     does not answer within START_TIMEOUT, the app extra is missing, or the server cannot start (its
@@ -65,7 +67,12 @@ def main(argv: list[str] | None = None) -> int:
     With --url it prints the start URL of the running app of the instance (running.print_url), creating
     nothing either: exit code 0 with the URL on stdout, 1 with nothing on stdout when no app of
     the instance runs, 2 as for --quit when the instance cannot be located or its secret cannot
-    be read."""
+    be read.
+
+    With --backup-list it prints what an update must save of the instance (backup_list) as one
+    line of ASCII JSON on stdout, creating nothing: exit code 0, with empty lists when there is no
+    instance yet; 2 with the reason on stderr when the instance cannot be located or its
+    spine.toml cannot be used."""
     parser = argparse.ArgumentParser(
         prog="spine-app", allow_abbrev=False,
         description="The local app on 127.0.0.1: an overview of the instance in the browser.")
@@ -81,11 +88,16 @@ def main(argv: list[str] | None = None) -> int:
     exclusive.add_argument("--url", action="store_true",
                            help="print the start URL of the running app of the instance (it "
                                 "carries the key); exit code 1 when none runs")
+    exclusive.add_argument("--backup-list", action="store_true",
+                           help="print, as JSON, the databases, files and folders an update "
+                                "must save")
     args = parser.parse_args(argv)
     if args.quit:
         return quit_running(args.config, timeout=QUIT_TIMEOUT)
     if args.url:
         return print_url(args.config)
+    if args.backup_list:
+        return print_backup_list(args.config)
     try:
         instance = open_instance(args.config)
         configure_logging(instance)
@@ -115,6 +127,19 @@ def main(argv: list[str] | None = None) -> int:
         except (InstanceError, OSError) as exc:
             return fail(f"spine-app: {exc}", logged=True)
         return _serve_locked(instance, secret, settings.port, browser=not args.no_browser)
+
+
+def print_backup_list(config: str | None) -> int:
+    """--backup-list: main says the output and the exit codes. json.dumps' ASCII, since a helper
+    reads it through a pipe, whose encoding on Windows is not UTF-8."""
+    from spine_app.backup_list import ListError, backup_list
+
+    try:
+        found = backup_list(locate_instance(config))
+    except (InstanceError, ListError) as exc:
+        return fail(f"spine-app: {exc}")
+    print(json.dumps(found))
+    return 0
 
 
 def _serve_locked(instance: Instance, secret: str, preferred: int, *, browser: bool) -> int:
