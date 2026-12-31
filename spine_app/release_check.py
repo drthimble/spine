@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from spine.errtext import exc_text, os_reason
+from spine.errtext import os_reason
 from spine_app.config_edit import write_text_file
 
 _REPOSITORY = "drthimble/drthimble"
@@ -114,10 +114,10 @@ def fetch_latest(urlopen: Callable | None = None) -> Release:
         raise CheckError("unreachable", f"HTTP {exc.code}") from None
     except urllib.error.URLError as exc:
         reason = exc.reason
-        raise CheckError("unreachable", exc_text(reason) if isinstance(reason, BaseException)
+        raise CheckError("unreachable", os_reason(reason) if isinstance(reason, BaseException)
                          else str(reason)) from None
     except (OSError, http.client.HTTPException) as exc:
-        raise CheckError("unreachable", exc_text(exc)) from None
+        raise CheckError("unreachable", os_reason(exc)) from None
     return parse_release(body)
 
 

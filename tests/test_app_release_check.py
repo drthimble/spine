@@ -83,6 +83,15 @@ def test_a_request_that_fails_is_unreachable(failure):
     assert failed.value.kind == "unreachable" and failed.value.detail
 
 
+def test_the_reason_is_the_systems_words_alone():
+    def urlopen(request, timeout):
+        raise URLError(ConnectionRefusedError(61, "Connection refused"))
+
+    with pytest.raises(CheckError) as failed:
+        fetch_latest(urlopen)
+    assert failed.value.detail == "Connection refused"
+
+
 def test_a_redirect_leaves_https_never():
     request = urllib.request.Request(LATEST_URL)
     with pytest.raises(URLError):

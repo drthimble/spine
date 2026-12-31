@@ -7,13 +7,13 @@
   {%- if release_card.release %}
   {% set new = release_card.release %}
   {% call card(t("release.title"), card="release") %}
-  <div class="row">
+  <div class="row version">
     <div class="grow">
       <div class="t">{{ t("release.builds", new=new.build, installed=release_card.installed) }}</div>
       {% if new.notes %}<div class="d list">{{ new.notes }}</div>{% endif %}
       <div class="d list">{{ t("release.how") }}</div>
     </div>
-    <div class="actions"><a class="btn primary" href="{{ new.url }}" target="_blank" rel="noreferrer">{{ t("release.open") }}</a></div>
+    <div class="acts"><a class="btn primary" href="{{ new.url }}" target="_blank" rel="noreferrer">{{ t("release.open") }}</a></div>
   </div>
   {% endcall %}
   {% endif -%}

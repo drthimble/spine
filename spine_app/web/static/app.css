@@ -10,11 +10,11 @@
 
 /* --- cards and rows -------------------------------------------------------------------------- */
 .row.top-aligned{align-items:flex-start}
-/* A wiki's or bank's row, and the head of a chat's page: its controls (acts, the decide-one
+/* A wiki's or bank's row, the head of a chat's page and a new version: its controls (acts, the decide-one
    form) wrap below its facts, as one group, rather than squeeze them. */
-.row.sink,.row.chat-head{flex-wrap:wrap}
-.row.sink .grow,.row.chat-head .grow{flex-basis:300px}
-.row.sink .acts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:flex-end;margin-left:auto}
+.row.sink,.row.chat-head,.row.version{flex-wrap:wrap}
+.row.sink .grow,.row.chat-head .grow,.row.version .grow{flex-basis:300px}
+.row.sink .acts,.row.version .acts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:flex-end;margin-left:auto}
 form.decide-one{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin-left:auto}
 /* A chat's row of a manual sink: the sink whose preview the page shows is marked. */
 .row.sink a[aria-current]{font-weight:600;text-decoration:none;color:var(--text)}

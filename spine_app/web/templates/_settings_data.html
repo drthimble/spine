@@ -80,7 +80,7 @@
     <label class="field check"><input type="checkbox" name="on"{% if versions.on %} checked{% endif %}> {{ t("settings.versions.switch") }}</label>
     <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
   </fieldset></form>
-  <div class="row">
+  <div class="row version">
     <div class="grow">
       {% if new %}<div class="t">{{ t("settings.versions.state_new", build=new.build) }}</div>{% endif %}
       <div class="d">{{ t("settings.versions.last", time=known.checked_at.isoformat()|local_time) if known.checked_at else t("settings.versions.state_never") }}</div>
