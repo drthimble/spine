@@ -1,7 +1,9 @@
 """The settings' page Data & instance: the Backup card, which downloads a backup zip of the parts
 ticked (the database, the home wiki, the configuration) and restores one, a card per
 companion app (spine_app.companions), whose switch in [app] starts it with Spine (save_companion),
-and the Instance card:
+the card "New versions" (web.release.versions_card: the switch of the check, save_versions, and
+"Check now", check_versions), which only a Spine installed from a published Dr.Thimble has, and the
+Instance card:
 Spine's version (spine_app.version) and where the instance keeps its files (page_context): its
 folder, spine.toml, the SSOT and the logs, shown here once.
 
@@ -61,8 +63,10 @@ from spine_app.queries.ssot import load_checked
 from spine_app.version import installed_version, split_version
 from spine_app.web.companion_switch import COMPANION_ROUTE, switch
 from spine_app.web.language import core_text, question_preview, run_refusal, t
+from spine_app.web.release import check_now, versions_card
 from spine_app.web.run_panel import busy_code, job_error, start_job
-from spine_app.web.settings import NO_FILE, _edit, render, saved, upload_limit
+from spine_app.web.settings import (NO_FILE, _edit, render, saved, settings_url,
+                                    upload_limit)
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("data", __name__)
@@ -100,7 +104,8 @@ def page_context() -> dict:
     core rejects spine.toml: its `db` cannot be known) and its logs folder; the upload limit
     of a backup to restore; why the Backup card's tick of the home wiki is greyed
     (_no_wiki_part), None when it is not; and per companion app (`companions`) whether its
-    switch in [app] is on (off while [app] is unusable) and whether it is installed."""
+    switch in [app] is on (off while [app] is unusable) and whether it is installed; and the card
+    of new versions (`versions`, None: none)."""
     instance = app_state().instance
     cfg, _ = load_checked(instance.config_path)
     settings = read_app_settings(instance.config_path)
@@ -111,7 +116,8 @@ def page_context() -> dict:
                 db_path=None if cfg is None else Path(cfg.db),
                 logs_dir=instance.logs_dir, no_wiki_part=_no_wiki_part(cfg),
                 companions=[{"app": app, "on": getattr(settings, app.key),
-                             "installed": app.find() is not None} for app in COMPANIONS])
+                             "installed": app.find() is not None} for app in COMPANIONS],
+                versions=versions_card())
 
 
 def _no_wiki_part(cfg: Config | None) -> str | None:
@@ -157,6 +163,38 @@ def save_companion(key: str):
     if switched.error:
         return render(422, key, switched.error)
     return saved(key, SWITCH_DONE[switched.outcome])
+
+
+@bp.post("/settings/versions")
+def save_versions():
+    """The switch of the check for new versions (`on`, sent only while ticked): off, [app]
+    update_check = false is written; on, the default, the key goes (and [app] with it when nothing
+    else is left in it)."""
+    if versions_card() is None:
+        flask.abort(404)
+    on = "on" in flask.request.form
+
+    def change(doc) -> None:
+        app = app_table(doc, create=not on)
+        if not on:
+            app["update_check"] = False
+        elif app is not None:
+            app.pop("update_check", None)
+            if not app:
+                del doc["app"]
+
+    return _edit("versions", change, {}) or saved("versions")
+
+
+@bp.post("/settings/versions/check")
+def check_versions():
+    """"Check now": back to the card, which shows what is known, or why GitHub gave no answer (no
+    confirmation then)."""
+    if versions_card() is None:
+        flask.abort(404)
+    if check_now().error is None:
+        return saved("versions", "checked")
+    return flask.redirect(settings_url("versions", open="versions"), code=303)
 
 
 @bp.post("/settings/backup")

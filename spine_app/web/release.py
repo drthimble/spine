@@ -1,8 +1,9 @@
 """What the pages say of a newer Dr.Thimble (spine_app.release_check): the card at the end of the
-overview. The overview shows what is known at once; when a check is due, htmx then asks
-GET /release, which waits for it, so the page itself never waits for GitHub. A check that fails
-says so in the settings only. Nothing is asked or shown when Spine is not installed from a published
-Dr.Thimble (installed_build), and nothing by itself while [app] update_check is off."""
+overview, and what the card "New versions" of the settings shows (settings/data.py). The overview
+shows what is known at once; when a check is due, htmx then asks GET /release, which waits for it,
+so the page itself never waits for GitHub. A check that fails says so in the settings only. Nothing
+is asked or shown when Spine is not installed from a published Dr.Thimble (installed_build), and
+nothing by itself while [app] update_check is off."""
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -10,7 +11,8 @@ from datetime import UTC, datetime
 import flask
 
 from spine_app.app_table import read_app_settings
-from spine_app.release_check import due, is_published, newer, read_state, refresh
+from spine_app.release_check import (CheckState, due, is_published, newer, read_state,
+                                     refresh)
 from spine_app.version import installed_version, split_version
 from spine_app.web.state import app_state
 
@@ -40,6 +42,22 @@ def release_card() -> dict | None:
     state = read_state(app_state().instance.updates_dir)
     return {"installed": build, "release": newer(state, build),
             "due": due(state, datetime.now(UTC))}
+
+
+def versions_card() -> dict | None:
+    """What the settings show: whether the app looks by itself (`on`), what the last check found
+    (`state`, a CheckState) and the newer `release` (None: none known); None without
+    installed_build."""
+    build = installed_build()
+    if build is None:
+        return None
+    state = read_state(app_state().instance.updates_dir)
+    return {"on": check_enabled(), "state": state, "release": newer(state, build)}
+
+
+def check_now() -> CheckState:
+    """What is known after a check made now, whether one is due or switched on or not."""
+    return refresh(app_state().instance.updates_dir, force=True)
 
 
 @bp.get("/release")

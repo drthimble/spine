@@ -277,6 +277,8 @@ def _bank(client, **fields):
 
 CARDS = ["sources", "archive", "tags", "enrich", "author", "wiki", "hindsight", "backup",
          "thalamus", "colliculus"]
+# Shown only for a Spine installed from a published Dr.Thimble.
+VERSIONS_CARD = "versions"
 
 
 HOME = "testpipelineinstall"
@@ -324,13 +326,14 @@ def complete(inst):
 
 def _opened(page: Node) -> set[str]:
     """The cards the page shows open (of those it has: one page of the settings, or all)."""
-    return {card for card in CARDS
+    return {card for card in (*CARDS, VERSIONS_CARD)
             if page.first(f"[data-card={card}]") and is_open(_fold(_card(page, card)))}
 
 
 def _states(page: Node) -> dict[str, str]:
     """{card: the state line of its head}, of the cards the page has (one page, or all)."""
-    return {card: _card(page, card).one("[data-state]").text for card in CARDS
+    return {card: _card(page, card).one("[data-state]").text
+            for card in (*CARDS, VERSIONS_CARD)
             if page.first(f"[data-card={card}]")}
 
 

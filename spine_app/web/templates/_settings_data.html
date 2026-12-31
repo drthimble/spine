@@ -1,5 +1,5 @@
 {# The settings' page Data & instance (web.settings.data): its help, the Backup card, a
-   card per companion app and the Instance card. "Download" waits for `spine backup --only <the ticked
+   card per companion app, the card of new versions and the Instance card. "Download" waits for `spine backup --only <the ticked
    parts>` and sends the zip; the tick of the home wiki is greyed, and not ticked, with the
    core's reason when the instance has none to save (`no_wiki_part`); without a tick app.js
    locks the button (data-needs-tick), and the server refuses it too. "Upload" takes a backup
@@ -67,6 +67,34 @@
   </div>
 {% endcall %}
 {% endfor %}
+{# New versions of Dr.Thimble (`versions`: web.release.versions_card; none, no card): the switch of
+   the check (`on` is sent only while ticked), "Check now", which works without it and while
+   spine.toml cannot be used, and what the last check found or why it failed. #}
+{% if versions %}
+{% set known = versions.state %}
+{% set new = versions.release %}
+{% call settings_card("versions", t("settings.versions.title"), t("settings.versions.state_off") if not versions.on else t("settings.versions.state_new", build=new.build) if new else t("settings.versions.state_failed") if known.error else t("settings.versions.state_never") if not known.checked_at else t("settings.versions.state_none")) %}
+  {{ section_note("versions") }}
+  {% if known.error %}{{ note("warn", text=t("settings.versions.answer") if known.error == "answer" else t("settings.versions.unreachable", detail=known.detail), inset=true) }}{% endif %}
+  <form class="row form" method="post" action="{{ url_for('data.save_versions', _anchor='versions') }}"><fieldset{% if off %} disabled{% endif %}>
+    <label class="field check"><input type="checkbox" name="on"{% if versions.on %} checked{% endif %}> {{ t("settings.versions.switch") }}</label>
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
+  </fieldset></form>
+  <div class="row">
+    <div class="grow">
+      {% if new %}<div class="t">{{ t("settings.versions.state_new", build=new.build) }}</div>{% endif %}
+      <div class="d">{{ t("settings.versions.last", time=known.checked_at.isoformat()|local_time) if known.checked_at else t("settings.versions.state_never") }}</div>
+    </div>
+    <div class="acts">
+      {% if new %}<a class="btn plain" href="{{ new.url }}" target="_blank" rel="noreferrer">{{ t("release.open") }}</a>{% endif %}
+      <form class="inline" method="post" action="{{ url_for('data.check_versions', _anchor='versions') }}"><button class="btn plain" type="submit">{{ t("settings.versions.check") }}</button></form>
+    </div>
+  </div>
+  <div class="help" data-help>
+    <p>{{ t("settings.versions.help") }}</p>
+  </div>
+{% endcall %}
+{% endif %}
 {% call card(t("settings.data.instance"), card="instance", id="instance") %}
   <div class="row"><div class="grow"><div class="t">{{ t("settings.data.version.title") }}</div><div class="d list">{{ t("settings.data.version.text") }}</div><div class="d list">{{ "–" if spine_release is none else t("settings.data.version.build", release=spine_release, build=spine_build) if spine_build else t("settings.data.version.release", release=spine_release) }}</div></div></div>
   {% for label, path, what in ((t("settings.data.files.home"), instance_home, t("settings.data.files.home_text")), (t("settings.data.files.config"), config_path, t("settings.data.files.config_text")), (t("settings.data.files.db"), db_path, t("settings.data.files.db_text")), (t("settings.data.files.logs"), logs_dir, t("settings.data.files.logs_text"))) %}

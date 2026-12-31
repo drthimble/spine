@@ -667,6 +667,8 @@ key_kept = "Saved. The source takes the key from {file}, which was already there
 started = "Saved. {name} is running."
 stopped = "Saved. {name} has stopped."
 not_running = "Saved. {name} is not running or does not answer."
+# "Check now" of the new versions.
+checked = "Checked."
 
 # Why a save could not do everything (settings.ERRORS): the home wiki could not be set up.
 [settings.errors]
@@ -1099,6 +1101,22 @@ not_stopped = "Saved, but {name} did not stop:"
 [settings.apps.help]
 thalamus = "Thalamus lets Claude Desktop and Claude Code read your wikis and banks. While the switch is on, it starts with Spine; the card on the overview and “Thalamus ↗” in the sidebar open it."
 colliculus = "Colliculus finds questions in the chats of your home wiki, and your agent talks about them with you. While the switch is on, it starts with Spine; the card on the overview and “Colliculus ↗” in the sidebar open it. Its first search reads all your chats and may keep the language model busy for an hour."
+
+# The card of new versions (_settings_data.html): its state line, the switch, "Check now", when the
+# last check was and why it failed, and what a check is.
+[settings.versions]
+title = "New versions"
+switch = "Look for new versions of Dr.Thimble"
+check = "Check now"
+state_new = "{build} is out"
+state_none = "up to date"
+state_never = "not checked yet"
+state_failed = "last check failed"
+state_off = "off"
+last = "Last checked {time}"
+unreachable = "GitHub did not answer: {detail}"
+answer = "GitHub's answer names no release of Dr.Thimble."
+help = "When you open the overview, Spine asks GitHub for the latest release, at most once a day. It sends nothing about you or your chats; GitHub sees your IP address, as with every visit. Nothing is installed by itself."
 
 # The preview of a restore (restore.html), shown after the upload.
 [settings.restore]

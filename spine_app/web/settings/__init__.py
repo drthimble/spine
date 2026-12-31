@@ -3,7 +3,7 @@ section, on four pages (PARTS), each a module with its blueprint of the same nam
 (GET /settings/<part>) and its forms' routes: `sources` (the sources and the raw-file archive),
 `processing` (the tags, and the language model with [app]'s batch size), `sinks` (the author,
 the wikis, the Hindsight banks and their tags) and `data` (backup and restore, the switches
-that start the companion apps with Spine, and where the instance keeps its files). A secondary
+that start the companion apps with Spine, new versions, and where the instance keeps its files). A secondary
 tab bar links the four; a page whose cards need something carries a red chip there that names
 what (attention: its reasons, _attention_parts: their text). This module has GET /settings, which goes to the page
 that needs something (needs_attention) or the first one, the checks ("Check", which go back to the
@@ -58,7 +58,8 @@ bp = flask.Blueprint("settings", __name__)
 PARTS = {"sources": (text_key("settings.parts.sources"), ("sources", "archive")),
          "processing": (text_key("settings.parts.processing"), ("tags", "enrich")),
          "sinks": (text_key("settings.parts.sinks"), ("author", "wiki", "hindsight")),
-         "data": (text_key("settings.parts.data"), ("backup", "thalamus", "colliculus"))}
+         "data": (text_key("settings.parts.data"), ("backup", "thalamus", "colliculus",
+                                                     "versions"))}
 # The page of each card.
 PART_OF = {card: part for part, (_, cards) in PARTS.items() for card in cards}
 
@@ -74,7 +75,7 @@ ENRICH_CHECK_TITLE = text_key("settings.check_enrich")
 # parameter and the section by its value; the page shows it for a known section only (no text of
 # the address goes into the page). [app]'s batch size is a field of the language model's form.
 SECTIONS = ("sources", "archive", "tags", "enrich", "author", "wiki", "hindsight", "thalamus",
-            "colliculus")
+            "colliculus", "versions")
 DONE = {"saved": text_key("settings.done.saved"), "uploaded": text_key("settings.done.uploaded"),
         "removed": text_key("settings.done.removed"),
         # at a sink's card: its tags, not the sink
@@ -91,7 +92,9 @@ DONE = {"saved": text_key("settings.done.saved"), "uploaded": text_key("settings
         # with none running or answering (data.save_companion)
         "started": text_key("settings.done.started"),
         "stopped": text_key("settings.done.stopped"),
-        "not_running": text_key("settings.done.not_running")}
+        "not_running": text_key("settings.done.not_running"),
+        # GitHub answered (data.check_versions)
+        "checked": text_key("settings.done.checked")}
 _COMPANION_TITLES = {app.key: app.title for app in COMPANIONS}
 _COMPANION_DONE = {DONE[done] for done in ("started", "stopped", "not_running")}
 # The messages of `?error=<code>`: those of a job a save would have started, and that the home

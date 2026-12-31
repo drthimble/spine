@@ -674,6 +674,8 @@ key_kept = "Gespeichert. Die Quelle nimmt den Schlüssel aus {file}, der schon d
 started = "Gespeichert. {name} läuft."
 stopped = "Gespeichert. {name} ist gestoppt."
 not_running = "Gespeichert. {name} läuft nicht oder antwortet nicht."
+# „Jetzt prüfen“ der neuen Versionen.
+checked = "Geprüft."
 
 # Was ein Speichern nicht ganz geschafft hat (settings.ERRORS): das Home-Wiki ließ sich nicht anlegen.
 [settings.errors]
@@ -1109,6 +1111,22 @@ not_stopped = "Gespeichert, aber {name} ist nicht gestoppt:"
 [settings.apps.help]
 thalamus = "Thalamus lässt Claude Desktop und Claude Code deine Wikis und Banken lesen. Ist der Schalter an, startet er mit Spine; die Karte auf der Übersicht und „Thalamus ↗“ in der Seitenleiste öffnen ihn."
 colliculus = "Colliculus findet Fragen in den Chats deines Home-Wikis, und dein Agent spricht mit dir darüber. Ist der Schalter an, startet Colliculus mit Spine; die Karte auf der Übersicht und „Colliculus ↗“ in der Seitenleiste öffnen die App. Die erste Suche liest alle deine Chats und kann das Sprachmodell eine Stunde beschäftigen."
+
+# Die Karte der neuen Versionen (_settings_data.html): ihre Zustandszeile, der Schalter, „Jetzt
+# prüfen“, wann zuletzt geprüft wurde und warum es scheiterte, und was eine Prüfung ist.
+[settings.versions]
+title = "Neue Versionen"
+switch = "Nach neuen Versionen von Dr.Thimble suchen"
+check = "Jetzt prüfen"
+state_new = "{build} ist da"
+state_none = "aktuell"
+state_never = "noch nicht geprüft"
+state_failed = "letzte Prüfung gescheitert"
+state_off = "aus"
+last = "Zuletzt geprüft {time}"
+unreachable = "GitHub hat nicht geantwortet: {detail}"
+answer = "Die Antwort von GitHub nennt kein Release von Dr.Thimble."
+help = "Öffnest du die Übersicht, fragt Spine höchstens einmal am Tag bei GitHub nach dem neuesten Release. Über dich oder deine Chats wird nichts gesendet; GitHub sieht wie bei jedem Aufruf deine IP-Adresse. Von selbst wird nichts installiert."
 
 # Die Vorschau eines Wiederherstellens (restore.html), nach dem Hochladen.
 [settings.restore]

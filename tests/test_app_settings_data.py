@@ -10,8 +10,10 @@ pytest.importorskip("tomlkit")
 
 from spine_app.app_table import read_app_settings               # noqa: E402
 from spine_app.companions import COLLICULUS, THALAMUS, CompanionError  # noqa: E402
-from tests.app_helpers import (BASE, OWN, app, client, fake_colliculus, fake_thalamus, in_english,  # noqa: E402,F401
-                               runner, secret, companion_handovers, companion_scenario)
+from spine_app.release_check import Release                    # noqa: E402
+from tests.app_helpers import (BASE, OWN, app, client, fake_colliculus, fake_thalamus,  # noqa: E402,F401
+                               github_answers, github_fails, github_is_not_asked, in_english,
+                               published, runner, secret, companion_handovers, companion_scenario)
 from tests.app_html import Node, disabled, english_page, form, is_open  # noqa: E402
 from tests.app_settings_helpers import (NOT_INSTALLED, SOURCE, _card, _fold,  # noqa: E402,F401
                                         _followed, _help, _infos, inst, _no_companion, _ok, _opened,
@@ -257,3 +259,123 @@ def test_a_companion_s_confirmation_at_another_card_is_a_plain_one(client, inst)
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     page = _parsed(client.get(f"{BASE}/settings/data?started=backup&stopped=sources"))
     assert "{name}" not in page.text and "Gespeichert.  " not in page.text
+
+
+# --- New versions -----------------------------------------------------------------------------
+
+NEW = Release("27a14p20", "Finds more.")
+
+
+def _post_versions(client, on: bool):
+    return client.post(f"{BASE}/settings/versions", data={"on": "on"} if on else {}, headers=OWN)
+
+
+def _check_now(client):
+    return client.post(f"{BASE}/settings/versions/check", headers=OWN)
+
+
+def test_versions_card_needs_a_published_build(client, inst, monkeypatch):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    calls = github_answers(monkeypatch, github_is_not_asked)
+    published(monkeypatch, None)
+    assert not _page(client, part="data").all("[data-card=versions]")
+    assert _post_versions(client, False).status_code == 404
+    assert _check_now(client).status_code == 404
+    assert calls == [] and inst.config_path.read_text(encoding="utf-8") == SOURCE
+
+
+@pytest.mark.parametrize("before, off, on", [
+    ("[app]\nupdate_check = true\n", "[app]\nupdate_check = false\n", ""),
+    ("\n[app]\nport = 50000\n", "\n[app]\nport = 50000\nupdate_check = false\n",
+     "\n[app]\nport = 50000\n")])
+def test_versions_switch_writes_only_off(client, inst, monkeypatch, before, off, on):
+    inst.config_path.write_text(SOURCE + before, encoding="utf-8")
+    github_answers(monkeypatch, github_is_not_asked)
+    published(monkeypatch, "26l30o11")
+    page = _page(client, part="data")
+    assert _states(page)["versions"] == "noch nicht geprüft"
+    assert form(_card(page, "versions"), "/settings/versions").one("[name=on]").has("checked")
+    response = _post_versions(client, False)
+    assert response.headers["Location"] == "/settings/data?saved=versions#versions"
+    assert inst.config_path.read_text(encoding="utf-8") == SOURCE + off
+    page = _followed(client, response)
+    assert _states(page)["versions"] == "aus" and _ok(_card(page, "versions")) == ["Gespeichert."]
+    assert not form(_card(page, "versions"), "/settings/versions").one("[name=on]").has("checked")
+    assert _post_versions(client, True).status_code == 303
+    assert inst.config_path.read_text(encoding="utf-8") == SOURCE + on
+    # Off and on again and again leaves no trace: the file does not grow.
+    texts = set()
+    for _ in range(3):
+        _post_versions(client, False)
+        _post_versions(client, True)
+        texts.add(inst.config_path.read_text(encoding="utf-8"))
+    assert len(texts) == 1
+
+
+def test_check_now_asks_although_a_check_is_fresh(client, inst, monkeypatch):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    calls = github_answers(monkeypatch, lambda: NEW)
+    published(monkeypatch, "26l30o11")
+    assert _check_now(client).status_code == 303
+    response = _check_now(client)
+    assert calls == [True, True]
+    assert response.headers["Location"] == "/settings/data?checked=versions#versions"
+    page = _followed(client, response)
+    card = _card(page, "versions")
+    assert _ok(card) == ["Geprüft."] and _states(page)["versions"] == "27a14p20 ist da"
+    assert "Zuletzt geprüft" in card.text
+    assert card.one("a.btn").get("href") == NEW.url
+    published(monkeypatch, "27a14p20")
+    page = _page(client, part="data")
+    assert _states(page)["versions"] == "aktuell" and not _card(page, "versions").all("a.btn")
+
+
+def test_check_now_works_while_switched_off(client, inst, monkeypatch):
+    inst.config_path.write_text(SOURCE + "\n[app]\nupdate_check = false\n", encoding="utf-8")
+    calls = github_answers(monkeypatch, lambda: NEW)
+    published(monkeypatch, "26l30o11")
+    card = _card(_followed(client, _check_now(client)), "versions")
+    assert calls == [True] and card.one("a.btn").get("href") == NEW.url
+    assert not _parsed(client.get(f"{BASE}/")).all("#release")
+
+
+@pytest.mark.parametrize("kind, detail, said", [
+    ("unreachable", "no <route>", "GitHub hat nicht geantwortet: no <route>"),
+    ("answer", "", "Die Antwort von GitHub nennt kein Release von Dr.Thimble.")])
+def test_a_failed_check_is_told_here(client, inst, monkeypatch, kind, detail, said):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    github_answers(monkeypatch, github_fails(kind, detail))
+    published(monkeypatch, "26l30o11")
+    page = _followed(client, _check_now(client))
+    card = _card(page, "versions")
+    assert [note.text for note in card.all("[data-note=warn]")] == [said]
+    assert _ok(card) == [] and "versions" in _opened(page)
+    assert _states(page)["versions"] == "letzte Prüfung gescheitert"
+    assert "Zuletzt geprüft" in card.text
+
+
+def test_versions_card_in_english(client, inst, monkeypatch):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    github_answers(monkeypatch, lambda: NEW)
+    published(monkeypatch, "26l30o11")
+    client = in_english(client)
+    response = _check_now(client)
+    page = english_page(client.get(f"{BASE}{response.headers['Location']}"))
+    assert _ok(_card(page, "versions")) == ["Checked."]
+
+
+def test_a_foreign_page_checks_nothing(client, inst, monkeypatch):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    calls = github_answers(monkeypatch, github_is_not_asked)
+    published(monkeypatch, "26l30o11")
+    assert client.post(f"{BASE}/settings/versions/check").status_code == 403
+    assert client.post(f"{BASE}/settings/versions").status_code == 403
+    assert calls == [] and inst.config_path.read_text(encoding="utf-8") == SOURCE
+
+
+def test_check_now_works_with_a_config_that_cannot_be_used(client, inst, monkeypatch):
+    inst.config_path.write_text("[app]\nport = 1\n", encoding="utf-8")
+    github_answers(monkeypatch, lambda: NEW)
+    published(monkeypatch, "26l30o11")
+    card = _card(_followed(client, _check_now(client)), "versions")
+    assert card.one("a.btn").get("href") == NEW.url
