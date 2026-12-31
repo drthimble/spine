@@ -31,7 +31,7 @@ MAX_SUMMARY_VERSIONS = 100
 UNLOCKS = ("unsupported", "experimental")
 # The keys a message about an unknown key names as valid: never `unlock`.
 _SHOWN_APP_KEYS = frozenset({"port", "enrich_batch", "summary_versions", "thalamus",
-                             "colliculus"})
+                             "colliculus", "update_check"})
 _APP_KEYS = _SHOWN_APP_KEYS | {"unlock"}
 
 
@@ -45,6 +45,8 @@ class AppSettings:
     # whether the app starts these companion apps (spine_app.companions) with itself
     thalamus: bool = False
     colliculus: bool = False
+    # whether the app looks for a newer Dr.Thimble (spine_app.release_check)
+    update_check: bool = True
     # the hidden options the app offers too (UNLOCKS); none unless named
     unlock: frozenset[str] = frozenset()
     # Why the defaults stand in for the file's [app], if they do: English, holding the core's
@@ -84,7 +86,7 @@ def app_settings_of(data: dict) -> AppSettings:
     the file already); the defaults without one. An [app] that is no table, an unknown key, a
     port that is no integer from 1024 to 65535, an enrich_batch that is no integer from 1 to
     MAX_ENRICH_BATCH, a summary_versions that is no integer from 1 to MAX_SUMMARY_VERSIONS, a
-    thalamus or colliculus that is no bool, or an unlock that is no list of UNLOCKS gives the
+    thalamus, colliculus or update_check that is no bool, or an unlock that is no list of UNLOCKS gives the
     defaults with `error` saying so."""
     app = data.get("app", {})
     if not isinstance(app, dict):
@@ -103,7 +105,8 @@ def app_settings_of(data: dict) -> AppSettings:
             return _refused("config.integer_from_to", where="[app]", key=key, low=low, high=high)
         numbers[key] = value
     port, batch, versions = numbers["port"], numbers["enrich_batch"], numbers["summary_versions"]
-    switches = {key: app.get(key, False) for key in ("thalamus", "colliculus")}
+    switches = {key: app.get(key, default) for key, default in (
+        ("thalamus", False), ("colliculus", False), ("update_check", True))}
     for key, on in switches.items():
         if not isinstance(on, bool):
             return _refused("config.not_a_boolean", where="[app]", key=key)

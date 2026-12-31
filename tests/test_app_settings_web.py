@@ -465,11 +465,11 @@ def test_an_app_table_the_app_cannot_use_is_said(client, inst):
     [warning] = _warns(_page(client))
     assert warning.startswith("Der Abschnitt [app] der spine.toml lässt sich nicht verwenden")
     assert ("[app]: unbekannte Schlüssel: foo; gültig: colliculus, enrich_batch, port, "
-            "summary_versions, thalamus" in warning)
+            "summary_versions, thalamus, update_check" in warning)
     assert "lehnen die Formulare jede Änderung ab" in warning
     assert read_settings(inst).app_error \
         == ("[app]: unknown key(s): foo; valid: colliculus, enrich_batch, port, "
-            "summary_versions, thalamus")
+            "summary_versions, thalamus, update_check")
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert read_settings(inst).app_error is None
     assert "lehnen die Formulare jede Änderung ab" not in _page(client).text
@@ -478,8 +478,9 @@ def test_an_app_table_the_app_cannot_use_is_said(client, inst):
 @pytest.mark.parametrize("app_table, german, english", [
     ("[app]\nfoo = 1\n",
      "[app]: unbekannte Schlüssel: foo; gültig: colliculus, enrich_batch, port, "
-     "summary_versions, thalamus",
-     "[app]: unknown key(s): foo; valid: colliculus, enrich_batch, port, summary_versions, thalamus"),
+     "summary_versions, thalamus, update_check",
+     "[app]: unknown key(s): foo; valid: colliculus, enrich_batch, port, "
+     "summary_versions, thalamus, update_check"),
     ("[app]\nport = 80\n", "[app] port muss eine ganze Zahl von 1024 bis 65535 sein",
      "[app] port must be an integer from 1024 to 65535"),
     ("[app]\nenrich_batch = 0\n", "[app] enrich_batch muss eine ganze Zahl von 1 bis 10000 sein",
@@ -489,6 +490,8 @@ def test_an_app_table_the_app_cannot_use_is_said(client, inst):
      "[app] summary_versions must be an integer from 1 to 100"),
     ("[app]\nthalamus = 1\n", "[app] thalamus muss true oder false sein",
      "[app] thalamus must be a boolean"),
+    ("[app]\nupdate_check = \"no\"\n", "[app] update_check muss true oder false sein",
+     "[app] update_check must be a boolean"),
     ("[app]\ncolliculus = 1\n", "[app] colliculus muss true oder false sein",
      "[app] colliculus must be a boolean")])
 def test_the_app_table_s_error_shows_in_the_page_language(client, inst, app_table, german,

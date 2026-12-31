@@ -314,3 +314,4 @@ timeout = 120                            # seconds per request (default 120)
 # thalamus = false                        # start Thalamus (agents' access to your wikis and banks) with the app (default false)
 # colliculus = false                      # start Colliculus (questions worth talking about, from your chats) with the app (default false);
 #                                         # every run, from the command line too, then takes your answers about contradictions into the wiki
+# update_check = true                     # ask GitHub once a day for a newer Dr.Thimble (default true)
