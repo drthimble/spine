@@ -375,6 +375,15 @@ other = "{count} Themenseiten nicht aktualisiert (Fehler)"
 one = "Fakten nicht abgeglichen ({count} Fehler)"
 other = "Fakten nicht abgeglichen ({count} Fehler)"
 
+# Eine neuere Dr.Thimble-Version: die Karte am Ende der Übersicht (_release.html) und der Link dorthin
+# in deren Kopf (jump).
+[release]
+title = "Neue Version von Dr.Thimble"
+jump = "Neue Version ↓"
+builds = "{new} ist da, installiert ist {installed}."
+how = "Lade das Zip herunter, entpacke es und starte den Installer wie beim ersten Mal. Deine Daten bleiben."
+open = "Änderungen und Download ↗"
+
 # Was ein Ziel tut, als Chips (_sink_chips.html): in der Übersicht und in den Einstellungen.
 [chips]
 home = "Home-Wiki"

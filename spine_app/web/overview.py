@@ -20,6 +20,7 @@ from spine_app.i18n import text_key
 from spine_app.queries.overview import Overview, RunInfo, read_overview
 from spine_app.web.companion_switch import COMPANION_ROUTE, switch
 from spine_app.web.language import t
+from spine_app.web.release import release_card
 from spine_app.web.run_panel import JOB_ERRORS, job_error, page_run, start_job
 from spine_app.web.state import app_state
 
@@ -84,7 +85,8 @@ def _overview(failed: Companion | None = None, why: str = ""):
         last_run_runs=runs_now(ov.last_run, run["job"]),
         starting_job=run["job"] if run_starts(ov.last_run, run["job"]) else None,
         error=job_error(error),
-        companions=_companion_rows(state.config_path), failed=failed, why=why)
+        companions=_companion_rows(state.config_path), failed=failed, why=why,
+        release_card=release_card())
     return (html, 422) if failed else html
 
 

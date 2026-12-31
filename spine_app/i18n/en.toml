@@ -369,6 +369,15 @@ other = "{count} topic pages not updated (error)"
 one = "facts not reconciled ({count} error)"
 other = "facts not reconciled ({count} errors)"
 
+# A newer Dr.Thimble: the card at the end of the overview (_release.html) and the link to it in the
+# overview's head (jump).
+[release]
+title = "New version of Dr.Thimble"
+jump = "New version ↓"
+builds = "{new} is out, {installed} is installed."
+how = "Download the zip, extract it and run its installer as you did the first time. Your data stay."
+open = "Changes and download ↗"
+
 # What a sink does, as chips (_sink_chips.html): on the overview and in the settings.
 [chips]
 home = "Home wiki"

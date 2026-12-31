@@ -20,7 +20,7 @@ from spine.backup import REPLACED_SUFFIX
 from spine_app.actions import Runner
 from spine_app.i18n import LANGUAGE_NAMES, text_key
 from spine_app.instance import Instance
-from spine_app.web import (approvals, chats, facts, language, overview, run_panel, session,
+from spine_app.web import (approvals, chats, facts, language, overview, release, run_panel, session,
                            settings, sidebar)
 from spine_app.web.filters import FILTERS
 from spine_app.web.security import cookie_name, install_guard
@@ -65,7 +65,7 @@ def create_app(instance: Instance, *, secret: str, port: int, shutdown: Callable
     app.extensions[EXTENSION] = AppState(instance=instance, runner=runner, secret=secret,
                                          token=token, cookie=cookie, shutdown=shutdown,
                                          today=today)
-    for blueprint in (session.bp, language.bp, sidebar.bp, overview.bp, run_panel.bp,
+    for blueprint in (session.bp, language.bp, sidebar.bp, overview.bp, release.bp, run_panel.bp,
                       *settings.BLUEPRINTS, approvals.bp, facts.bp, chats.bp):
         app.register_blueprint(blueprint)
     # The texts of the request's language: t() a global, so imported macros have it as well.

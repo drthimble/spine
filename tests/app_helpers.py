@@ -214,3 +214,37 @@ def companion_handovers(exe: Path, count: int) -> list[list[str]]:
     while len(taken()) < count and time.monotonic() < deadline:
         time.sleep(0.05)
     return [json.loads(line) for line in taken()]
+
+
+def published(monkeypatch, build: str | None) -> None:
+    """Spine is installed from the published Dr.Thimble `build` (None: from none)."""
+    from spine_app.web import release
+    monkeypatch.setattr(release, "installed_build", lambda: build)
+
+
+def github_answers(monkeypatch, fetch) -> list[bool]:
+    """A check for new versions asks `fetch`, never GitHub; the list grows by one per check asked
+    for, by whether it was forced."""
+    from spine_app import release_check
+    from spine_app.web import release
+    calls: list[bool] = []
+
+    def refresh(folder, *, force=False):
+        calls.append(force)
+        return release_check.refresh(folder, force=force, fetch=fetch)
+
+    monkeypatch.setattr(release, "refresh", refresh)
+    return calls
+
+
+def github_fails(kind: str = "unreachable", detail: str = "no route"):
+    """A `fetch` for github_answers that fails."""
+    def fetch():
+        from spine_app.release_check import CheckError
+        raise CheckError(kind, detail)
+    return fetch
+
+
+def github_is_not_asked():
+    """A `fetch` for github_answers that must not run."""
+    raise AssertionError("asked GitHub")
