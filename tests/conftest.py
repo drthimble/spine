@@ -15,7 +15,8 @@ from tests.posix_only import POSIX_ONLY
 # identity of his and is never signed. init.defaultBranch is git's own default, set only so
 # `git init` prints no hint; the tests that check how an unborn HEAD is put on a branch keep
 # starting from a branch other than main. core.autocrlf is what spine sets in the wikis it makes
-# (Git for Windows has it on).
+# (Git for Windows has it on). maintenance.auto is off, since git would tidy up in the background
+# after a commit, with lock files that come and go while a test reads the repo.
 SESSION_GITCONFIG = """\
 [user]
 \tname = Spine Test
@@ -26,6 +27,8 @@ SESSION_GITCONFIG = """\
 \tdefaultBranch = master
 [core]
 \tautocrlf = false
+[maintenance]
+\tauto = false
 """
 
 
