@@ -8,23 +8,16 @@ in Dr.Thimble's docs); each entry says which Thalamus it works with.
 
 Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
 
-### Breaking changes
+### Updating from 2.2
 
-- **Every chat is summarized once more**, at the cost of a full run of your language model: the
-  summary has a new field, the user's questions (below). The topic pages whose chats change are
-  rebuilt by it too. In the app, best start it yourself right after the update with
-  **Redo every summary** (under Processing): **Update now** summarizes the chats anew as well, a
-  portion per click, but leaves the existing chat files as they are, without the new section. On
-  the command line: `spine enrich`, `spine wiki rewrite`, `spine sync`. Your corrections go along
-  as the previous summary.
-- With prompt files of your own (`[enrich] prompt`, `merge_prompt`), copy the rules for
-  `user_questions` and `open_questions` from the shipped ones; with a `page_prompt` of your own,
-  the sentence that a user's question is never a fact or a decision and the two rules on
-  conflicts. With a language pack of your
-  own, add `$user_questions` to its `chat.md`; without it the section is missing.
-- Going back to Spine 2.2 with Colliculus switched on or the check for new versions switched off, take
-  the lines `colliculus` and `update_check` out of `[app]` in `spine.toml` first: 2.2 does not know
-  them and then ignores all of `[app]`, the port included.
+Nothing to change in your setup.
+
+- Your chats are summarized once more, for the new section **User questions**: **Update now** does
+  it a portion per click, **Redo every summary** (under Processing) all at once, with the existing
+  chat files. With a paid language model, expect the cost of one full run.
+- Several people on one wiki: everyone whose Spine builds its pages should update.
+- Prompt files or a language pack of your own: take over `user_questions` from the shipped ones.
+- Going back to 2.2: first remove `colliculus` and `update_check` from `[app]` in `spine.toml`.
 
 ### Features
 
