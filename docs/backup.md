@@ -4,7 +4,7 @@ The card **Backup** on the settings' page [Data & instance](app-settings.md#data
 of [the local app](app.md); in a terminal, `spine backup` and `spine restore`.
 
 [Updating with one click](update.md) makes a backup of its own, for its way back only. It holds the
-keys, lies on the same disk and is replaced by the next update, so it does not replace this one.
+keys, lies on the same disk and goes with the next update that works, so it does not replace this one.
 
 **Backup** saves up to three parts of the instance in one zip, and restores them:
 

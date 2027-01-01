@@ -114,7 +114,7 @@ corrections`), `programs.py` (where a companion's program is).
   library and nothing of Spine, which the update replaces.
 - `web/`: the Flask pages (one module per page, `settings/` for the four settings pages), the
   guards of a web app on `127.0.0.1` (`security.py`), the run panel (`run_panel.py`), the card and
-  progress page of an update (`release.py`), the
+  the page of an update (`release.py`; the page is also the `RESTORE.html` of its backup), the
   request's language (`language.py`).
 - `i18n/`: the texts, `en.toml` (the reference) and `de.toml`.
 

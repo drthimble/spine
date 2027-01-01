@@ -73,10 +73,10 @@ The overview shows the instance at a glance:
   tests have done this so far.
 - **New version of Dr.Thimble**, across the whole width below all other cards: only while a newer
   package than the installed one is published. It names both builds, shows the first paragraph of
-  the release's text. **Update Dr.Thimble** updates all three apps
-  ([Updating with one click](update.md)), with **All changes ↗** beside it; where Spine cannot do
-  that, the card links to the release's page on GitHub (**Changes and download ↗**). The same card
-  says how an update ended, until you click **OK**. **New version ↓** beside the date leads to it,
+  the release's text. **Update Dr.Thimble** opens the page that
+  updates all three apps ([Updating with one click](update.md)); where Spine cannot do that, the card links to the release's page on GitHub (**Changes and download ↗**). The same card
+  says how an update ended, until you click **OK**; it stands above all else when the former version
+  has to be brought back with a command. **New version ↓** beside the date leads to it,
   **Update ↓** when it tells of an update. When it looks, and how to switch that off:
   [Data & instance](app-settings.md#data--instance).
 

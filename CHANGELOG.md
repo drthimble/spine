@@ -45,7 +45,8 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
   of the same wiki needs this release.
 - **New versions and updating with one click**: the overview says when a newer Dr.Thimble is
   published, and **Update Dr.Thimble** updates Spine, Thalamus and Colliculus. It backs up their
-  data first and brings the former version back when the new one does not work
+  data first and brings the former version back when the new one does not work; should that fail
+  too, one command does it, which the update's page and `RESTORE.html` in the backup show
   ([Updating with one click](docs/update.md); `spine-app --backup-list` names what it saves). Spine
   asks GitHub when you open the overview, at most once a day, and sends nothing about you; the
   switch and **Check now** are under Data & instance (`[app] update_check`, on by default). Only a
