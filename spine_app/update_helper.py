@@ -335,8 +335,12 @@ def backup_folder(updates: Path, build: str) -> Path:
 
 
 def restore_command(folder: Path) -> list[str]:
-    """Of uv's own Python, in Spine as well, whose environment the installer replaces."""
-    return [sys._base_executable, "-I", str(folder / "update_helper.py"), "restore", str(folder)]
+    """Of uv's own Python, in Spine as well, whose environment the installer replaces; on Windows
+    python.exe, as the pythonw.exe a GUI program runs with prints nothing in a terminal."""
+    python = Path(sys._base_executable)
+    if python.name.lower() == "pythonw.exe":
+        python = python.with_name("python.exe")
+    return [str(python), "-I", str(folder / "update_helper.py"), "restore", str(folder)]
 
 
 def shown(command: list[str]) -> str:

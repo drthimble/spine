@@ -464,3 +464,11 @@ def test_the_sequence_needs_nothing_but_the_standard_library_and_its_neighbour()
              for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
     others = {name for name in names if name.partition(".")[0] not in sys.stdlib_module_names}
     assert others == {"update_data", "spine_app.update_data"}
+
+
+def test_the_command_talks_to_its_terminal_on_windows(monkeypatch, tmp_path):
+    # spine-app is a GUI program there and runs with pythonw.exe, which prints nothing.
+    monkeypatch.setattr(sys, "_base_executable", "/uv/python/pythonw.exe")
+    assert update_helper.restore_command(tmp_path)[0] == str(Path("/uv/python/python.exe"))
+    monkeypatch.setattr(sys, "_base_executable", "/uv/python/bin/python3.14")
+    assert update_helper.restore_command(tmp_path)[0] == str(Path("/uv/python/bin/python3.14"))

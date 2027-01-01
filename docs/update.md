@@ -34,7 +34,9 @@ time.**
 
 Leave the page open: it turns green when you can open Spine again, and red when the update did not
 work. Thalamus and Colliculus start again with Spine when their switch is on; one you started by
-hand you start again yourself.
+hand you start again yourself. It also turns red after ten minutes
+without an answer, on a slow connection perhaps: if the update is still at work, the command says
+so and changes nothing, and the page turns green once it is done.
 
 ## What is backed up
 
@@ -69,7 +71,8 @@ changed in the apps since the backup.** If it fails, run it again once the cause
 also use it after an update that worked.
 
 The last resort: install the former zip from the
-[releases page](https://github.com/drthimble/drthimble/releases) by hand; your data stay. The log is
+[releases page](https://github.com/drthimble/drthimble/releases) by hand; your data stay as they are
+then, they are not put back to the backup. Afterwards press **OK** on the overview. The log is
 `logs/update.log` in the instance folder.
 
 ## Where the backup is
