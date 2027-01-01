@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ t("release.result_title") }}{% endblock %}
+{# The page of a running update. It outlives Spine, which the update stops, so it has no sidebar,
+   whose links would lead nowhere, and all it may ever show is in it from the start: app.js unhides
+   the block data-update-stuck when the waiting takes too long. That block can name no command:
+   there is none before the backup is made, and then Spine is gone. It names the files that tell.
+   The bar stands outside the step, which is replaced every second: it would begin anew each time. #}
+{% block page %}
+<main class="notice update">
+  <h2>{{ t("release.result_title") }}</h2>
+  <p>{{ t("release.waiting") }}</p>
+  <progress aria-label="{{ t('release.result_title') }}"></progress>
+  {% include "_release_step.html" %}
+  <div class="note warn" data-note="warn" data-update-stuck role="alert" hidden>
+    <p>{{ t("release.stuck") }}<br><code>{{ log }}</code></p>
+    <p>{{ t("release.stuck_restore") }}<br><code>{{ restore_text }}</code></p>
+    <p>{{ t("release.replaces") }}</p>
+    <p>{{ t("release.stuck_state") }}<br><code>{{ state_file }}</code></p>
+  </div>
+</main>
+{% endblock %}

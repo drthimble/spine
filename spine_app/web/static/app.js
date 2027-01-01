@@ -2,10 +2,10 @@
 // of the run panel while text in it is selected, its "Copy" is in use or its "Output" is being
 // pressed, and the run panel's folded output kept as the user set it across the poll, its state
 // said to a screen reader when the poll changes it, a summary not saved yet kept when the job
-// ends, and the overview loaded anew when the user comes back to it. A file, no inline script,
-// no inline handler, no text of its own: what a button says comes from its data- attributes, in
-// the page's language. The listeners sit on the document, so they hold for the run panel htmx
-// puts in anew every second.
+// ends, the overview loaded anew when the user comes back to it, and the page of an update, which
+// waits while there is no Spine. A file, no inline script, no inline handler, no text of its own:
+// what a button says comes from its data- attributes, in the page's language. The listeners sit on
+// the document, so they hold for the run panel htmx puts in anew every second.
 (function () {
   "use strict";
 
@@ -212,4 +212,85 @@
       reloadOnReturn();
     }
   });
+
+  // The page of an update (release_update.html) once the helper is at work (data-update-wait),
+  // which stops Spine and has it started again. Each second /health is asked: when an answer
+  // comes after one that failed, Spine is back, and the overview tells the rest. While no answer
+  // has failed yet, the page's step is asked too: the helper may have given up, or Spine gone and
+  // come while this tab slept. The page loads nothing else, as there may be nobody to ask.
+  var ASK_MS = 1000;
+  var ANSWER_MS = 10000;            // an answer that takes longer counts as failed
+  var STUCK_MS = 10 * 60 * 1000;    // then the page says what to do, and goes on asking
+  // A new Spine takes this browser in only once its own new tab has brought the cookie (401
+  // until then). If it opened in another browser that never comes: then the page there says so.
+  var LOCKED_TRIES = 15;
+  var waiting = false;
+
+  function waitForSpine(step) {
+    if (waiting) {
+      return;
+    }
+    waiting = true;
+    var health = step.getAttribute("data-update-health");
+    var address = step.getAttribute("data-update-step");
+    var home = step.getAttribute("data-update-home");
+    var since = Date.now();
+    var gone = false;
+    var locked = 0;
+
+    function ask(url) {
+      return window.fetch(url, {cache: "no-store", signal: AbortSignal.timeout(ANSWER_MS)});
+    }
+
+    // Whether the waiting is over.
+    function look() {
+      return ask(health).then(function () {
+        return ask(address);
+      }).then(function (answer) {
+        if (answer.status === 401) {
+          gone = true;
+          locked += 1;
+          return locked >= LOCKED_TRIES;
+        }
+        return gone || answer.headers.get("HX-Redirect") !== null;
+      }).catch(function () {
+        gone = true;
+        return false;
+      });
+    }
+
+    function next() {
+      look().then(function (over) {
+        if (over) {
+          window.location.replace(home);
+          return;
+        }
+        if (Date.now() - since >= STUCK_MS) {
+          document.querySelector("[data-update-stuck]").hidden = false;
+        }
+        window.setTimeout(next, ASK_MS);
+      });
+    }
+    next();
+  }
+
+  function waitIfUpdating() {
+    var step = document.querySelector("[data-update-wait]");
+    if (step !== null) {
+      waitForSpine(step);
+    }
+  }
+  document.addEventListener("htmx:afterSwap", waitIfUpdating);
+  // Spine may be gone before the step has said that the helper is at work.
+  document.addEventListener("htmx:sendError", function (event) {
+    if (event.detail.elt.hasAttribute("data-update-step")) {
+      waitForSpine(event.detail.elt);
+    }
+  });
+  document.addEventListener("htmx:beforeRequest", function (event) {
+    if (waiting && event.detail.elt.hasAttribute("data-update-step")) {
+      event.preventDefault();
+    }
+  });
+  waitIfUpdating();
 })();

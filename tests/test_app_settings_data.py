@@ -1,6 +1,8 @@
 """spine_app.web.settings.data: the page Daten & Instanz, here its Thalamus card (backup and
 restore: test_app_backup.py). Helpers: tests/app_settings_helpers.py."""
 import json
+import os
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -352,6 +354,21 @@ def test_a_failed_check_is_told_here(client, inst, monkeypatch, kind, detail, sa
     assert _ok(card) == [] and "versions" in _opened(page)
     assert _states(page)["versions"] == "letzte Prüfung gescheitert"
     assert "Zuletzt geprüft" in card.text
+
+
+def test_versions_card_names_the_last_backup(client, inst, monkeypatch):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    published(monkeypatch, "26l30o11")
+    backup = inst.updates_dir / "backup"
+    backup.mkdir(parents=True)
+    assert str(backup) not in _card(_page(client, part="data"), "versions").text   # not whole
+    manifest = backup / "manifest.json"
+    manifest.write_text("{}", encoding="utf-8")
+    made = datetime(2027, 1, 1, 9, 41).timestamp()
+    os.utime(manifest, (made, made))
+    card = _card(_page(client, part="data"), "versions")
+    assert card.one("code").text == str(backup)
+    assert "1. Januar 2027, 09:41" in card.text
 
 
 def test_versions_card_in_english(client, inst, monkeypatch):

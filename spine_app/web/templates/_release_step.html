@@ -1,0 +1,5 @@
+{# The running step of an update, in release_update.html (web.release.step). htmx asks anew every
+   second until the helper is started (`waits`), which stops Spine: then app.js takes over
+   (data-update-wait), also when Spine has gone before this said so. data-update-*: what app.js asks,
+   and where it goes. #}
+<p id="update-step" data-update-health="{{ url_for('session.health') }}" data-update-step="{{ url_for('release.step') }}" data-update-home="{{ home }}"{% if waits %} data-update-wait{% else %} hx-get="{{ url_for('release.step') }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>{{ t(step) }}</p>

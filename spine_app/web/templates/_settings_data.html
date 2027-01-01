@@ -69,7 +69,8 @@
 {% endfor %}
 {# New versions of Dr.Thimble (`versions`: web.release.versions_card; none, no card): the switch of
    the check (`on` is sent only while ticked), "Check now", which works without it and while
-   spine.toml cannot be used, and what the last check found or why it failed. #}
+   spine.toml cannot be used, what the last check found or why it failed, and where the backup of
+   the last update lies. #}
 {% if versions %}
 {% set known = versions.state %}
 {% set new = versions.release %}
@@ -90,6 +91,9 @@
       <form class="inline" method="post" action="{{ url_for('data.check_versions', _anchor='versions') }}"><button class="btn plain" type="submit">{{ t("settings.versions.check") }}</button></form>
     </div>
   </div>
+  {% if versions.backup %}
+  <div class="row"><div class="grow"><div class="t">{{ t("settings.versions.backup") }}</div><div class="d">{{ versions.backup_at.isoformat()|local_time }}</div><div class="d list"><code>{{ versions.backup }}</code></div></div></div>
+  {% endif %}
   <div class="help" data-help>
     <p>{{ t("settings.versions.help") }}</p>
   </div>

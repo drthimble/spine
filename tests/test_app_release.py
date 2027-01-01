@@ -1,5 +1,9 @@
-"""spine_app.web.release: what the overview says of a newer Dr.Thimble (the check itself:
-test_app_release_check.py; its card in the settings: test_app_settings_data.py)."""
+"""spine_app.web.release: what the overview says of a newer Dr.Thimble and of an update to it, and
+the page of an update that runs (the check itself: test_app_release_check.py; its card in the
+settings: test_app_settings_data.py; the update: test_app_update_prepare.py)."""
+import json
+import os
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -7,12 +11,19 @@ import pytest
 flask = pytest.importorskip("flask")
 pytest.importorskip("tomlkit")
 
+from spine_app.actions import Busy, Held                         # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.release_check import Release, refresh            # noqa: E402
+from spine_app.update_helper import _only_one, shown            # noqa: E402
+from spine_app.update_prepare import CODES, STEPS, PrepareError  # noqa: E402
 from spine_app.web import release                               # noqa: E402
-from tests.app_helpers import (BASE, app, client, github_answers, github_fails,  # noqa: E402,F401
-                               github_is_not_asked, in_english, published, runner, secret)
-from tests.app_html import english_page, parse                  # noqa: E402
+from spine_app.web.state import EXTENSION                       # noqa: E402
+from tests.app_helpers import (BASE, OWN, app, client, github_answers,  # noqa: E402,F401
+                               github_fails, github_is_not_asked, in_english, published, runner,
+                               secret)
+from tests.app_html import english_page, form, notes, parse     # noqa: E402
+
+OLD, NEW = "26l30o11", "27a14p20"
 
 
 @pytest.fixture
@@ -107,3 +118,295 @@ def test_the_card_in_english(client, monkeypatch):
     github_answers(monkeypatch, lambda: Release("27a14p20", ""))
     page = english_page(in_english(client).get(f"{BASE}/release"))
     assert "New version of Dr.Thimble" in page.one("#release").text
+
+
+# --- the update -------------------------------------------------------------------------------
+
+@pytest.fixture
+def update(app):
+    """The app's Update; nothing is ever started, its `started` lists what would have been."""
+    update = app.extensions[EXTENSION].update
+    update.started = []
+
+    def start(new):
+        update.started.append(new)
+        update.step, update.error = "check", None
+
+    update.start = start
+    return update
+
+
+@pytest.fixture
+def offered(client, inst, monkeypatch):
+    """A newer release is known, and Spine can update to it by itself."""
+    published(monkeypatch, OLD)
+    github_answers(monkeypatch, github_is_not_asked)
+    monkeypatch.setattr(release, "can_update", lambda instance, build, new: True)
+    refresh(inst.updates_dir, force=True, fetch=lambda: Release(NEW, "", "0" * 64, 7))
+
+
+def overview(client):
+    return parse(client.get(f"{BASE}/").text)
+
+
+def write_state(inst, status, **fields):
+    """state.json as the helper leaves it."""
+    inst.updates_dir.mkdir(exist_ok=True)
+    state = {"status": status, "step": "check", "error": None, "from": {"spine": OLD}, "to": NEW,
+             "at": "2027-01-01T10:00:00+00:00", "restore": None, **fields}
+    (inst.updates_dir / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+
+def restore_command(inst):
+    folder = inst.updates_dir / "backup new"        # a space: it has to be quoted
+    return ["/uv/python", "-I", str(folder / "update_helper.py"), "restore", str(folder)]
+
+
+def click(client, path="/release/update"):
+    return client.post(f"{BASE}{path}", headers=OWN)
+
+
+@pytest.mark.parametrize("can", [True, False])
+def test_the_button_replaces_the_download(client, offered, monkeypatch, can):
+    monkeypatch.setattr(release, "can_update", lambda instance, build, new: can)
+    card = overview(client).one("#release")
+    assert len(card.all("form[action='/release/update']")) == can
+    assert ("Lade das Zip herunter" in card.text) is not can
+    assert ("Deine Daten werden vorher gesichert." in card.text) is can
+    link = card.one("a[target=_blank]")
+    assert link.get("href") == Release(NEW, "").url
+    assert link.text == ("Alle Änderungen ↗" if can else "Änderungen und Download ↗")
+
+
+def test_the_button_is_locked_during_a_run(client, inst, offered, runner):
+    assert not form(overview(client), "/release/update").one("button").has("disabled")
+    (inst.home / "fake.json").write_text(json.dumps({"*": {"sleep": 30}}), encoding="utf-8")
+    runner.start("Aktualisieren", lambda job: None if job.steps else ("run",))
+    button = form(overview(client), "/release/update").one("button")
+    assert button.has("disabled") and button["title"] == "Gesperrt, solange ein Lauf läuft"
+    runner.cancel()
+
+
+@pytest.mark.parametrize("on, said", [
+    ((), "Thalamus und Colliculus starten danach nicht von selbst"),
+    (("colliculus",), "Thalamus startet danach nicht von selbst: Der Schalter in Spine ist aus."),
+    (("thalamus", "colliculus"), None)])
+def test_the_card_says_which_apps_stay_off(client, inst, offered, monkeypatch, on, said):
+    monkeypatch.setattr("spine_app.companions.Companion.find", lambda self, argv0=None: None)
+    with inst.config_path.open("a", encoding="utf-8") as config:
+        config.write("\n[app]\n" + "".join(f"{key} = true\n" for key in on))
+    card = overview(client).one("#release").text
+    assert said in card if said else "nicht von selbst" not in card
+
+
+def test_a_click_leads_to_the_steps(client, offered, update):
+    response = click(client)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/release/progress"
+    [new] = update.started
+    assert new.build == NEW and new.sha256
+    assert click(client).headers["Location"] == "/release/progress"     # it runs already
+    assert len(update.started) == 1
+    page = parse(client.get(f"{BASE}/release/progress").text)
+    assert "Lass diese Seite offen" in page.text and not page.all("nav")
+    said = set()
+    for step in STEPS:
+        update.step = step
+        answer = client.get(f"{BASE}/release/step")
+        part = parse(answer.text).one("#update-step")
+        said.add(part.text)
+        assert "HX-Redirect" not in answer.headers and answer.headers["Cache-Control"] == "no-store"
+        waits = step == "helper"
+        assert part.has("data-update-wait") is waits
+        assert part.get("hx-trigger") == (None if waits else "every 1s")
+        assert part.has("hx-get") is not waits
+        # What app.js asks and where it goes.
+        assert (part["data-update-health"], part["data-update-step"], part["data-update-home"]) \
+            == ("/health", "/release/step", "/#release")
+    assert len(said) == len(STEPS) and "" not in said
+
+
+@pytest.mark.parametrize("refusal, code", [(Busy("a job"), "busy"), (Held("a backup"), "held")])
+def test_a_runner_at_work_refuses_the_update(client, offered, update, refusal, code):
+    def start(new):
+        raise refusal
+    update.start = start
+    assert click(client).headers["Location"] == f"/?error={code}"
+
+
+def test_what_is_not_offered_does_not_start(client, offered, update, monkeypatch):
+    monkeypatch.setattr(release, "can_update", lambda instance, build, new: False)
+    assert click(client).headers["Location"] == "/#release"
+    monkeypatch.setattr(release, "can_update", lambda instance, build, new: True)
+    published(monkeypatch, NEW)
+    assert click(client).headers["Location"] == "/#release"
+    published(monkeypatch, None)
+    assert click(client).headers["Location"] == "/#release"
+    assert update.started == []
+
+
+def test_the_waiting_page_knows_the_way_back_from_the_start(client, inst, update):
+    # A command of an earlier update is for another backup.
+    write_state(inst, "updated", restore=restore_command(inst))
+    update.step = "check"
+    page = parse(client.get(f"{BASE}/release/progress").text)
+    stuck = page.one("[data-update-stuck]")
+    assert stuck.has("hidden")
+    assert [code.text for code in stuck.all("code")] == [
+        str(inst.logs_dir / "update.log"), str(inst.updates_dir / "backup-new" / "RESTORE.txt"),
+        str(inst.updates_dir / "state.json")]
+    assert "nichts verändert" in stuck.text
+    assert "was seit der Sicherung dazugekommen ist" in stuck.text
+    assert "restore" not in stuck.text and not stuck.all("[data-copy]")
+
+
+def test_without_an_update_its_page_leads_to_the_overview(client):
+    response = client.get(f"{BASE}/release/progress")
+    assert response.status_code == 303 and response.headers["Location"] == "/#release"
+    # As the helper that gave up does, and a new Spine.
+    answer = client.get(f"{BASE}/release/step")
+    assert answer.status_code == 200 and answer.headers["HX-Redirect"] == "/#release"
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_a_preparation_that_fails_says_nothing_was_changed(client, offered, update, code):
+    update.error = PrepareError(code, "no <route>\nat all")
+    assert client.get(f"{BASE}/release/step").headers["HX-Redirect"] == "/#release"
+    raw = client.get(f"{BASE}/").text
+    assert "no &lt;route&gt;<br>at all" in raw
+    page = parse(raw)
+    card = page.one("#release")
+    [(kind, text)] = notes(card)
+    assert kind == "warn" and "Es wurde nichts verändert." in text
+    assert len(set(release.ERRORS.values())) == len(CODES) == len(release.ERRORS)
+    assert "update.log" not in card.text                # it tells of the helper alone
+    # To try again, unless only the installer run by hand can help.
+    assert len(card.all("form[action='/release/update']")) == (code != "builds")
+    assert ("Lade das Zip herunter, entpacke" in card.text) is (code == "builds")
+    assert page.one("a[href='#release']").text == "Update ↓"
+    assert click(client, "/release/seen").headers["Location"] == "/"
+    assert update.error is None and not notes(overview(client).one("#release"))
+
+
+RESULTS = {
+    "updated": ("ok", f"Aktualisiert auf {NEW}."),
+    "restored": ("warn", "Die alte Version ist wieder da"),
+    "aborted": ("warn", "Das Update hat nicht begonnen."),
+    "failed": ("warn", "ließ sich nicht ganz zurückholen"),
+    "interrupted": ("warn", "Das Update wurde unterbrochen.")}
+
+
+@pytest.mark.parametrize("known", ["newer", "no newer", "switched off", "no build"])
+@pytest.mark.parametrize("status", RESULTS)
+def test_the_result_stands_on_the_overview_until_seen(client, inst, monkeypatch, status, known):
+    published(monkeypatch, None if known == "no build" else OLD)
+    github_answers(monkeypatch, lambda: Release(NEW if known == "newer" else OLD, ""))
+    client.get(f"{BASE}/release")
+    monkeypatch.setattr(release, "can_update", lambda instance, build, new: True)
+    if known == "switched off":
+        with inst.config_path.open("a", encoding="utf-8") as config:
+            config.write("\n[app]\nupdate_check = false\n")
+    inst.logs_dir.mkdir(exist_ok=True)
+    (inst.logs_dir / "update.log").write_text(
+        "".join(f"line {n} <i>\n" for n in range(1, 31)), encoding="utf-8")
+    command = restore_command(inst)
+    write_state(inst, "running" if status == "interrupted" else status, step="install",
+                error="exit <b>1</b>", restore=None if status == "aborted" else command)
+    raw = client.get(f"{BASE}/").text
+    page = parse(raw)
+    card = page.one("#release")
+    kind, heading = RESULTS[status]
+    [(shown_kind, text)] = notes(card)
+    assert shown_kind == kind and heading in text
+    assert "exit <b>" not in raw and "<i>" not in raw
+    assert ("exit &lt;b&gt;1" in raw) is (status != "updated")
+    mends = status in ("failed", "interrupted")
+    assert [code.text for code in card.all("#restore-command")] == [shown(command)] * mends
+    assert len(card.all("[data-copy=restore-command]")) == mends
+    assert ("Er ersetzt alles, was seit der Sicherung dazugekommen ist." in text) is mends
+    assert (os.path.join(command[-1], "RESTORE.txt") in text) is mends      # before the click
+    assert ("Das nächste geglückte Update ersetzt diese Sicherung" in text) is mends
+    if status == "updated":
+        assert not card.all("details")
+    else:
+        fold = card.one("details")
+        assert not fold.has("open")
+        assert str(inst.logs_dir / "update.log") in fold.text
+        assert fold.one("pre").raw_text.splitlines() == [f"line {n} <i>" for n in range(11, 31)]
+    offers = known == "newer" and not mends
+    assert len(card.all("form[action='/release/update']")) == offers
+    assert (f"{NEW} ist da" in card.text) is offers
+    jump = [link.text for link in page.all("a[href='#release']")]
+    assert jump == (["Update ↓"] if status != "updated" else ["Neue Version ↓"] if offers else [])
+    form(card, "/release/seen")
+    assert click(client, "/release/seen").headers["Location"] == "/"
+    assert not (inst.updates_dir / "state.json").exists()
+    after = overview(client).all("#release")
+    assert not any(notes(card) for card in after) and len(after) == (known == "newer")
+
+
+def test_the_result_comes_before_a_newer_release(client, inst, offered):
+    write_state(inst, "updated", to=OLD)
+    card = overview(client).one("#release")
+    assert card.one("[data-note]").pos < form(card, "/release/update").pos
+
+
+def test_a_result_without_log_or_command_still_shows(client, inst):
+    write_state(inst, "failed", restore=None)
+    card = overview(client).one("#release")
+    assert notes(card) and not card.all("details, #restore-command")
+
+
+@pytest.mark.parametrize("config", ["", "\n[app]\nupdate_check = false\n"])
+def test_the_new_spine_waits_for_the_helper(client, inst, offered, monkeypatch, config):
+    with inst.config_path.open("a", encoding="utf-8") as file:
+        file.write(config)
+    write_state(inst, "running", step="check", restore=restore_command(inst))
+    with _only_one(inst.updates_dir):
+        page = overview(client)
+        asked = parse(client.get(f"{BASE}/release").text)
+        for card in (page.one("#release"), asked.one("#release")):
+            assert "Das Update wird noch geprüft" in card.text
+            assert (card["hx-get"], card["hx-trigger"]) == ("/release", "every 1s")
+            assert not card.all("form, [data-note], #restore-command")
+        assert page.one("a[href='#release']").text == "Update ↓"
+        write_state(inst, "updated")
+    card = parse(client.get(f"{BASE}/release").text).one("#release")
+    assert f"Aktualisiert auf {NEW}." in card.text and not card.has("hx-get")
+
+
+def test_the_overview_follows_an_update_that_is_prepared(client, offered, update):
+    update.step = "download"
+    card = overview(client).one("#release")
+    assert card["hx-trigger"] == "every 1s" and not card.all("form")
+    assert card.one("a")["href"] == "/release/progress"
+
+
+def test_a_check_is_still_made_beside_a_result(client, inst, monkeypatch):
+    published(monkeypatch, OLD)
+    calls = github_answers(monkeypatch, lambda: Release(NEW, ""))
+    write_state(inst, "restored")
+    assert overview(client).one("#release")["hx-trigger"] == "load"
+    card = parse(client.get(f"{BASE}/release").text).one("#release")
+    assert calls == [False] and notes(card) and f"{NEW} ist da" in card.text
+    assert not card.has("hx-get")
+
+
+@pytest.mark.parametrize("path", ["/release/update", "/release/seen"])
+def test_a_foreign_page_cannot_start_an_update(client, inst, offered, update, path):
+    write_state(inst, "restored")
+    assert client.post(f"{BASE}{path}").status_code == 403
+    assert update.started == [] and (inst.updates_dir / "state.json").exists()
+
+
+@pytest.mark.parametrize("status", [*RESULTS, "finishing", "prepared"])
+def test_the_update_in_english(client, inst, offered, update, status):
+    write_state(inst, {"interrupted": "running", "finishing": "running",
+                       "prepared": "updated"}.get(status, status), step="install", error="why",
+                restore=restore_command(inst))
+    update.step = "unpack" if status == "prepared" else ""
+    with _only_one(inst.updates_dir) if status == "finishing" else nullcontext():
+        card = english_page(in_english(client).get(f"{BASE}/release")).one("#release")
+    assert "Update of Dr.Thimble" in card.text
+    if status == "prepared":
+        english_page(client.get(f"{BASE}/release/progress")).one("[data-update-stuck]")

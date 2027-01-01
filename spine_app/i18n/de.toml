@@ -380,9 +380,54 @@ other = "Fakten nicht abgeglichen ({count} Fehler)"
 [release]
 title = "Neue Version von Dr.Thimble"
 jump = "Neue Version ↓"
+jump_result = "Update ↓"
 builds = "{new} ist da, installiert ist {installed}."
 how = "Lade das Zip herunter, entpacke es und starte den Installer wie beim ersten Mal. Deine Daten bleiben."
 open = "Änderungen und Download ↗"
+changes = "Alle Änderungen ↗"
+update = "Dr.Thimble aktualisieren"
+effect = "Beendet kurz alle drei Apps. Deine Daten werden vorher gesichert."
+both = "{first} und {second}"
+# Was aus einem Update wurde oder wie weit es ist; {path} eine Datei oder ein Ordner.
+result_title = "Update von Dr.Thimble"
+watch = "Fortschritt zeigen"
+waiting = "Dr.Thimble wird aktualisiert. Lass diese Seite offen; Spine öffnet sich von selbst wieder."
+finishing = "Das Update wird noch geprüft …"
+updated = "Aktualisiert auf {new}."
+restored = "Das Update hat nicht geklappt. Die alte Version ist wieder da, mit deinen Daten wie zuvor."
+aborted = "Das Update hat nicht begonnen. Es wurde nichts verändert."
+failed = "Das Update hat nicht geklappt, und die alte Version ließ sich nicht ganz zurückholen. Deine Sicherung ist unversehrt. Dieser Befehl versucht es noch einmal:"
+interrupted = "Das Update wurde unterbrochen. Dieser Befehl holt die alte Version zurück:"
+replaces = "Er ersetzt alles, was seit der Sicherung dazugekommen ist."
+backup_html = "Die Sicherung liegt in <code>{path}</code>."
+log = "Das Ende des Protokolls"
+seen_keeps_html = "Nach „OK“ findest du den Befehl in <code>{path}</code>. Das nächste geglückte Update ersetzt diese Sicherung; klicke also erst auf „OK“, wenn alles wieder in Ordnung ist."
+seen = "OK"
+# Das Warten dauert zu lange (release_update.html): Auf jeden dieser Texte folgt eine Datei.
+stuck = "Das dauert länger als gedacht. Das Protokoll sagt, warum:"
+stuck_restore = "Hat das Update schon mit dem Installieren begonnen, holt der Befehl in dieser Datei die alte Version zurück:"
+stuck_state = "Wie weit es kam, steht in dieser Datei. Steht dort bei „step“ noch „quit“ oder „backup“, wurde nichts verändert: Öffne Spine wieder."
+
+[release.stays_off]
+one = "{names} startet danach nicht von selbst: Der Schalter in Spine ist aus."
+other = "{names} starten danach nicht von selbst: Ihre Schalter in Spine sind aus."
+
+# Was ein Update tut (web.release.STEP_TEXTS); „helper“ ist alles, was folgt, sobald Spine endet.
+[release.steps]
+check = "Es wird geprüft, was gesichert werden muss …"
+download = "Die neue Version wird geladen …"
+unpack = "Die neue Version wird entpackt und geprüft …"
+helper = "Spine beendet sich jetzt. Dann werden deine Daten gesichert und die neue Version installiert; das dauert einige Minuten."
+
+# Warum ein Update nicht begann (web.release.ERRORS); die Einzelheiten folgen.
+[release.errors]
+download = "Die neue Version ließ sich nicht herunterladen."
+checksum = "Die Prüfsumme des Downloads ließ sich nicht bestätigen."
+zip = "Das geladene Zip ist nicht so, wie es sein sollte."
+space = "Für die Sicherung ist nicht genug Platz auf der Festplatte frei."
+builds = "Die drei Apps haben nicht alle dieselbe Version, oder der Installer für den Weg zurück fehlt. Lade das Zip herunter und starte seinen Installer selbst."
+list = "Es ließ sich nicht feststellen, was gesichert werden muss."
+write = "Das Update ließ sich nicht vorbereiten oder starten."
 
 # Was ein Ziel tut, als Chips (_sink_chips.html): in der Übersicht und in den Einstellungen.
 [chips]
@@ -1126,6 +1171,7 @@ state_off = "aus"
 last = "Zuletzt geprüft {time}"
 unreachable = "GitHub hat nicht geantwortet: {detail}"
 answer = "Die Antwort von GitHub nennt kein Release von Dr.Thimble."
+backup = "Sicherung vor dem letzten Update"
 help = "Öffnest du die Übersicht, fragt Spine höchstens einmal am Tag bei GitHub nach dem neuesten Release. Über dich oder deine Chats wird nichts gesendet; GitHub sieht wie bei jedem Aufruf deine IP-Adresse. Von selbst wird nichts installiert."
 
 # Die Vorschau eines Wiederherstellens (restore.html), nach dem Hochladen.

@@ -374,9 +374,54 @@ other = "facts not reconciled ({count} errors)"
 [release]
 title = "New version of Dr.Thimble"
 jump = "New version ↓"
+jump_result = "Update ↓"
 builds = "{new} is out, {installed} is installed."
 how = "Download the zip, extract it and run its installer as you did the first time. Your data stay."
 open = "Changes and download ↗"
+changes = "All changes ↗"
+update = "Update Dr.Thimble"
+effect = "Stops all three apps for a moment. Your data are backed up first."
+both = "{first} and {second}"
+# What became of an update, or how far it is; {path} a file or a folder.
+result_title = "Update of Dr.Thimble"
+watch = "Show progress"
+waiting = "Dr.Thimble is being updated. Leave this page open; Spine opens again by itself."
+finishing = "The update is being checked …"
+updated = "Updated to {new}."
+restored = "The update did not work. The former version is back, with your data as they were."
+aborted = "The update did not start. Nothing was changed."
+failed = "The update did not work, and the former version could not be brought back completely. Your backup is safe. This command tries again:"
+interrupted = "The update was interrupted. This command brings the former version back:"
+replaces = "It replaces everything since the backup was made."
+backup_html = "The backup is in <code>{path}</code>."
+log = "The end of the log"
+seen_keeps_html = "After “OK” you find the command in <code>{path}</code>. The next update that works replaces this backup, so click “OK” only once everything is in order again."
+seen = "OK"
+# The waiting takes too long (release_update.html): a file follows each of these.
+stuck = "This takes longer than it should. The log says why:"
+stuck_restore = "If the update has begun to install, the command in this file brings the former version back:"
+stuck_state = "How far it got is in this file. If “step” is “quit” or “backup” there, nothing was changed: open Spine again."
+
+[release.stays_off]
+one = "{names} will not start again by itself: its switch in Spine is off."
+other = "{names} will not start again by themselves: their switches in Spine are off."
+
+# What an update does (web.release.STEP_TEXTS); “helper” is all that follows once Spine stops.
+[release.steps]
+check = "Checking what has to be backed up …"
+download = "Downloading the new version …"
+unpack = "Unpacking and checking the new version …"
+helper = "Spine stops now. Then your data are backed up and the new version is installed; this takes some minutes."
+
+# Why an update did not begin (web.release.ERRORS); the details follow.
+[release.errors]
+download = "The new version could not be downloaded."
+checksum = "The checksum of the download could not be confirmed."
+zip = "The downloaded zip is not as it should be."
+space = "There is not enough free disk space for the backup."
+builds = "The three apps are not all of the same version, or the installer for the way back is missing. Download the zip and run its installer yourself."
+list = "It could not be determined what has to be backed up."
+write = "The update could not be prepared or started."
 
 # What a sink does, as chips (_sink_chips.html): on the overview and in the settings.
 [chips]
@@ -1116,6 +1161,7 @@ state_off = "off"
 last = "Last checked {time}"
 unreachable = "GitHub did not answer: {detail}"
 answer = "GitHub's answer names no release of Dr.Thimble."
+backup = "Backup made before the last update"
 help = "When you open the overview, Spine asks GitHub for the latest release, at most once a day. It sends nothing about you or your chats; GitHub sees your IP address, as with every visit. Nothing is installed by itself."
 
 # The preview of a restore (restore.html), shown after the upload.
