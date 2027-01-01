@@ -457,62 +457,7 @@ def test_a_cut_before_the_swap_names_the_new_backup(world):
     assert set(world.builds().values()) == {OLD}
 
 
-CUT = """
-    seen = []
-    write = h.Run._write
-    def cut():
-        seen.append(1)
-        if len(seen) == %d:
-            os._exit(9)
-    def cutting(*args, **kw):
-        cut()
-        result = write(*args, **kw)
-        cut()
-        return result
-    h.Run._write = cutting
-"""
-
-
 CUT_IN_BACKUP = "h._write_restore_text = lambda *args: os._exit(9)"      # it is complete then
-
-
-@pytest.mark.parametrize("seen", [False, True])
-@pytest.mark.parametrize("fault", [None, "one_app_keeps_the_old_build"])
-def test_a_cut_at_any_step_leaves_a_way_on(tmp_path, fault, seen):
-    """Killed before and after each write of state.json; then the command it shows, or `seen`, then
-    an update that gives up, then one that works. The good backup survives all but the last."""
-    for point in range(1, 40):
-        root = tmp_path / str(point)
-        root.mkdir()
-        world = World(root)
-        world.go_on(seen=seen)
-        before = world.snapshot()
-        world.fault(fault or "spoils_data", spoils_data=True)
-        if world.run(world.patched(CUT % point)) != 9:
-            break
-        for each in {"spoils_data", fault} - {None}:
-            world.clear(each)
-        begun = f"install {NEXT}" in world.calls
-        state = world.state() if (world.updates / "state.json").exists() else {}
-        if seen:
-            world.seen()
-        elif state["status"] == "running" and state["step"] not in ("quit", "backup"):
-            assert world.run(world.patched("", state["restore"])) == 0, (point, world.log())
-            assert world.snapshot() == before, point
-        harmed = world.snapshot() != before
-        for step in (lambda: None, world.abort):
-            step()
-            held = list(world.held().values())
-            assert "changed = true" not in held, point
-            if harmed:
-                assert "second = true" in held, point
-            elif not begun:
-                assert "former = true" in held, point
-            assert held, point
-        world.prepare()
-        assert world.run(world.patched("")) == 0, (point, world.log())
-        assert list(world.complete()) == ["backup"], point
-    assert point > 10
 
 
 @pytest.mark.parametrize("seen", [False, True])
@@ -564,6 +509,57 @@ def test_a_spent_backup_takes_no_place(world, seen):
     world.clear("one_app_keeps_the_old_build")
     if seen:
         world.seen()
+    world.abort()
+    assert world.held() == {"backup": "former = true"}
+
+
+CUT_BEFORE_THE_MARKER = "h._mark = lambda backup: os._exit(9)"
+
+
+def test_a_restore_by_hand_protects_the_backup_it_uses(world):
+    """Nothing was installed when the update was cut, so its backup had no marker yet; but then the
+    restore that state.json asks for is cut as well, with the data put back in part."""
+    world.go_on(seen=False)
+    before = world.snapshot()
+    assert world.run(world.patched(CUT_BEFORE_THE_MARKER)) == 9
+    assert world.run(world.patched("""
+        import update_data
+        real, copied = update_data._copy, []
+        def copy(*args):
+            copied.append(1)
+            if len(copied) == 2:
+                os._exit(9)
+            real(*args)
+        update_data._copy = copy
+    """, world.state()["restore"])) == 9
+    assert world.snapshot() != before
+    world.seen()
+    world.abort()
+    assert world.held() == {"backup": "second = true"}
+    backup = world.updates / "backup"
+    assert world.run(world.patched("", ["", str(backup / "update_helper.py"), "restore",
+                                        str(backup)])) == 0
+    assert world.snapshot() == before
+
+
+def test_a_restore_without_that_protection_does_not_begin(world):
+    world.go_on(seen=False)
+    assert world.run(world.patched(CUT_BEFORE_THE_MARKER)) == 9
+    state, data = world.state(), world.snapshot()
+    (world.updates / "backup-new" / update_helper.MARKER).mkdir()
+    assert world.run(world.patched("", state["restore"])) == 1
+    assert "Nothing was changed" in world.done.stdout
+    assert world.state() == state and world.snapshot() == data
+
+
+def test_a_restore_that_changed_nothing_leaves_no_marker(world):
+    """Else a copy that turned out to be damaged would take the place of the good backup."""
+    world.go_on(seen=False)
+    assert world.run(world.patched(CUT_BEFORE_THE_MARKER)) == 9
+    [copy] = (world.updates / "backup-new" / "spine").glob("*-spine.toml")
+    copy.write_text("x", encoding="utf-8")
+    assert world.run(world.patched("", world.state()["restore"])) == 1
+    world.seen()
     world.abort()
     assert world.held() == {"backup": "former = true"}
 

@@ -114,7 +114,7 @@ def install(world: Path, folder: Path) -> int:
     new = build == (world / "new").read_text(encoding="utf-8")
     spine = launcher(world / "bin", PROGRAMS["spine"])
     if spine.exists():
-        rc = subprocess.run([str(spine), "--quit"], check=False).returncode
+        rc = run_spine(world, "--quit")
         if rc:
             print(f"could not run spine-app --quit (rc {rc})", file=sys.stderr)
             return 1
@@ -142,7 +142,12 @@ def install(world: Path, folder: Path) -> int:
     if folder != updates / "installer":
         shutil.rmtree(updates / "installer", ignore_errors=True)
         shutil.copytree(folder, updates / "installer")
-    return subprocess.run([str(spine)], check=False).returncode
+    return run_spine(world)
+
+
+def run_spine(world: Path, *args: str) -> int:
+    spine = launcher(world / "bin", PROGRAMS["spine"])
+    return subprocess.run([str(spine), *args], check=False).returncode
 
 
 def _spoil(data: Path) -> None:

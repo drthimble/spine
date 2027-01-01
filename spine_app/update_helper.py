@@ -79,8 +79,9 @@ NOT_STOPPED = 2         # what the apps' `--quit` ends with when one does not st
 NEW, BACKUP, BACKUP_NEW, BACKUP_OLD = "new", "backup", "backup-new", "backup-old"
 STATE = "state.json"
 LOCK = "helper.lock"
-# In backup-new/ from the moment its update installs until the way back is done: with it, that backup
-# is the good one, whatever became of state.json. Without it, it holds what is installed anyway.
+# In backup-new/ from the moment its update installs, or a restore from it touches the data, until
+# the way back is done: with it, that backup is the good one, whatever became of state.json. Without
+# it, it holds what is installed anyway.
 MARKER = "install-begun"
 RESTORE_TEXT = "RESTORE.txt"
 TITLES = {"spine": "Spine", "thalamus": "Thalamus", "colliculus": "Colliculus"}
@@ -252,6 +253,8 @@ def _bring_back(run: Run, folder: Path, builds: dict, error: str | None) -> int:
     by_hand = error is None
     # Whether anything differs from what this command found. After a failed update it does.
     changed = not by_hand
+    spent = folder.name == BACKUP_NEW           # it goes once it has done its work
+    marked = not spent or (folder / MARKER).is_file()
     if not by_hand:
         run.log(f"The update did not work: {error}")
         run.step("restore", must=False, error=error, restore=command)
@@ -260,6 +263,9 @@ def _bring_back(run: Run, folder: Path, builds: dict, error: str | None) -> int:
             raise StepFailed(f"The installer of the former version is missing: "
                              f"{_script(folder / 'installer')}")
         broken = _quit_apps(run, restoring=True)
+        if not marked:
+            # From here on the data may be half put back, and this is the only good copy.
+            _mark(folder)
         run.log("Putting the data back.")
         if by_hand:
             run.step("restore", must=False, restore=command)
@@ -285,12 +291,13 @@ def _bring_back(run: Run, folder: Path, builds: dict, error: str | None) -> int:
         if changed:
             run.end("failed", error=why if by_hand else f"{error} {why}", restore=command)
         else:
+            if not marked:
+                run.discard(folder / MARKER)
             run.take_back()
         if not isinstance(exc, UndoFailed):     # no app on data that are half one, half the other
             _start_spine(run)
         return 1
     run.log("The former version is back and runs.")
-    spent = folder.name == BACKUP_NEW
     run.discard(run.updates / NEW)
     if spent:
         run.discard(folder / MARKER)
@@ -470,9 +477,9 @@ def _swap_backups(run: Run) -> None:
 
 
 def _mark(backup: Path) -> None:
-    """On the disk before the installer changes anything."""
+    """On the disk before anything changes."""
     path = backup / MARKER
-    path.write_text("The update this backup was made for has begun to install.\n", encoding="utf-8")
+    path.write_text("Installing has begun: this is the only good copy.\n", encoding="utf-8")
     flush(path)
     sync(path)
 
