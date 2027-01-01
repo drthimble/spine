@@ -47,9 +47,10 @@ log = logging.getLogger(__name__)
 
 
 def main(argv: list[str] | None = None) -> int:
-    """spine-app [--config PATH] [--no-browser | --quit | --url | --backup-list]. Exit code 0 once the app has quit or
-    after handing over to a running one; 2 when the instance cannot be opened (the message on
-    stderr names the path, never the secret), another start of the instance holds its lock and
+    """spine-app [--config PATH] [--no-browser | --quit | --url | --backup-list].
+    Exit code 0 once the app has quit or after handing over to a running one; 2 when the instance
+    cannot be opened (the message on stderr names the path, never the secret), another start of
+    the instance holds its lock and
     does not answer within START_TIMEOUT, the app extra is missing, or the server cannot start (its
     port was taken meanwhile, app.json cannot be written). Once the log is set up, a message of
     exit code 2 goes there as well. A spine.toml the app cannot use (no UTF-8, no TOML, a bad
@@ -71,8 +72,8 @@ def main(argv: list[str] | None = None) -> int:
 
     With --backup-list it prints what an update must save of the instance (backup_list) as one
     line of ASCII JSON on stdout, creating nothing: exit code 0, with empty lists when there is no
-    instance yet; 2 with the reason on stderr when the instance cannot be located or its
-    spine.toml cannot be used."""
+    instance yet; 2 with the reason on stderr when the instance cannot be located, its
+    spine.toml cannot be used or a path of it may not be looked at."""
     parser = argparse.ArgumentParser(
         prog="spine-app", allow_abbrev=False,
         description="The local app on 127.0.0.1: an overview of the instance in the browser.")
