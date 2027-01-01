@@ -313,7 +313,9 @@ def test_an_app_that_is_not_installed_stops(world):
 
 def test_an_app_that_does_not_answer_stops(world, monkeypatch):
     monkeypatch.setattr(update_prepare, "LIST_TIMEOUT", 0.2)
-    (world.root / "thalamus.py").write_text("import time\ntime.sleep(20)\n", encoding="utf-8")
+    # Short: on Windows the timeout ends the fake's .cmd alone, and its Python is waited for. (The
+    # real programs are uv's launchers, which take their Python with them.)
+    (world.root / "thalamus.py").write_text("import time\ntime.sleep(3)\n", encoding="utf-8")
     error = world.fails()
     assert error.code == "list" and "Thalamus: TimeoutExpired" in error.detail
 
