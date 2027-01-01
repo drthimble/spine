@@ -26,7 +26,7 @@ from spine_app.i18n import text_key
 from spine_app.release_check import (CheckState, Release, due, is_published, newer, read_state,
                                      refresh)
 from spine_app.update_data import MANIFEST
-from spine_app.update_helper import BACKUP, BACKUP_NEW, RESTORE_TEXT, STATE, shown
+from spine_app.update_helper import RESTORE_TEXT, STATE, backup_folder, shown
 from spine_app.update_prepare import LOG_NAME, can_update, clear_result, read_result
 from spine_app.version import installed_version, split_version
 from spine_app.web.run_panel import busy_code
@@ -41,6 +41,7 @@ STEP_TEXTS = {"check": text_key("release.steps.check"),
               "unpack": text_key("release.steps.unpack"),
               "helper": text_key("release.steps.helper")}
 ERRORS = {"download": text_key("release.errors.download"),
+          "tools": text_key("release.errors.tools"),
           "checksum": text_key("release.errors.checksum"),
           "zip": text_key("release.errors.zip"),
           "space": text_key("release.errors.space"),
@@ -78,7 +79,7 @@ def release_card(*, result_only: bool = False) -> dict | None:
         return None
     card = {"installed": build, "release": None, "can_update": False, "stays_off": [],
             "due": False, "result": result, "result_only": result_only}
-    if look and (result is None or result["status"] in ("updated", "restored", "aborted")):
+    if look and (result is None or result["status"] not in ("preparing", "finishing")):
         instance = app_state().instance
         state = read_state(instance.updates_dir)
         card["due"] = due(state, datetime.now(UTC))
@@ -120,13 +121,9 @@ def update_result() -> dict | None:
     log = instance.logs_dir / LOG_NAME
     told |= {"error": result.error, "log": log, "log_lines": _last_lines(log)}
     if result.restore:
-        backup = Path(result.restore[-1])
-        told["backup"] = backup
-    else:
-        backup = instance.updates_dir / BACKUP_NEW
-    if result.status in ("failed", "interrupted"):
-        told["restore_text"] = backup / RESTORE_TEXT
-        told["command"] = shown(result.restore) if result.restore else None
+        told["backup"] = Path(result.restore[-1])
+        told["restore_text"] = told["backup"] / RESTORE_TEXT
+        told["command"] = shown(result.restore)
     return told
 
 
@@ -149,13 +146,10 @@ def versions_card() -> dict | None:
         return None
     updates = app_state().instance.updates_dir
     state = read_state(updates)
-    backup = backup_at = None
-    try:
-        # The manifest is written last, so its time is the backup's.
-        made = (updates / BACKUP / MANIFEST).stat().st_mtime
-        backup, backup_at = updates / BACKUP, datetime.fromtimestamp(made, UTC)
-    except OSError:
-        pass
+    # The manifest is written last, so its time is the backup's.
+    made = {path.stat().st_mtime: path.parent for path in updates.glob(f"backup-*/{MANIFEST}")}
+    backup = made[max(made)] if made else None
+    backup_at = datetime.fromtimestamp(max(made), UTC) if made else None
     return {"on": check_enabled(), "state": state, "release": newer(state, build),
             "backup": backup, "backup_at": backup_at}
 
@@ -188,7 +182,7 @@ def start_update():
     if new is None:                     # a card from before: the overview shows what holds now
         return flask.redirect(_overview(), code=303)
     try:
-        state.update.start(new)
+        state.update.start(new, backup_folder(state.instance.updates_dir, new.build))
     except Busy as exc:
         if state.update.step:           # two clicks at once
             return _to_progress()
@@ -206,7 +200,7 @@ def progress():
     return _not_kept(flask.render_template(
         "release_update.html", **_step_context(running), log=instance.logs_dir / LOG_NAME,
         state_file=instance.updates_dir / STATE,
-        restore_text=instance.updates_dir / BACKUP_NEW / RESTORE_TEXT))
+        restore_text=instance.updates_dir))
 
 
 @bp.get("/release/step")

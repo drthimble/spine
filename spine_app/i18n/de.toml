@@ -425,6 +425,7 @@ helper = "Spine beendet sich jetzt. Dann werden deine Daten gesichert und die ne
 
 # Warum ein Update nicht begann (web.release.ERRORS); die Einzelheiten folgen.
 [release.errors]
+tools = "Dem Installer fehlt ein Programm:"
 download = "Die neue Version ließ sich nicht herunterladen."
 checksum = "Die Prüfsumme des Downloads ließ sich nicht bestätigen."
 zip = "Das heruntergeladene Zip ist beschädigt oder unvollständig."

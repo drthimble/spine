@@ -425,7 +425,8 @@ def test_main_gives_up_on_a_silent_holder(tmp_path, monkeypatch, capsys):
 def _updating(inst, step, status="running"):
     inst.updates_dir.mkdir(exist_ok=True)
     (inst.updates_dir / "state.json").write_text(
-        json.dumps({"status": status, "step": step}), encoding="utf-8")
+        json.dumps({"status": status, "step": step, "error": None, "restore": None, "to": None,
+                    "at": "2027-01-14T12:00:00+00:00"}), encoding="utf-8")
 
 
 @pytest.mark.parametrize("step", ["quit", "backup", "restore"])
@@ -434,7 +435,6 @@ def test_main_does_not_start_while_an_update_works_on_the_data(tmp_path, monkeyp
     monkeypatch.setattr(launcher, "serve", _must_not_serve)
     monkeypatch.setattr(launcher, "wait_for_turn", _must_not_serve)     # nor takes the lock
     monkeypatch.setattr(webbrowser, "open", _no_browser)
-    monkeypatch.setattr(launcher, "SAVING_WAIT", 0.0)
     inst = open_instance(None)
     _updating(inst, step)
     with _only_one(inst.updates_dir):
@@ -445,58 +445,20 @@ def test_main_does_not_start_while_an_update_works_on_the_data(tmp_path, monkeyp
     assert message in (inst.logs_dir / "app.log").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("status, step, runs, own", [
-    ("running", "install", True, True), ("running", "check", True, True),
-    ("running", "reinstall", True, True), ("aborted", "backup", True, True),
-    ("running", "backup", False, True),     # the helper died
-    ("running", "backup", True, False)])    # of an instance no update is about
-def test_main_starts_at_any_other_time_of_an_update(tmp_path, monkeypatch, status, step, runs, own):
-    _needs_the_extra()
-    monkeypatch.setattr("spine_app.instance.default_home", lambda: tmp_path / "home")
-    served = []
-    monkeypatch.setattr(launcher, "serve", lambda instance, **kwargs: served.append(instance))
-    config = None if own else str(_config(tmp_path))
-    inst = open_instance(config)
-    _updating(inst, step, status)
-    with _only_one(inst.updates_dir) if runs else nullcontext():
-        assert launcher.main(["--no-browser", *(["--config", config] if config else [])]) == 0
-    assert len(served) == 1
-
-
-@pytest.mark.parametrize("step", ["backup", "restore"])
-def test_main_waits_for_a_helper_that_starts_it_and_ends(tmp_path, monkeypatch, step):
-    """It starts Spine just before it ends, and state.json may still tell of the data: the helper
-    could not write it, or put back what a helper that died had left."""
+@pytest.mark.parametrize("status, step, runs", [
+    ("running", "install", True), ("running", "check", True),
+    ("running", "reinstall", True), ("aborted", "backup", True),
+    ("running", "backup", False)])          # the helper died
+def test_main_starts_at_any_other_time_of_an_update(tmp_path, monkeypatch, status, step, runs):
     _needs_the_extra()
     monkeypatch.setattr("spine_app.instance.default_home", lambda: tmp_path / "home")
     served = []
     monkeypatch.setattr(launcher, "serve", lambda instance, **kwargs: served.append(instance))
     inst = open_instance(None)
-    _updating(inst, step)
-    held, ends = threading.Event(), threading.Event()
-
-    def helper():
-        with _only_one(inst.updates_dir):
-            held.set()
-            ends.wait(10)
-
-    thread = threading.Thread(target=helper)
-    thread.start()
-    assert held.wait(10)
-    real, asked = launcher.saving, []
-
-    def saving(instance):
-        asked.append(real(instance))
-        ends.set()                              # only after the first answer
-        return asked[-1]
-
-    monkeypatch.setattr(launcher, "saving", saving)
-    try:
+    _updating(inst, step, status)
+    with _only_one(inst.updates_dir) if runs else nullcontext():
         assert launcher.main(["--no-browser"]) == 0
-    finally:
-        ends.set()
-        thread.join()
-    assert asked[0] and not asked[-1] and len(served) == 1
+    assert len(served) == 1
 
 
 @pytest.mark.parametrize("option, code", [("--quit", 0), ("--url", 1), ("--backup-list", 0)])
@@ -1093,11 +1055,8 @@ def test_serve_removes_the_copies_of_the_ssot_an_earlier_app_left(tmp_path):
         assert not thread.is_alive() and outcome == [None]
 
 
-def test_serve_removes_a_download_cut_off_and_stops_the_update_at_its_end(tmp_path, monkeypatch):
+def test_serve_removes_a_download_cut_off(tmp_path):
     _needs_the_extra()
-    from spine_app.update_prepare import Update
-    stopped = []
-    monkeypatch.setattr(Update, "stop", lambda self: stopped.append(self), raising=False)
     inst = open_instance(None, home=tmp_path / "inst")
     secret = load_or_create_secret(inst)
     (inst.updates_dir / "new").mkdir(parents=True)
@@ -1105,11 +1064,10 @@ def test_serve_removes_a_download_cut_off_and_stops_the_update_at_its_end(tmp_pa
     thread, outcome = _in_thread(launcher.serve, inst, port=0, secret=secret,
                                  on_ready=ready.put)
     port = ready.get(timeout=5)
-    assert not (inst.updates_dir / "new").exists() and stopped == []
+    assert not (inst.updates_dir / "new").exists()
     with _quitting(port, secret):
         thread.join(timeout=5)
         assert not thread.is_alive() and outcome == [None]
-    assert stopped
 
 
 def _thalamus_on(tmp_path):

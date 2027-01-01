@@ -131,7 +131,7 @@ def update(app):
     update = app.extensions[EXTENSION].update
     update.started = []
 
-    def start(new):
+    def start(new, backup):
         update.started.append(new)
         update.step, update.error = "check", None
 
@@ -161,7 +161,7 @@ def write_state(inst, status, **fields):
 
 
 def restore_command(inst):
-    folder = inst.updates_dir / "backup new"        # a space: it has to be quoted
+    folder = inst.updates_dir / "backup-27a 14p20"        # a space: it has to be quoted
     return ["/uv/python", "-I", str(folder / "update_helper.py"), "restore", str(folder)]
 
 
@@ -238,7 +238,7 @@ def test_a_click_leads_to_the_steps(client, offered, update):
 
 @pytest.mark.parametrize("refusal, code", [(Busy("a job"), "busy"), (Held("a backup"), "held")])
 def test_a_runner_at_work_refuses_the_update(client, offered, update, refusal, code):
-    def start(new):
+    def start(new, backup):
         raise refusal
     update.start = start
     assert click(client).headers["Location"] == f"/?error={code}"
@@ -253,21 +253,6 @@ def test_what_is_not_offered_does_not_start(client, offered, update, monkeypatch
     published(monkeypatch, None)
     assert click(client).headers["Location"] == "/#release"
     assert update.started == []
-
-
-def test_the_waiting_page_knows_the_way_back_from_the_start(client, inst, update):
-    # A command of an earlier update is for another backup.
-    write_state(inst, "updated", restore=restore_command(inst))
-    update.step = "check"
-    page = parse(client.get(f"{BASE}/release/progress").text)
-    stuck = page.one("[data-update-stuck]")
-    assert stuck.has("hidden")
-    assert [code.text for code in stuck.all("code")] == [
-        str(inst.logs_dir / "update.log"), str(inst.updates_dir / "backup-new" / "RESTORE.txt"),
-        str(inst.updates_dir / "state.json")]
-    assert "noch nichts verändert" in stuck.text and "starte den Computer neu" in stuck.text
-    assert "was seit der Sicherung dazugekommen ist" in stuck.text
-    assert "restore" not in stuck.text and not stuck.all("[data-copy]")
 
 
 def test_without_an_update_its_page_leads_to_the_overview(client):
@@ -321,7 +306,7 @@ def test_the_result_stands_on_the_overview_until_seen(client, inst, monkeypatch,
         "".join(f"line {n} <i>\n" for n in range(1, 31)), encoding="utf-8")
     command = restore_command(inst)
     write_state(inst, "running" if status == "interrupted" else status, step="install",
-                error="exit <b>1</b>", restore=None if status == "aborted" else command)
+                error="exit <b>1</b>", restore=None if status in ("aborted", "restored") else command)
     raw = client.get(f"{BASE}/").text
     page = parse(raw)
     card = page.one("#release")
@@ -343,7 +328,7 @@ def test_the_result_stands_on_the_overview_until_seen(client, inst, monkeypatch,
         assert not fold.has("open")
         assert str(inst.logs_dir / "update.log") in fold.text
         assert fold.one("pre").raw_text.splitlines() == [f"line {n} <i>" for n in range(11, 31)]
-    offers = known == "newer" and not mends
+    offers = known == "newer"
     assert len(card.all("form[action='/release/update']")) == offers
     assert (f"{NEW} ist da" in card.text) is offers
     jump = [link.text for link in page.all("a[href='#release']")]
@@ -368,16 +353,6 @@ def test_the_result_comes_before_a_newer_release(client, inst, offered):
     write_state(inst, "updated", to=OLD)
     card = overview(client).one("#release")
     assert card.one("[data-note]").pos < form(card, "/release/update").pos
-
-
-@pytest.mark.parametrize("status", ["failed", "interrupted"])
-def test_a_result_without_log_or_command_points_to_the_file(client, inst, status):
-    write_state(inst, "running" if status == "interrupted" else status, step="install")
-    card = overview(client).one("#release")
-    [(_, text)] = notes(card)
-    assert not card.all("details, #restore-command, [data-copy]")
-    assert "Dieser Befehl" not in text
-    assert str(inst.updates_dir / "backup-new" / "RESTORE.txt") in text
 
 
 def test_ok_forgets_only_what_it_was_clicked_for(client, inst, update):

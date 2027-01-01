@@ -419,6 +419,7 @@ helper = "Spine stops now. Then your data are backed up and the new version is i
 
 # Why an update did not begin (web.release.ERRORS); the details follow.
 [release.errors]
+tools = "The installer misses a program:"
 download = "The new version could not be downloaded."
 checksum = "The checksum of the download could not be confirmed."
 zip = "The downloaded zip is damaged or incomplete."

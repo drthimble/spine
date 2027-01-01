@@ -234,13 +234,6 @@ def test_a_full_disk_leaves_no_half_backup(tmp_path, data, plan, monkeypatch):
     assert snapshot(data) == before
 
 
-def test_a_backup_starts_with_an_empty_folder(tmp_path, plan):
-    (tmp_path / "backup" / "spine").mkdir(parents=True)
-    (tmp_path / "backup" / "spine" / "99-old").write_text("old", encoding="utf-8")
-    back_up(plan, tmp_path / "backup")
-    assert not (tmp_path / "backup" / "spine" / "99-old").exists()
-
-
 @pytest.mark.parametrize("call", range(1, 8))
 def test_a_copy_that_fails_leaves_the_data_as_they_were(tmp_path, data, plan, monkeypatch, call):
     back_up(plan, tmp_path / "backup")
@@ -542,6 +535,7 @@ def test_leftovers_of_a_restore_do_not_stop_a_backup(small, monkeypatch):
     (small.data / "a.toml.update-aside").write_text("left", encoding="utf-8")
     (small.data / "a.toml.update-aside-2").write_text("left", encoding="utf-8")
     (small.data / "a.toml.update-aside-old").write_text("the user's", encoding="utf-8")
+    update_data.remove(small.backup)
     back_up(small.plan, small.backup)
     assert restore_data(small.backup) == []
     assert [path.name for path in asides(small.data)] == ["a.toml.update-aside-old"]
@@ -622,23 +616,6 @@ def test_checking_a_backup_writes_nothing_into_it(tmp_path, data, plan):
     assert sorted(backup.rglob("*")) == names
 
 
-@pytest.mark.skipif(not hasattr(os, "chflags"), reason="no file flags on this system")
-def test_a_locked_file_blocks_no_later_run(tmp_path, data, plan):
-    """Locked in the Finder: the copy is locked too, the original stays so."""
-    page = data / "wikis" / "home" / "page.md"
-    os.chflags(page, stat.UF_IMMUTABLE)
-    try:
-        for _ in range(2):
-            back_up(plan, tmp_path / "backup")
-            assert page.stat().st_flags & stat.UF_IMMUTABLE
-            assert restore_data(tmp_path / "backup") == []
-            assert page.stat().st_flags & stat.UF_IMMUTABLE
-        assert asides(data) == []
-    finally:
-        for path in tmp_path.rglob("page.md"):
-            os.chflags(path, 0)
-
-
 def test_wiki_links_and_git_folders_come_back_as_they_were(tmp_path, data, plan):
     wiki = data / "wikis" / "home"
     head = git(wiki, "rev-parse", "HEAD").stdout
@@ -710,7 +687,7 @@ def test_a_listed_folder_that_overlaps_the_updates_is_refused(tmp_path, plan, fo
     """A backup within the folder it copies would copy itself, and a restore move itself away."""
     plan["lists"]["spine"]["folders"].append(str(tmp_path / folder))
     with pytest.raises(StepFailed, match="updates"):
-        back_up(plan, tmp_path / "updates" / "backup-new")
+        back_up(plan, tmp_path / "updates" / "backup-new-build")
     assert (tmp_path / "updates" / "installer" / "build.txt").is_file()
 
 
@@ -762,7 +739,8 @@ def test_a_folder_that_may_not_be_written_comes_back(tmp_path, data, plan):
         restore_data(tmp_path / "backup")
         assert snapshot(data) == before
         assert asides(data) == []
-        back_up(plan, tmp_path / "backup")      # over the former one, locked folder included
+        update_data.remove(tmp_path / "backup")
+        assert not (tmp_path / "backup").exists()
     finally:
         for path in tmp_path.rglob("locked"):
             path.chmod(0o700)

@@ -359,7 +359,7 @@ def test_a_failed_check_is_told_here(client, inst, monkeypatch, kind, detail, sa
 def test_versions_card_names_the_last_backup(client, inst, monkeypatch):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     published(monkeypatch, "26l30o11")
-    backup = inst.updates_dir / "backup"
+    backup = inst.updates_dir / "backup-27a14p20"
     backup.mkdir(parents=True)
     assert str(backup) not in _card(_page(client, part="data"), "versions").text   # not whole
     manifest = backup / "manifest.json"

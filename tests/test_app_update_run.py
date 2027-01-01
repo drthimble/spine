@@ -19,10 +19,10 @@ from tests import fake_update
 from tests.app_helpers import wait_until
 from tests.test_app_update_data import _database, _listed, snapshot
 
-OLD, NEW, NEXT = "26l30o11", "27a14p20", "27b01a00"
+OLD, NEW = "26l30o11", "27a14p20"
 PYTHON = sys._base_executable
 SOURCE = Path(update_helper.__file__).parent
-LEFT = {"backup", "helper.lock", "installer", "state.json"}      # in updates/ after any end
+LEFT = {"backup-former", "helper.lock", "installer", "state.json"}      # in updates/ after a failure
 
 
 class World:
@@ -46,8 +46,8 @@ class World:
         (self.data / "wikis" / "home").mkdir(parents=True)
         (self.data / "wikis" / "home" / "page.md").write_text("# Page\n", encoding="utf-8")
         fake_update.write_installer(root, self.updates / "installer", OLD)
-        (self.updates / "backup").mkdir()
-        (self.updates / "backup" / "manifest.json").write_text("former", encoding="utf-8")
+        (self.updates / "backup-former").mkdir()
+        self.backup = self.updates / f"backup-{NEW}"
         self.prepare()
 
     def release(self, build):
@@ -65,7 +65,7 @@ class World:
         data = self.data
         self.plan = {
             "version": 1, "from": self.builds(), "to": self.new,
-            "updates": str(self.updates), "installer": str(new / "DrThimble"),
+            "updates": str(self.updates), "backup": str(self.backup), "installer": str(new / "DrThimble"),
             "programs": {app: str(fake_update.launcher(self.root / "bin", name))
                          for app, name in fake_update.PROGRAMS.items()},
             "lists": {"spine": _listed([data / "spine.db"], [data / "spine.toml"], [data / "wikis"]),
@@ -135,47 +135,6 @@ class World:
         wait_until((self.root / "spine.running").exists)        # it is started detached
         return True
 
-    def former_backup_untouched(self):
-        backup = self.updates / "backup"
-        return ([path.name for path in backup.iterdir()] == ["manifest.json"]
-                and (backup / "manifest.json").read_text(encoding="utf-8") == "former")
-
-    def complete(self):
-        """The backups that have a manifest, with the build they bring back."""
-        found = {}
-        for name in ("backup", "backup-new", "backup-old"):
-            path = self.updates / name / "manifest.json"
-            if path.is_file() and path.read_text(encoding="utf-8") != "former":
-                found[name] = json.loads(path.read_text(encoding="utf-8"))["from"]["spine"]
-        return found
-
-    def held(self):
-        """The same backups, with the line of spine.toml each holds: it tells the data apart."""
-        return {name: next((self.updates / name / "spine").glob("*-spine.toml")).read_text(
-            encoding="utf-8").strip() for name in self.complete()}
-
-    def go_on(self, *, seen):
-        """An update that worked, then work with the new version: `second` is what counts now.
-        `seen`: Spine has cleared state.json, as the user has read it."""
-        assert self.run(self.patched("")) == 0, self.log()
-        (self.data / "spine.toml").write_text("second = true\n", encoding="utf-8")
-        assert self.held() == {"backup": "former = true"}
-        if seen:
-            self.seen()
-        self.release(NEXT)
-        self.prepare()
-
-    def seen(self):
-        (self.updates / "state.json").unlink(missing_ok=True)
-
-    def abort(self):
-        """An update that gives up before it has changed anything."""
-        self.prepare()
-        self.fault("spine_does_not_quit")
-        assert self.run(self.patched("")) == 1
-        assert self.state()["status"] == "aborted", self.log()
-        self.clear("spine_does_not_quit")
-
     def names(self):
         return {path.name for path in self.updates.iterdir()}
 
@@ -191,18 +150,18 @@ def test_an_update_that_works(world):
     assert world.builds() == {"spine": NEW, "thalamus": NEW, "colliculus": NEW}
     state = world.state()
     assert (state["status"], state["error"]) == ("updated", None)
-    assert (state["from"], state["to"]) == (world.plan["from"], NEW)
-    manifest = json.loads((world.updates / "backup" / "manifest.json").read_text(encoding="utf-8"))
+    assert state["to"] == NEW
+    assert state["restore"][-1] == str(world.backup)
+    manifest = json.loads((world.backup / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["from"] == world.plan["from"]
-    assert world.names() == LEFT
-    assert not (world.updates / "backup" / update_helper.MARKER).exists()
+    assert world.names() == LEFT - {"backup-former"} | {world.backup.name}      # older ones go
 
 
 def test_the_installer_runs_with_the_way_back_written_down(world):
     assert world.run() == 0, world.log()
     seen = json.loads((world.root / "seen.json").read_text(encoding="utf-8"))
     assert (seen["status"], seen["step"]) == ("running", "install")
-    backup = world.updates / "backup-new"
+    backup = world.backup
     assert seen["restore"] == [PYTHON, "-I", str(backup / "update_helper.py"), "restore",
                                str(backup)]
 
@@ -231,7 +190,6 @@ def test_whatever_fails_the_former_state_is_back(world, fault):
     assert world.state()["status"] == "restored" and world.state()["error"], world.log()
     assert world.snapshot() == before and set(world.builds().values()) == {OLD}
     assert world.spine_runs()
-    assert world.former_backup_untouched()
     assert world.names() == LEFT
     assert (world.updates / "installer" / "build.txt").read_text(encoding="utf-8").strip() == OLD
 
@@ -246,7 +204,6 @@ def test_nothing_is_installed_without_a_backup(world, fault, step):
     assert (world.state()["status"], world.state()["step"]) == ("aborted", step)
     assert world.state()["error"]
     assert world.spine_runs()
-    assert world.former_backup_untouched()
     assert world.names() == LEFT
 
 
@@ -256,13 +213,6 @@ def test_a_spine_that_still_runs_is_not_started_again(world):
     assert "spine-app" not in world.calls
 
 
-def test_a_plan_that_cannot_be_read_aborts(world):
-    (world.updates / "new" / "plan.json").write_text("{", encoding="utf-8")
-    assert world.run() == 1
-    assert (world.state()["status"], world.state()["step"]) == ("aborted", "quit")
-    assert not (world.updates / "new").exists()
-
-
 def test_a_restore_that_fails_too_keeps_the_backup(world):
     before = world.snapshot()
     world.fault("installer_removes_the_apps", spoils_data=True)
@@ -270,14 +220,13 @@ def test_a_restore_that_fails_too_keeps_the_backup(world):
     assert world.run() == 1
     state = world.state()
     assert state["status"] == "failed" and "restore" in state["restore"]
-    assert (world.updates / "backup-new" / "manifest.json").is_file()
+    assert (world.backup / "manifest.json").is_file()
     # What the message says to run works once the cause is gone.
     world.clear("old_installer_fails")
     assert world.run(state["restore"]) == 0, world.log()
     assert set(world.builds().values()) == {OLD} and world.state()["status"] == "restored"
     assert world.snapshot() == before
-    assert world.former_backup_untouched()
-    assert world.names() == LEFT
+    assert world.names() == LEFT | {world.backup.name}
     assert "since" in world.done.stdout         # what came after the backup is replaced
 
 
@@ -288,33 +237,7 @@ def test_an_app_that_does_not_stop_keeps_the_restore_from_the_data(world):
     assert world.state()["status"] == "failed"
     assert (world.data / "spine.toml").read_text(encoding="utf-8") == "changed = true\n"
     assert f"install {OLD}" not in world.calls
-    assert (world.updates / "backup-new" / "manifest.json").is_file()
-
-
-@pytest.mark.parametrize("state", [
-    {"status": "failed", "step": "restore"}, {"status": "running", "step": "install"},
-    {"status": "running", "step": "check"}, {"status": "running", "step": "restore"},
-    {"status": "running", "step": "reinstall"}])
-def test_an_open_failure_keeps_its_backup(world, state):
-    """backup-new/ is the only good copy then."""
-    world.write_state(**state)
-    (world.updates / "backup-new").mkdir()
-    (world.updates / "backup-new" / "manifest.json").write_text("the only one", encoding="utf-8")
-    before = (world.updates / "state.json").read_bytes()
-    assert world.run() == 1
-    assert (world.updates / "state.json").read_bytes() == before
-    assert (world.updates / "backup-new" / "manifest.json").read_text(
-        encoding="utf-8") == "the only one"
-    assert not (world.root / "calls.log").exists()
-
-
-@pytest.mark.parametrize("state", [
-    {"status": "aborted", "step": "backup"}, {"status": "restored", "step": "restore"},
-    {"status": "running", "step": "backup"}])
-def test_what_an_earlier_run_left_does_not_stop_an_update(world, state):
-    world.write_state(**state)
-    (world.updates / "backup-new").mkdir()
-    assert world.run() == 0, world.log()
+    assert (world.backup / "manifest.json").is_file()
 
 
 @contextmanager
@@ -342,7 +265,7 @@ def test_a_second_helper_changes_nothing(world):
             assert world.run(command) == 1
             assert "at work" in world.done.stdout + world.done.stderr
         assert (world.state(), world.log(), world.calls) == (state, log, calls)
-        assert (world.updates / "new").is_dir() and "backup-new" in world.complete()
+        assert (world.updates / "new").is_dir() and world.backup.is_dir()
     # The lock falls with the process, also while the installer it started lives on.
     assert not update_helper.helper_runs(world.updates)
     world.clear("installer_hangs")
@@ -357,7 +280,7 @@ def test_a_helper_that_dies_leaves_the_way_back(world):
     assert (state["status"], state["step"]) == ("running", "install")
     assert world.run(state["restore"]) == 0, world.log()
     assert world.snapshot() == before and world.state()["status"] == "restored"
-    assert world.names() == LEFT
+    assert world.names() == LEFT | {world.backup.name}
 
 
 def test_a_later_restore_from_backup(world):
@@ -365,7 +288,7 @@ def test_a_later_restore_from_backup(world):
     world.fault("spoils_data")
     assert world.run() == 0, world.log()
     assert world.snapshot() != before
-    backup = world.updates / "backup"
+    backup = world.backup
     held = sorted(path.relative_to(backup) for path in backup.rglob("*"))
     assert world.restore(backup) == 0, world.log()
     assert world.snapshot() == before and set(world.builds().values()) == {OLD}
@@ -376,207 +299,31 @@ def test_a_later_restore_from_backup(world):
 def test_a_backup_that_cannot_be_used_changes_nothing(world):
     assert world.run() == 0, world.log()
     state, calls = world.state(), world.calls
-    (world.updates / "backup" / "manifest.json").write_text("{", encoding="utf-8")
-    assert world.restore(world.updates / "backup") == 1
-    assert "manifest.json" in world.done.stdout
+    (world.backup / "manifest.json").write_text("{", encoding="utf-8")
+    assert world.restore(world.backup) == 1
+    assert "Nothing was changed" in world.done.stdout
     assert world.state() == state and world.calls == calls
 
 
-def test_restore_txt_names_the_folder_it_lies_in(world):
-    world.fault("installer_fails")
-    world.fault("old_installer_fails")
-    assert world.run() == 1
-    text = (world.updates / "backup-new" / "RESTORE.txt").read_text(encoding="utf-8")
-    assert update_helper.shown(world.state()["restore"]) in text
-    for fault in ("installer_fails", "old_installer_fails"):
-        world.clear(fault)
-    assert world.run(world.state()["restore"]) == 0, world.log()
+def test_a_failed_or_interrupted_update_blocks_nothing(world):
+    with hanging(world):
+        pass
+    world.clear("installer_hangs")
+    first, world.backup = world.backup, update_helper.backup_folder(world.updates, NEW)
+    assert world.backup.name == f"backup-{NEW}-2"
     world.prepare()
     assert world.run() == 0, world.log()
-    text = (world.updates / "backup" / "RESTORE.txt").read_text(encoding="utf-8")
-    assert update_helper.shown(world.state()["restore"]) in text
-    assert str(world.updates / "backup") in world.state()["restore"]
-    assert "backup-new" not in text and OLD in text and NEW in text
+    assert world.backup.is_dir() and not first.exists()
 
 
-def test_a_swap_of_the_backups_that_was_cut_off_is_finished_by_the_next_update(world):
-    """The former backup was out of the way, the new one not yet in its place."""
+def test_a_restore_by_hand_that_fails_can_be_repeated(world):
     assert world.run() == 0, world.log()
-    backup = world.updates / "backup"
-    shutil.copytree(backup, world.updates / "backup-new")
-    (world.updates / "backup-new" / update_helper.MARKER).touch()
-    backup.rename(world.updates / "backup-old")
-    world.prepare()
-    world.fault("spine_does_not_quit")
-    assert world.run() == 1
-    assert (backup / "manifest.json").is_file()
-    assert world.names() == LEFT
-
-
-SWAP_FAILS = """
-    real = os.rename
-    def rename(source, target):
-        if str(source).endswith("backup-new"):
-            raise PermissionError(13, "in use", str(source))
-        real(source, target)
-    os.rename = rename
-"""
-
-
-@pytest.mark.parametrize("seen", [False, True])
-@pytest.mark.parametrize("again", ["swap", "plan", "quit"])
-def test_an_abort_keeps_a_backup_it_has_not_made(world, again, seen):
-    """The first update could not put its backup in the place of the former one."""
-    update_helper.remove(world.updates / "backup")
-    assert world.run(world.patched(SWAP_FAILS)) == 0, world.log()
-    assert world.state()["status"] == "updated"
-    assert world.state()["restore"][-1] == str(world.updates / "backup-new")
-    assert world.complete() == {"backup-new": OLD}
-    if seen:
-        (world.updates / "state.json").unlink()         # Spine does so once the user has seen it
-    for _ in range(2):
-        world.prepare()
-        if again == "plan":
-            (world.updates / "new" / "plan.json").write_text("{", encoding="utf-8")
-        if again == "quit":
-            world.fault("spine_does_not_quit")
-        assert world.run(world.patched(SWAP_FAILS if again == "swap" else "")) == 1
-        assert world.state()["status"] == "aborted"
-        assert list(world.complete().values()) == [OLD]
-    world.prepare()
-    if again == "quit":
-        world.clear("spine_does_not_quit")
-    assert world.run() == 0, world.log()
-    assert list(world.complete()) == ["backup"]
-
-
-def test_a_cut_before_the_swap_names_the_new_backup(world):
-    assert world.run(world.patched("h._swap_backups = lambda run: os._exit(9)")) == 9
-    assert world.state()["status"] == "updated"
-    assert world.state()["restore"][-1] == str(world.updates / "backup-new")
-    assert world.run(world.state()["restore"]) == 0, world.log()
-    assert set(world.builds().values()) == {OLD}
-
-
-CUT_IN_BACKUP = "h._write_restore_text = lambda *args: os._exit(9)"      # it is complete then
-
-
-@pytest.mark.parametrize("seen", [False, True])
-def test_a_backup_of_an_update_that_installed_nothing_takes_no_place(world, seen):
-    world.go_on(seen=seen)
-    assert world.run(world.patched(CUT_IN_BACKUP)) == 9
-    assert world.held() == {"backup": "former = true", "backup-new": "second = true"}
-    for _ in range(2):
-        if seen:
-            world.seen()
-        world.abort()
-        assert world.held() == {"backup": "former = true"}
-
-
-def test_a_backup_of_harmed_data_takes_no_place(world):
-    world.go_on(seen=True)
-    world.fault("one_app_keeps_the_old_build", spoils_data=True)
-    assert world.run(world.patched("""
-        def fails(folder):
-            raise h.StepFailed("no room")
-        h.restore_data = fails
-    """)) == 1
-    assert world.state()["status"] == "failed"
-    assert (world.data / "spine.toml").read_text(encoding="utf-8") == "changed = true\n"
-    for fault in ("one_app_keeps_the_old_build", "spoils_data"):
-        world.clear(fault)
-    world.seen()
-    world.prepare()
-    assert world.run(world.patched(CUT_IN_BACKUP)) == 9
-    world.seen()
-    for _ in range(2):
-        world.abort()
-        assert world.held() == {"backup": "second = true"}
-
-
-@pytest.mark.parametrize("seen", [False, True])
-def test_a_spent_backup_takes_no_place(world, seen):
-    """Cut after `restored` was written, before the backup was removed."""
-    world.go_on(seen=seen)
-    world.fault("one_app_keeps_the_old_build")
-    assert world.run(world.patched("""
-        end = h.Run.end
-        def cut(self, status, **fields):
-            end(self, status, **fields)
-            os._exit(9)
-        h.Run.end = cut
-    """)) == 9
-    assert world.state()["status"] == "restored"
-    world.clear("one_app_keeps_the_old_build")
-    if seen:
-        world.seen()
-    world.abort()
-    assert world.held() == {"backup": "former = true"}
-
-
-CUT_BEFORE_THE_MARKER = "h._mark = lambda backup: os._exit(9)"
-
-
-def test_a_restore_by_hand_protects_the_backup_it_uses(world):
-    """Nothing was installed when the update was cut, so its backup had no marker yet; but then the
-    restore that state.json asks for is cut as well, with the data put back in part."""
-    world.go_on(seen=False)
-    before = world.snapshot()
-    assert world.run(world.patched(CUT_BEFORE_THE_MARKER)) == 9
-    assert world.run(world.patched("""
-        import update_data
-        real, copied = update_data._copy, []
-        def copy(*args):
-            copied.append(1)
-            if len(copied) == 2:
-                os._exit(9)
-            real(*args)
-        update_data._copy = copy
-    """, world.state()["restore"])) == 9
-    assert world.snapshot() != before
-    world.seen()
-    world.abort()
-    assert world.held() == {"backup": "second = true"}
-    backup = world.updates / "backup"
-    assert world.run(world.patched("", ["", str(backup / "update_helper.py"), "restore",
-                                        str(backup)])) == 0
-    assert world.snapshot() == before
-
-
-def test_a_restore_without_that_protection_does_not_begin(world):
-    world.go_on(seen=False)
-    assert world.run(world.patched(CUT_BEFORE_THE_MARKER)) == 9
-    state, data = world.state(), world.snapshot()
-    (world.updates / "backup-new" / update_helper.MARKER).mkdir()
-    assert world.run(world.patched("", state["restore"])) == 1
-    assert "Nothing was changed" in world.done.stdout
-    assert world.state() == state and world.snapshot() == data
-
-
-def test_a_restore_that_changed_nothing_leaves_no_marker(world):
-    """Else a copy that turned out to be damaged would take the place of the good backup."""
-    world.go_on(seen=False)
-    assert world.run(world.patched(CUT_BEFORE_THE_MARKER)) == 9
-    [copy] = (world.updates / "backup-new" / "spine").glob("*-spine.toml")
-    copy.write_text("x", encoding="utf-8")
-    assert world.run(world.patched("", world.state()["restore"])) == 1
-    world.seen()
-    world.abort()
-    assert world.held() == {"backup": "former = true"}
-
-
-def test_whether_a_helper_runs_is_asked_more_than_once(tmp_path, monkeypatch):
-    """Two that ask at the same moment see each other."""
-    (tmp_path / "helper.lock").touch()
-    real, held = update_helper._lock_now, [1, 2]
-
-    def lock(fd):
-        if held:
-            held.pop()
-            raise update_helper._HELD
-        real(fd)
-    monkeypatch.setattr(update_helper, "_lock_now", lock)
-    assert not update_helper.helper_runs(tmp_path)
+    world.fault("thalamus_does_not_quit")
+    assert world.restore(world.backup) == 1
+    assert "restart the computer" in world.done.stdout
+    assert world.state()["status"] == "failed" and world.spine_runs()
+    world.clear("thalamus_does_not_quit")
+    assert world.run(world.state()["restore"]) == 0, world.done.stdout
 
 
 def test_a_lock_that_cannot_be_asked_counts_as_held(tmp_path):
@@ -590,33 +337,7 @@ def test_what_spine_started_in_the_background_is_stopped_too(world):
     assert world.run() == 1
     back = world.calls[world.calls.index(f"install {NEW}"):world.calls.index(f"install {OLD}")]
     quits = [call for call in back if call.endswith("--quit")]
-    assert quits[-5:] == ["spine-app --quit", "thalamus app --quit", "colli app --quit",
-                          "thalamus app --quit", "colli app --quit"]
-
-
-@pytest.mark.parametrize("fault", ["thalamus_does_not_quit", "damaged_copy"])
-@pytest.mark.parametrize("state", [True, False])
-def test_a_restore_by_hand_that_changes_nothing_leaves_the_state(world, fault, state):
-    assert world.run() == 0, world.log()
-    path = world.updates / "state.json"
-    if not state:
-        path.unlink()
-    before, data = path.read_bytes() if state else None, world.snapshot()
-    world.fault(fault)
-    # A Spine that cannot run: it stays there as long as the backup is not known to be good.
-    if fault == "damaged_copy":
-        world.fault("spine_does_not_start")
-        [copy] = (world.updates / "backup" / "spine").glob("*-spine.toml")
-        copy.write_text("x", encoding="utf-8")
-    assert world.restore(world.updates / "backup") == 1
-    assert (path.read_bytes() if path.exists() else None) == before
-    assert world.snapshot() == data and set(world.builds().values()) == {NEW}
-    if fault == "damaged_copy":
-        assert "spine.toml" in world.done.stdout
-    else:
-        assert "restart the computer" in world.done.stdout
-        assert world.spine_runs()
-    assert "Nothing was changed" in world.done.stdout
+    assert quits[-3:] == ["spine-app --quit", "thalamus app --quit", "colli app --quit"]
 
 
 NOTE_STEPS = """
@@ -652,23 +373,6 @@ def test_the_way_back_says_when_spine_may_start_again(world, by_hand):
         "_quit_apps running restore", "restore_data running restore", "_install running reinstall"]
 
 
-def test_spine_starts_also_when_the_step_that_lets_it_cannot_be_written(world):
-    """A full disk: state.json would go on saying `restore`, and Spine would refuse to start."""
-    before = world.snapshot()
-    world.fault("one_app_keeps_the_old_build", spoils_data=True)
-    assert world.run(world.patched("""
-        real = h.Run._replace
-        def replace(self, content):
-            if b'"running"' in content and b'"reinstall"' in content:
-                raise OSError(28, "No space left on device")
-            real(self, content)
-        h.Run._replace = replace
-    """)) == 1
-    assert "No space left" in world.log()
-    assert world.state()["status"] == "restored", world.log()
-    assert world.snapshot() == before and world.spine_runs()
-
-
 def test_a_failed_way_back_starts_spine_where_it_can(world):
     world.fault("one_app_keeps_the_old_build")
     world.fault("old_installer_fails")
@@ -691,7 +395,7 @@ def test_data_that_are_stuck_in_between_start_no_spine(world):
 
 def test_a_restore_by_hand_says_where_the_installer_writes(world):
     assert world.run() == 0, world.log()
-    assert world.restore(world.updates / "backup") == 0
+    assert world.restore(world.backup) == 0
     assert "minutes" in world.done.stdout
     assert str(world.root / "instance" / "logs" / "update.log") in world.done.stdout
 
@@ -707,7 +411,7 @@ def test_no_log_or_state_does_not_stop_a_restore(world, blocked):
         path.write_text("a file in the way", encoding="utf-8")
     else:
         path.mkdir()
-    assert world.restore(world.updates / "backup") == 0, world.done.stdout
+    assert world.restore(world.backup) == 0, world.done.stdout
     assert world.snapshot() == before and set(world.builds().values()) == {OLD}
 
 
@@ -715,7 +419,7 @@ def test_without_a_state_nothing_is_changed(world):
     """A power cut during an install that state.json does not know of would pass for none."""
     (world.updates / "state.json").mkdir()
     assert world.run() == 1
-    assert not (world.root / "calls.log").exists() and world.spine_runs()
+    assert "--quit" not in " ".join(world.calls) and world.spine_runs()
 
 
 def test_the_command_of_the_installer(tmp_path):

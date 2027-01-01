@@ -50,27 +50,24 @@ class UndoFailed(StepFailed):
 
 def back_up(plan: dict, folder: Path) -> None:
     """Save the installer of the present version, this helper and all that the apps listed in
-    `folder`, which starts empty. Only reads the data. StepFailed when anything cannot be saved;
+    `folder`, which is not there yet. Only reads the data. StepFailed when anything cannot be saved;
     the half-made backup is removed then, as it may have filled the disk."""
     updates = Path(plan["updates"])
     installer = updates / "installer"
-    if not installer.is_dir():
-        raise StepFailed(f"The installer of the present version is missing: {installer}")
     entries = _entries(plan["lists"])
     for entry in entries:
         for ours in (updates, folder):
             _refuse_overlap(Path(entry["path"]), ours)
     with _private_files():
         try:
-            remove_backup(folder)
             folder.mkdir(parents=True)
         except OSError as exc:
-            raise StepFailed(f"Could not empty the folder {folder}: {_reason(exc)}") from exc
+            raise StepFailed(f"Could not make the folder {folder}: {_reason(exc)}") from exc
         try:
             _fill(plan, folder, installer, entries)
         except BaseException:
             with suppress(OSError):
-                remove_backup(folder)
+                remove(folder)
             raise
 
 
@@ -84,10 +81,8 @@ def _entries(lists: dict) -> list[dict]:
     for kind, key in (("folder", "folders"), ("database", "databases"), ("file", "files")):
         for app, listed in lists.items():
             for path in map(Path, listed[key]):
-                if any(_same(path, other) for other in saved):
-                    continue
-                if kind != "database" and any(
-                        _within(path, other) and not _same(path, other) for other in folders):
+                if path in saved or kind != "database" and any(
+                        folder in path.parents for folder in folders):
                     continue
                 saved.append(path)
                 entries.append({"kind": kind, "path": str(path),
@@ -98,7 +93,7 @@ def _entries(lists: dict) -> list[dict]:
 def _refuse_overlap(path: Path, ours: Path) -> None:
     """A backup within a folder it saves would copy itself, and a restore would move it away."""
     ours = ours.resolve()
-    if _within(ours, path) or _within(path, ours):
+    if ours.is_relative_to(path) or path.is_relative_to(ours):
         raise StepFailed(f"{path} cannot be saved or put back, as it overlaps {ours}, a folder "
                          "of the updates")
 
@@ -164,12 +159,6 @@ def _save_database(source: Path, target: Path) -> None:
         raise StepFailed(f"Could not save the database {source}: {_reason(exc)}") from exc
     except sqlite3.Error as exc:
         raise StepFailed(f"Could not save the database {source}: {exc}") from exc
-
-
-def remove_backup(folder: Path) -> None:
-    """The manifest goes first: what is left when this is cut off does not pass for a backup."""
-    (folder / MANIFEST).unlink(missing_ok=True)
-    remove(folder)
 
 
 # --- the way back ---
@@ -315,7 +304,7 @@ def _copy(source: Path, target: Path, apart: list[Path]) -> None:
             if os.path.isjunction(path):        # copytree would copy what it points to
                 raise StepFailed(f"{path} is a junction, which cannot be saved")
             mode = path.lstat().st_mode
-            if stat.S_ISSOCK(mode) or stat.S_ISFIFO(mode) or any(_same(path, x) for x in apart):
+            if stat.S_ISSOCK(mode) or stat.S_ISFIFO(mode) or path in apart:
                 out.add(name)
         return out
 
@@ -348,8 +337,7 @@ def _sizes(path: Path) -> dict[str, int]:
 
 
 def remove(path: Path) -> None:
-    """Remove a file, a link or a folder, if it is there, also one that may not be written or is
-    locked (in the Finder, say)."""
+    """Remove a file, a link or a folder, if it is there, also one that may not be written."""
     if path.is_dir(follow_symlinks=False) and not os.path.isjunction(path):
         try:
             shutil.rmtree(path)
@@ -364,32 +352,21 @@ def _unlink(path: Path) -> None:
     try:
         path.unlink(missing_ok=True)
     except PermissionError:
-        _unlock(path)
         if os.name == "nt" and not path.is_symlink():
             path.chmod(stat.S_IWRITE)       # Windows deletes no read-only file
         path.unlink(missing_ok=True)
 
 
 def _make_writable(folder: Path) -> None:
-    """What rmtree needs: nothing locked, folders that may be written, on Windows files too. Not
-    elsewhere, where a file may be a hard link to one that stays."""
-    _unlock(folder)
+    """What rmtree needs: folders that may be written, on Windows files too. Not elsewhere, where
+    a file may be a hard link to one that stays."""
     folder.chmod(0o700)
     for top, folders, files in os.walk(folder):
         for name in folders + files:
             path = Path(top, name)
-            _unlock(path)
             if (name in folders or os.name == "nt") and not path.is_symlink() \
                     and not os.path.isjunction(path):
                 path.chmod(0o700)
-
-
-def _unlock(path: Path) -> None:
-    """Take away the flags of macOS and BSD that forbid changing a file; copies get them too."""
-    if hasattr(os, "chflags"):
-        flags = path.lstat().st_flags
-        if flags & (stat.UF_IMMUTABLE | stat.UF_APPEND):
-            os.chflags(path, flags & ~(stat.UF_IMMUTABLE | stat.UF_APPEND), follow_symlinks=False)
 
 
 def retry(action: Callable[..., object], *args: Path) -> None:
@@ -439,24 +416,6 @@ def _beside(path: Path, suffix: str) -> Path:
 
 def _aside(path: Path, number: int) -> Path:
     return _beside(path, ASIDE if number == 1 else f"{ASIDE}-{number}")
-
-
-def _same(one: Path, other: Path) -> bool:
-    """Whether both name the same file, also where upper and lower case are one. (samefile alone
-    would take two hard links for one.)"""
-    if one == other:
-        return True
-    if str(one).casefold() != str(other).casefold():
-        return False
-    try:
-        return os.path.samefile(one, other)
-    except OSError:
-        return False
-
-
-def _within(path: Path, folder: Path) -> bool:
-    """Whether `path` is `folder` or lies in it."""
-    return any(_same(each, folder) for each in (path, *path.parents))
 
 
 def _reason(exc: OSError) -> str:

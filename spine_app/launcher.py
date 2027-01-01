@@ -21,7 +21,6 @@ import signal
 import socket
 import sys
 import threading
-import time
 import webbrowser
 from collections.abc import Callable
 from logging.handlers import RotatingFileHandler
@@ -44,9 +43,6 @@ LOG_BACKUPS = 3
 # STOP_GRACE before the kill); derived from it, so that the two cannot drift apart. A running
 # restore is waited for until it is done (Runner.shutdown): it takes seconds.
 QUIT_TIMEOUT = STOP_GRACE + 10.0
-# Seconds a start asks again whether an update works on the data, before it refuses: the helper
-# starts Spine just before it ends, and where it could not write state.json that still says so.
-SAVING_WAIT = 5.0
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     Exit code 0 once the app has quit or after handing over to a running one; 2 when the instance
     cannot be opened (the message on stderr names the path, never the secret), another start of the
     instance holds its lock and does not answer within START_TIMEOUT, an update is saving the data
-    or putting them back (update_prepare.saving) and still is after SAVING_WAIT, the app extra is
+    or putting them back (update_prepare.saving), the app extra is
     missing, or the server cannot start (its port was taken meanwhile, app.json cannot be written).
     Once the log is set up, a message of exit code 2 goes there as well. A spine.toml the app cannot
     use (no UTF-8, no TOML, a bad [app]) stops nothing: its error goes to stderr and the log, and
@@ -114,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     if settings.error is not None:
         print(f"spine-app: {settings.error}", file=sys.stderr)
         log.warning("%s", settings.error)
-    if _still_saving(instance):
+    if saving(instance):
         return fail("spine-app: an update of Dr.Thimble is saving the data or putting them back; "
                     "Spine opens again when it is done", logged=True)
 
@@ -137,16 +133,6 @@ def main(argv: list[str] | None = None) -> int:
         except (InstanceError, OSError) as exc:
             return fail(f"spine-app: {exc}", logged=True)
         return _serve_locked(instance, secret, settings.port, browser=not args.no_browser)
-
-
-def _still_saving(instance: Instance) -> bool:
-    """update_prepare.saving, asked for up to SAVING_WAIT until it says no."""
-    end = time.monotonic() + SAVING_WAIT
-    while saving(instance):
-        if time.monotonic() >= end:
-            return True
-        time.sleep(0.1)
-    return False
 
 
 def print_backup_list(config: str | None) -> int:
@@ -237,7 +223,6 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
     import waitress
     from spine_app import home_wiki
     from spine_app.web import create_app
-    from spine_app.web.state import EXTENSION
 
     remove_ssot_copies(instance)
     remove_new(instance.updates_dir)
@@ -262,14 +247,12 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
         # from this thread would pull the sockets from under the loop's select (EBADF). The
         # first call only: the trigger is closed by the stop.
         if once.acquire(blocking=False):
-            update.stop()
             server.trigger.pull_trigger(lambda: _stop(server))
 
     runner = Runner(instance.config_path, instance.logs_dir)
     replaced: dict[int, object] = {}
     try:
         app = create_app(instance, secret=secret, port=port, shutdown=shutdown, runner=runner)
-        update = app.extensions[EXTENSION].update
         server = waitress.create_server(app, host=HOST, port=port, threads=4)
         port = int(server.effective_port)       # waitress gives it as a string (getnameinfo)
         app.config["PORT"] = port               # the guard's port: the real one when `port` was 0
@@ -286,7 +269,6 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
             # the threads; an app.json that could not be written has done neither. From here on
             # a shutdown (a late signal) does nothing: the trigger it would pull is closed below.
             once.acquire(blocking=False)
-            update.stop()
             server.task_dispatcher.shutdown()
             server.close()
             remove_own_app_json(instance)
