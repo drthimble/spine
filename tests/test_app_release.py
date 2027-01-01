@@ -354,6 +354,16 @@ def test_the_result_stands_on_the_overview_until_seen(client, inst, monkeypatch,
     assert not any(notes(card) for card in after) and len(after) == (known == "newer")
 
 
+def test_going_back_by_hand_is_no_failed_update(client, inst, offered):
+    # The command of RESTORE.txt also takes back an update that worked; then there is no error.
+    write_state(inst, "restored", step="reinstall", restore=restore_command(inst))
+    card = overview(client).one("#release")
+    assert "Die alte Version ist wieder da, mit den Daten der Sicherung." in card.text
+    assert "nicht geklappt" not in card.text
+    write_state(inst, "restored", step="reinstall", error="why")
+    assert "nicht geklappt" in overview(client).one("#release").text
+
+
 def test_the_result_comes_before_a_newer_release(client, inst, offered):
     write_state(inst, "updated", to=OLD)
     card = overview(client).one("#release")

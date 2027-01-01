@@ -396,6 +396,7 @@ new_tab = "Hat sich Spine in einem neuen Tab geöffnet, kannst du diese Seite sc
 finishing = "Das Update wird noch geprüft …"
 updated = "Aktualisiert auf {new}."
 restored = "Das Update hat nicht geklappt. Die alte Version ist wieder da, mit deinen Daten wie zuvor."
+restored_by_hand = "Die alte Version ist wieder da, mit den Daten der Sicherung."
 aborted = "Das Update hat nicht begonnen. Es wurde nichts verändert."
 failed = "Das Update hat nicht geklappt, und die alte Version ließ sich nicht ganz zurückholen. Deine Sicherung ist unversehrt. Dieser Befehl versucht es noch einmal:"
 failed_file = "Das Update hat nicht geklappt, und die alte Version ließ sich nicht ganz zurückholen. Deine Sicherung ist unversehrt. Der Befehl in dieser Datei versucht es noch einmal:"

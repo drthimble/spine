@@ -19,7 +19,7 @@
     {% if result.step %}<div class="acts"><a class="btn plain" href="{{ url_for('release.progress') }}">{{ t("release.watch") }}</a></div>{% endif %}
   </div>
   {% elif result %}
-  {% set heading = {"updated": t("release.updated", new=result.new), "restored": t("release.restored"),
+  {% set heading = {"updated": t("release.updated", new=result.new), "restored": t("release.restored") if result.error else t("release.restored_by_hand"),
                     "aborted": t("release.aborted"), 
                     "failed": t("release.failed") if result.command else t("release.failed_file"),
                     "interrupted": t("release.interrupted") if result.command else t("release.interrupted_file")}[result.status] %}
