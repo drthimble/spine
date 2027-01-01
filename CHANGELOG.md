@@ -53,6 +53,8 @@ Nothing to change in your setup.
 
 - An answer of the language model that starts with a `<think>` block, also an empty one, is read;
   before, every call to such a server failed as invalid.
+- An entry of a topic page no longer names the same source twice at its end, as it did when the language
+  model had written it there too. A page shows it once it is next written.
 - Saving the settings no longer replaces a `spine.toml` that is a link by a plain file: the file it
   points to is changed.
 - Removing a sink, a connection or a source no longer takes the comment above the next section of

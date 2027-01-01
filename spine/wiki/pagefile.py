@@ -81,6 +81,8 @@ SOURCE_REF = rf"(?:{REF}|{CORRECTION_REF}|{PAGE_REF})"
 CITE = re.compile(rf"\[({SOURCE_REF})\]")
 # A run of markers on one line, separated by nothing but blanks, with the blanks before it.
 _RUN = re.compile(rf"[ \t]*\[{SOURCE_REF}\](?:[ \t]*\[{SOURCE_REF}\])*")
+# Such a run at the end of a text, before its full stop if it has one.
+_END_RUN = re.compile(_RUN.pattern + r"(?=[.!?;]?\Z)")
 _CHAT_FILE = re.compile(rf"chats/({REF})\.md")
 _CORRECTION_FILE = re.compile(rf"_({CORRECTION_REF})\.md")
 # A date YYYY-MM-DD: `[0-9]`, since `\d` would take the digits of other scripts too.
@@ -390,8 +392,13 @@ def render_page(data: PageData, ctx: PageContext, template: str, *, path: str) -
 
     def item(text: str, sources: tuple[str, ...], *said: str) -> str:
         """A list entry: `text` with its markers, then its `sources`; a human page among them
-        that quotes `text` and every one of `said` gets ✓."""
-        line = cite(one_line(text))
+        that quotes `text` and every one of `said` gets ✓. Markers at the end of `text` that only
+        name its `sources` are left out: some models write them there as well."""
+        line = one_line(text)
+        end = _END_RUN.search(line)
+        if end and set(CITE.findall(end.group())) <= set(sources):
+            line = line[:end.start()] + line[end.end():]
+        line = cite(line)
         return f"{line} {cites(sources, (*said, text))}" if sources else line
 
     related = ([f"↑ {_link(ctx.parent, at, ' ')}"] if ctx.parent else []) + [

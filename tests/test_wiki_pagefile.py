@@ -663,7 +663,7 @@ def test_checked_only_for_verbatim_quotes():
     assert f"- {HINDSIGHT} (✓ [Ports](ports.md))" in lines
     assert "- Hindsight nutzt 8888 ([Ports](ports.md))" in lines
     # Blanks and markers do not count: the text is the human page's word for word.
-    assert ("- Hindsight läuft auf Port 8888. ([2026-08-31](../chats/2026/a.md)) "
+    assert ("- Hindsight läuft auf Port 8888. "
             "(✓ [Ports](ports.md), [2026-08-31](../chats/2026/a.md))") in lines
     assert f"- 2026-10-01 {HINDSIGHT} (✓ [Ports](ports.md))" in lines
     assert "- 2026-10-01 Port geändert ([Ports](ports.md))" in lines
@@ -681,6 +681,24 @@ def test_checked_only_for_verbatim_quotes():
     assert "**Geprüft:** —" in text
     assert validate_page(text, template_headings(_template()),
                          {A.path, ports.path}.__contains__, FREE) == []
+
+
+def test_an_entry_names_a_source_once():
+    """A model may put the marker into the entry as well, which lists its sources behind it."""
+    def state(*entries: Statement) -> list[str]:
+        content = dataclasses.replace(CONTENT, state=entries, sections=(), conflicts=())
+        return render_page(_data(content=content), _ctx(), _template(), path=PAGE).split("\n")
+
+    a, b = "[2026-08-31](../../chats/2026/a.md)", f"[{B.chat_date[:10]}](../../chats/2026/b.md)"
+    lines = state(Statement("Am Ende [2026/a]", ("2026/a",)),
+                  Statement("Vor dem Punkt [2026/a] [2026/b].", ("2026/a", "2026/b")),
+                  Statement("Mitten [2026/a] im Satz", ("2026/a",)),
+                  Statement("Eine andere [2026/b]", ("2026/a",)))
+    assert f"- Am Ende ({a})" in lines
+    assert f"- Vor dem Punkt. ({a}, {b})" in lines
+    # Within the sentence the marker says what it belongs to; one the entry does not list stays.
+    assert f"- Mitten ({a}) im Satz ({a})" in lines
+    assert f"- Eine andere ({b}) ({a})" in lines
 
 
 def test_quoted():
