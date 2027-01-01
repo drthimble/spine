@@ -4,7 +4,8 @@
    every page with the sidebar; while the job runs, the live region after it tells a screen
    reader the job's state when the poll changes it, app.js: it starts with the state the page
    shows) and the page (block main). A page without the sidebar (the refused request, the locked
-   page, the goodbye) replaces block page and loads no script (block script). #}
+   page, the goodbye) replaces block page and loads no script (block script); that of a running
+   update (release_update.html) replaces block page too, but needs the scripts. #}
 {% from "_ui.html" import note %}
 {% from "_run.html" import run_panel, run_state %}
 <!DOCTYPE html>

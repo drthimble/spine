@@ -38,6 +38,7 @@ form.decide-one{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-
 .stat .wait{color:var(--faint)}
 /* A newer Dr.Thimble, below all other cards: as far from them as they are from each other. */
 .release .card{margin-top:20px}
+.tabs~.release .card{margin:0 0 20px}   /* the settings: above all others */
 /* What became of an update to it: the end of the log, and "OK". */
 .release pre{margin:6px 0 0;padding:8px 10px;max-height:20em;overflow:auto;background:var(--win);border:1px solid var(--line2);border-radius:6px;font:12px/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .release .note details.more,.release .note form{margin:8px 0 0}

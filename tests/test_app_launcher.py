@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 import webbrowser
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -29,6 +29,7 @@ from spine_app import launcher, running
 from spine_app.companions import COLLICULUS, THALAMUS, CompanionError
 from spine_app.instance import InstanceLock, load_or_create_secret, open_instance, try_lock
 from spine_app.names import MINIMAL_CONFIG
+from spine_app.update_helper import _only_one
 from tests.app_helpers import fake_thalamus, wait_until  # noqa: F401
 from tests.helpers import alive
 
@@ -419,6 +420,45 @@ def test_main_gives_up_on_a_silent_holder(tmp_path, monkeypatch, capsys):
     log = (inst.logs_dir / "app.log").read_text(encoding="utf-8")
     assert f"ERROR spine_app.running: {message}" in log
     assert secret not in captured.out + captured.err + log
+
+
+def _updating(inst, step, status="running"):
+    inst.updates_dir.mkdir(exist_ok=True)
+    (inst.updates_dir / "state.json").write_text(
+        json.dumps({"status": status, "step": step}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("step", ["quit", "backup"])
+def test_main_does_not_start_while_an_update_saves_the_data(tmp_path, monkeypatch, capsys, step):
+    monkeypatch.setattr("spine_app.instance.default_home", lambda: tmp_path / "home")
+    monkeypatch.setattr(launcher, "serve", _must_not_serve)
+    monkeypatch.setattr(launcher, "wait_for_turn", _must_not_serve)     # nor takes the lock
+    monkeypatch.setattr(webbrowser, "open", _no_browser)
+    inst = open_instance(None)
+    _updating(inst, step)
+    with _only_one(inst.updates_dir):
+        assert launcher.main([]) == 2
+    message = ("an update of Dr.Thimble is saving the data; Spine opens again when it is done")
+    assert capsys.readouterr().err == f"spine-app: {message}\n"
+    assert message in (inst.logs_dir / "app.log").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("status, step, runs, own", [
+    ("running", "install", True, True), ("running", "check", True, True),
+    ("running", "restore", True, True), ("aborted", "backup", True, True),
+    ("running", "backup", False, True),     # the helper died
+    ("running", "backup", True, False)])    # of an instance no update is about
+def test_main_starts_at_any_other_time_of_an_update(tmp_path, monkeypatch, status, step, runs, own):
+    _needs_the_extra()
+    monkeypatch.setattr("spine_app.instance.default_home", lambda: tmp_path / "home")
+    served = []
+    monkeypatch.setattr(launcher, "serve", lambda instance, **kwargs: served.append(instance))
+    config = None if own else str(_config(tmp_path))
+    inst = open_instance(config)
+    _updating(inst, step, status)
+    with _only_one(inst.updates_dir) if runs else nullcontext():
+        assert launcher.main(["--no-browser", *(["--config", config] if config else [])]) == 0
+    assert len(served) == 1
 
 
 def test_main_creates_the_secret_only_with_the_lock(tmp_path, monkeypatch):

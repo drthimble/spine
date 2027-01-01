@@ -158,6 +158,16 @@ def _helper_at_work(updates: Path) -> bool:
         return True
 
 
+def saving(instance: Instance) -> bool:
+    """Whether the helper stops the apps or copies their data just now: a Spine started meanwhile
+    would write into what is copied. Only the user's own instance is ever updated."""
+    if not _is_default(instance):
+        return False
+    result = read_result(instance.updates_dir)
+    return (result is not None and result.status == "running"
+            and result.step in ("quit", "backup"))
+
+
 # --- whether an update can be offered ---
 
 def can_update(instance: Instance, build: str, release: Release) -> bool:

@@ -255,6 +255,7 @@
         return gone || answer.headers.get("HX-Redirect") !== null;
       }).catch(function () {
         gone = true;
+        locked = 0;
         return false;
       });
     }

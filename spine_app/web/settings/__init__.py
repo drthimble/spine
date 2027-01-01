@@ -48,6 +48,7 @@ from spine_app.queries.settings import (SettingsView, named_file_is_set, non_emp
                                         read_settings)
 from spine_app.thinking import check_enrich_plan
 from spine_app.web.language import core_text, t
+from spine_app.web.release import release_card
 from spine_app.web.run_panel import job_error, page_run, run_context, start_job
 from spine_app.web.state import app_state
 
@@ -213,6 +214,9 @@ def render(status: int = 200, section: str | None = None, message: str | None = 
     return flask.render_template(
         "settings.html", view=view, config_path=app_state().config_path, part=part,
         parts=PARTS, attention=_attention_parts(view), **context,
+        # As the overview decides whether it sends the browser here.
+        release_card=(release_card(result_only=True)
+                      if view.config_error is not None or not view.sources else None),
         refusal=refusal, done=done, opened=open_cards(view, errors, done, asked),
         running=running, checks_locked=view.config_error is not None or running,
         error=None if notes else error, notes=notes), status

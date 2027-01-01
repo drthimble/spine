@@ -34,7 +34,7 @@ from spine_app.instance import (Instance, InstanceError, load_or_create_secret, 
 from spine_app.running import (HOST, START_TIMEOUT, accepts_connections, fail, print_url,
                                quit_running, remove_own_app_json, start_url, wait_for_turn)
 from spine_app.ssot_copies import remove_ssot_copies
-from spine_app.update_prepare import remove_new
+from spine_app.update_prepare import remove_new, saving
 
 LOG_MAX_BYTES = 1_000_000
 LOG_BACKUPS = 3
@@ -51,8 +51,8 @@ def main(argv: list[str] | None = None) -> int:
     """spine-app [--config PATH] [--no-browser | --quit | --url | --backup-list].
     Exit code 0 once the app has quit or after handing over to a running one; 2 when the instance
     cannot be opened (the message on stderr names the path, never the secret), another start of
-    the instance holds its lock and
-    does not answer within START_TIMEOUT, the app extra is missing, or the server cannot start (its
+    the instance holds its lock and does not answer within START_TIMEOUT, an update is saving the
+    data (update_prepare.saving), the app extra is missing, or the server cannot start (its
     port was taken meanwhile, app.json cannot be written). Once the log is set up, a message of
     exit code 2 goes there as well. A spine.toml the app cannot use (no UTF-8, no TOML, a bad
     [app]) stops nothing: its error goes to stderr and the log, and the app starts with the
@@ -109,6 +109,10 @@ def main(argv: list[str] | None = None) -> int:
     if settings.error is not None:
         print(f"spine-app: {settings.error}", file=sys.stderr)
         log.warning("%s", settings.error)
+    # Not in a later step: there the installer, or the way back, starts Spine itself.
+    if saving(instance):
+        return fail("spine-app: an update of Dr.Thimble is saving the data; Spine opens again when "
+                    "it is done", logged=True)
 
     timeout = START_TIMEOUT                 # read now, so that a test can lower it
     try:

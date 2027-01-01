@@ -65,18 +65,19 @@ def check_enabled() -> bool:
     return settings.error is None and settings.update_check
 
 
-def release_card() -> dict | None:
-    """What the overview shows without asking anyone, None for no card: the `installed` build, the
+def release_card(*, result_only: bool = False) -> dict | None:
+    """What the overview shows without asking anyone, None for no card; with `result_only` no
+    release, as the settings show it while there is no overview. The `installed` build, the
     newer `release` (None: none known, or none to offer while an update runs or has to be mended),
     whether Spine can update to it by itself (`can_update`) and the names of the apps that would not
     start again after it (`stays_off`), whether a check is `due`, and the `result` of an update
     (update_result)."""
     build, result = installed_build(), update_result()
-    look = build is not None and check_enabled()
+    look = not result_only and build is not None and check_enabled()
     if result is None and not look:
         return None
     card = {"installed": build, "release": None, "can_update": False, "stays_off": [],
-            "due": False, "result": result}
+            "due": False, "result": result, "result_only": result_only}
     if look and (result is None or result["status"] in ("updated", "restored", "aborted")):
         instance = app_state().instance
         state = read_state(instance.updates_dir)
@@ -95,7 +96,8 @@ def update_result() -> dict | None:
     """What there is to tell of an update, None for nothing: its `status`, which is "preparing"
     (with the sentence of its `step`), "finishing" while the helper is at work, or one of
     update_prepare.Result; the build it was to (`new`); the `reason` (a key of ERRORS' texts) and
-    the `error` in the words of who failed; the `command` that mends it, as the user types it; the
+    what tells this result from another (`id`, for POST /release/seen; none while it runs); the
+    `error` in the words of who failed; the `command` that mends it, as the user types it; the
     folder of its `backup` and the file there that holds the command as well (`restore_text`); the
     path of its `log` and the last lines of that (`log_lines`)."""
     instance, update = app_state().instance, app_state().update
@@ -104,13 +106,15 @@ def update_result() -> dict | None:
     if step:
         return {"status": "preparing", "step": STEP_TEXTS[step]}
     if error is not None:           # newer than state.json: a start forgets the one before
-        return {"status": "aborted", "reason": ERRORS[error.code], "error": error.detail}
+        return {"status": "aborted", "reason": ERRORS[error.code], "error": error.detail,
+                "id": f"preparation-{id(error)}"}
     result = read_result(instance.updates_dir)
     if result is None:
         return None
     if result.status == "running":
         return {"status": "finishing"}
-    told = {"status": result.status, "new": result.new or "–"}
+    told = {"status": result.status, "new": result.new or "–",
+            "id": result.at.isoformat() if result.at else ""}
     if result.status == "updated":
         return told
     log = instance.logs_dir / LOG_NAME
@@ -118,8 +122,11 @@ def update_result() -> dict | None:
     if result.restore:
         backup = Path(result.restore[-1])
         told["backup"] = backup
-        if result.status in ("failed", "interrupted"):
-            told |= {"command": shown(result.restore), "restore_text": backup / RESTORE_TEXT}
+    else:
+        backup = instance.updates_dir / BACKUP_NEW
+    if result.status in ("failed", "interrupted"):
+        told["restore_text"] = backup / RESTORE_TEXT
+        told["command"] = shown(result.restore) if result.restore else None
     return told
 
 
@@ -160,9 +167,9 @@ def check_now() -> CheckState:
 
 @bp.get("/release")
 def card():
-    """The card after a check, made when one is due; empty when there is nothing to tell. Always
-    200, as htmx takes no other answer in."""
-    shown_card = release_card()
+    """The card after a check, made when one is due; empty when there is nothing to tell. With
+    ?only=result that of the settings. Always 200, as htmx takes no other answer in."""
+    shown_card = release_card(result_only=flask.request.args.get("only") == "result")
     if shown_card is not None and shown_card["due"]:
         refresh(app_state().instance.updates_dir)
         shown_card = release_card()
@@ -217,9 +224,11 @@ def step():
 
 @bp.post("/release/seen")
 def seen():
-    """The user has read what became of the update: forget it."""
-    update = app_state().update
-    if not update.step:
+    """The user has read what became of the update: forget it, unless another one has ended since
+    the page was made (`id`)."""
+    update, result = app_state().update, update_result()
+    sent = flask.request.form.get("id")
+    if result is not None and sent is not None and sent == result.get("id"):
         update.error = None
         clear_result(app_state().instance.updates_dir)
     return flask.redirect(flask.url_for("overview.page"), code=303)

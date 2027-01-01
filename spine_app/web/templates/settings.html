@@ -32,6 +32,8 @@
 </div>
 {% endblock %}
 {% block main %}
+{# What became of an update, while the overview, which tells it else, sends the browser here. #}
+{% include "_release.html" %}
 {% if view.config_error %}
 {% call config_error_note(view.config_error, config_path) %}
   {% if not view.editable %}<p>{{ t("settings.locked") }}</p>{% endif %}
