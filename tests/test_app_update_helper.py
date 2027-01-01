@@ -7,7 +7,7 @@ import shutil
 import sqlite3
 import stat
 import sys
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import pytest
@@ -128,7 +128,7 @@ def full_disk_at(call):
 
 
 def asides(data):
-    return [path for path in data.rglob("*.update-aside")]
+    return [path for path in data.rglob("*.update-*")]
 
 
 def test_a_round_trip_brings_back_every_byte(tmp_path, data, plan):
@@ -316,20 +316,269 @@ def test_a_file_still_open_is_renamed_once_it_is_free(tmp_path, data, plan, monk
     assert snapshot(data) == before
 
 
-def test_a_restore_that_was_cut_off_can_be_run_again(tmp_path, data, plan, monkeypatch):
-    before = snapshot(data)
-    back_up(plan, tmp_path / "backup")
+class Killed(BaseException):
+    """The power went."""
+
+
+CHANGES = ("rename", "replace", "unlink", "rmdir", "mkdir", "chmod", "symlink")
+
+
+@contextmanager
+def power_cut(monkeypatch, step):
+    """The process ends before its `step`-th change on the disk (a copied file ends half-written),
+    and does nothing after it, no undoing either. Yields the list of the changes made."""
+    made = []
+
+    def dying(real, half=None):
+        def call(*args, **kw):
+            if len(made) >= step:
+                if half and len(made) == step:
+                    made.append("died")
+                    half(*args)
+                raise Killed
+            made.append(real.__name__)
+            return real(*args, **kw)
+        return call
+
+    def half(source, target, **_kw):
+        Path(target).write_bytes(Path(source).read_bytes()[:3])
+    with monkeypatch.context() as patch:
+        for name in CHANGES:
+            patch.setattr(os, name, dying(getattr(os, name)))
+        patch.setattr(shutil, "copyfile", dying(shutil.copyfile, half))
+        yield made
+
+
+@contextmanager
+def full_disk(monkeypatch, room=0):
+    """No room for more than `room` copied files."""
+    real, copied = shutil.copyfile, []
+
+    def copyfile(source, target, **kw):
+        if len(copied) >= room:
+            Path(target).write_bytes(b"")
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(target))
+        copied.append(target)
+        return real(source, target, **kw)
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, "copyfile", copyfile)
+        yield
+
+
+class Restore:
+    """A small instance before a restore, which can be set up again for each point of a cut: with
+    a database in a listed folder, a WAL, a file, a folder and a parent folder that are gone."""
+
+    def __init__(self, tmp_path):
+        self.data, self.backup = tmp_path / "small", tmp_path / "backup"
+        self.kept = tmp_path / "kept"
+        data = self.data
+        _database(data / "a.db")
+        _database(data / "wiki" / "inner.db")
+        _database(data / "gone" / "c.db")
+        for name in ("wiki/page.md", "secrets/key", "lost/page.md", "tags.txt", "a.toml"):
+            (data / name).parent.mkdir(exist_ok=True)
+            (data / name).write_text(f"former {name}", encoding="utf-8")
+        (data / "wiki" / "link.md").symlink_to("page.md")
+        (tmp_path / "updates" / "installer").mkdir(parents=True)
+        back_up({"version": 1, "from": {}, "programs": {}, "updates": str(tmp_path / "updates"),
+                 "lists": {"spine": _listed(
+                     [data / "a.db", data / "wiki" / "inner.db", data / "gone" / "c.db"],
+                     [data / "tags.txt", data / "a.toml"],
+                     [data / "wiki", data / "secrets", data / "lost"])}}, self.backup)
+        shutil.rmtree(data / "gone")
+        shutil.rmtree(data / "lost")
+        (data / "tags.txt").unlink()
+        (data / "a.toml").write_text("new", encoding="utf-8")
+        (data / "wiki" / "page.md").write_text("new", encoding="utf-8")
+        (data / "wiki" / "new.md").write_text("new", encoding="utf-8")
+        with closing(sqlite3.connect(data / "a.db")) as con, con:
+            con.execute("INSERT INTO chats VALUES ('new')")
+        (data / "a.db-shm").write_bytes(b"side")
+        shutil.copytree(data, self.kept / "data", symlinks=True)
+        shutil.copytree(self.backup, self.kept / "backup", symlinks=True)
+        self.before = self.state()
+        restore_data(self.backup)
+        self.restored = self.state()
+        assert self.restored != self.before
+        assert self.restored["tags.txt"][0] == b"former tags.txt"
+
+    def reset(self):
+        for folder, kept in ((self.data, "data"), (self.backup, "backup")):
+            update_helper._remove(folder)
+            shutil.copytree(self.kept / kept, folder, symlinks=True)
+
+    def state(self):
+        sides = {path.name for path in self.data.glob("*-shm")}
+        return snapshot(self.data) | {"sides": sides}
+
+
+@pytest.fixture
+def small(tmp_path, monkeypatch):
+    monkeypatch.setattr(update_helper, "_sync", lambda file: None)      # hundreds of restores
+    return Restore(tmp_path)
+
+
+def _cut(small, monkeypatch, step):
+    """A restore cut off at `step`; False when it was through before."""
+    with power_cut(monkeypatch, step):
+        try:
+            restore_data(small.backup)
+        except Killed:
+            return True
+    return False
+
+
+def _every_cut(small, monkeypatch):
+    step = 0
+    while small.reset() or _cut(small, monkeypatch, step):
+        yield step
+        step += 1
+    assert step > 40                            # it did go through all of them
+
+
+def test_a_restore_cut_off_anywhere_can_be_run_again(small, monkeypatch):
+    for step in _every_cut(small, monkeypatch):
+        assert restore_data(small.backup) == [], step
+        assert small.state() == small.restored, step
+
+
+@pytest.mark.parametrize("room", [0, 1, 4, 7])
+def test_a_second_run_on_a_full_disk_leaves_no_mixture(small, monkeypatch, room):
+    seen = set()
+    for step in _every_cut(small, monkeypatch):
+        with full_disk(monkeypatch, room), pytest.raises(StepFailed, match="space"):
+            restore_data(small.backup)
+        state = small.state()
+        assert state in (small.before, small.restored), step
+        seen.add(state == small.before)
+    assert seen == {True, False}
+
+
+def test_a_restore_cut_off_twice_leaves_no_mixture(small, monkeypatch):
+    for step in range(0, 60, 7):
+        for again in range(0, 60, 7):
+            small.reset()
+            _cut(small, monkeypatch, step)
+            _cut(small, monkeypatch, again)
+            with full_disk(monkeypatch), pytest.raises(StepFailed):
+                restore_data(small.backup)
+            assert small.state() in (small.before, small.restored), (step, again)
+            restore_data(small.backup)
+            assert small.state() == small.restored, (step, again)
+
+
+def test_an_undoing_cut_off_anywhere_can_be_run_again(small, monkeypatch):
+    for step in range(200):
+        small.reset()
+        with full_disk(monkeypatch, 6):
+            try:
+                with power_cut(monkeypatch, step):
+                    restore_data(small.backup)
+            except StepFailed:
+                break
+            except Killed:
+                pass
+            with pytest.raises(StepFailed):
+                restore_data(small.backup)
+        assert small.state() == small.before, step
+    assert step > 20
+
+
+def test_a_second_failing_run_keeps_what_the_first_could_not_undo(small, monkeypatch):
+    real = os.rename
+
+    def rename(source, target):
+        if Path(source).name == "a.db.update-aside":
+            raise PermissionError(errno.EACCES, "in use", str(source))
+        real(source, target)
+    monkeypatch.setattr(update_helper, "RENAME_WAIT", 0.0)
+    small.reset()
+    with monkeypatch.context() as patch, full_disk(monkeypatch, 7):
+        patch.setattr(os, "rename", rename)
+        for _ in range(2):
+            with pytest.raises(StepFailed, match="a.db.update-aside"):
+                restore_data(small.backup)
+            assert (small.data / "a.db.update-aside").is_file()
+    with full_disk(monkeypatch), pytest.raises(StepFailed):
+        restore_data(small.backup)
+    assert small.state() == small.before
+
+
+def test_a_backup_is_refused_while_a_restore_is_not_finished(tmp_path, data, plan):
+    """The data are a mixture then, and what was there before is what lies aside."""
+    (data / "tags.txt.update-aside").write_text("former", encoding="utf-8")
+    with pytest.raises(StepFailed, match="tags.txt.update-aside"):
+        back_up(plan, tmp_path / "backup")
+
+
+def test_what_cannot_be_removed_at_the_end_is_returned(small, monkeypatch):
+    small.reset()
+    real = update_helper._remove
+
+    def remove(path):
+        if path.name == "secrets.update-done" and path.exists():
+            raise PermissionError(errno.EACCES, "in use", str(path))
+        real(path)
+    with monkeypatch.context() as patch:
+        patch.setattr(update_helper, "_remove", remove)
+        assert restore_data(small.backup) == [small.data / "secrets.update-done"]
+    assert (small.data / "secrets" / "key").read_text(encoding="utf-8") == "former secrets/key"
+    assert restore_data(small.backup) == []     # no obstacle to a later run, which removes it
+    assert small.state() == small.restored
+
+
+def _zero(path):
+    path.write_bytes(bytes(path.stat().st_size))
+
+
+def _truncate(path):
+    path.write_bytes(path.read_bytes()[:-1])
+
+
+@pytest.mark.parametrize("copy, harm", [
+    ("*-spine.db", _zero), ("*-spine.db", _truncate), ("*-tags.txt", _truncate),
+    ("*-wikis/home/page.md", _truncate), ("*-wikis/home/page.md", Path.unlink),
+    ("*-wikis/home/same.md", Path.unlink)])
+def test_a_harmed_copy_is_refused_before_anything_changes(tmp_path, data, plan, copy, harm):
+    backup = tmp_path / "backup"
+    back_up(plan, backup)
+    [path] = (backup / "spine").glob(copy)
+    harm(path)
     spoil(data)
-    with monkeypatch.context() as patch:        # the power goes: nothing is put right after it
-        patch.setattr(update_helper, "_copy", full_disk_at(4))
-        patch.setattr(update_helper, "_undo", lambda *args: [])
-        with pytest.raises(StepFailed):
-            restore_data(tmp_path / "backup")
-    (data / "spine.db-wal.update-aside").write_bytes(b"left")
-    assert asides(data)
-    restore_data(tmp_path / "backup")
-    assert snapshot(data) == before
+    spoilt = snapshot(data)
+    top = path.relative_to(backup / "spine").parts[0]
+    with pytest.raises(StepFailed, match=top):
+        restore_data(backup)
+    assert snapshot(data) == spoilt
     assert asides(data) == []
+
+
+def test_checking_a_backup_writes_nothing_into_it(tmp_path, data, plan):
+    with closing(sqlite3.connect(data / "spine.db")) as con:
+        con.execute("PRAGMA journal_mode=WAL")
+    backup = tmp_path / "backup"
+    back_up(plan, backup)
+    names = sorted(backup.rglob("*"))
+    restore_data(backup)
+    assert sorted(backup.rglob("*")) == names
+
+
+@pytest.mark.skipif(not hasattr(os, "chflags"), reason="no file flags on this system")
+def test_a_locked_file_blocks_no_later_run(tmp_path, data, plan):
+    """Locked in the Finder: the copy is locked too, the original stays so."""
+    page = data / "wikis" / "home" / "page.md"
+    os.chflags(page, stat.UF_IMMUTABLE)
+    try:
+        for _ in range(2):
+            back_up(plan, tmp_path / "backup")
+            assert page.stat().st_flags & stat.UF_IMMUTABLE
+            assert restore_data(tmp_path / "backup") == []
+            assert page.stat().st_flags & stat.UF_IMMUTABLE
+        assert asides(data) == []
+    finally:
+        for path in tmp_path.rglob("page.md"):
+            os.chflags(path, 0)
 
 
 def test_wiki_links_and_git_folders_come_back_as_they_were(tmp_path, data, plan):

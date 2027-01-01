@@ -13,6 +13,7 @@ import os
 import shutil
 import sqlite3
 import stat
+import sys
 import time
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, suppress
@@ -23,8 +24,15 @@ HELPER = "update_helper.py"
 # Beside an SQLite file: its WAL, its shared memory and its rollback journal. SQLite would apply
 # those of another database to the one it finds beside them.
 SIDE_FILES = ("-wal", "-shm", "-journal")
-# What a restore appends to the name of what it replaces, until all of it is put back.
+# What a restore appends to the name of what it replaces. ASIDE is the original as long as not
+# everything is back; DONE is only waiting to be removed.
 ASIDE = ".update-aside"
+DONE = ".update-done"
+# In the backup, while a restore is under way: what was not there before it (_look), and, once
+# everything is back, that only the removing is left. Renaming the one to the other is the moment
+# from which the backup's state counts and no longer the former one.
+RUNNING = "restore-running.json"
+FINISHED = "restore-finished.json"
 # Seconds to wait for a database another program still holds.
 BUSY_WAIT = 10.0
 # Seconds to try again while a file is still open, which keeps Windows from renaming it.
@@ -49,6 +57,10 @@ def back_up(plan: dict, folder: Path) -> None:
     for entry in entries:
         for ours in (updates, folder):
             _refuse_overlap(Path(entry["path"]), ours)
+        for place in _places(entry):
+            if os.path.lexists(_aside(place)):
+                raise StepFailed(f"An earlier restore was not finished, {_aside(place)} is left "
+                                 "of it: run that restore again first")
     with _private_files():
         try:
             _remove_backup(folder)
@@ -104,17 +116,14 @@ def _fill(plan: dict, folder: Path, installer: Path, entries: list[dict]) -> Non
             _save_database(source, target)
         else:
             _save(source, target, apart)
+        try:
+            entry |= _measure(target)
+        except OSError as exc:
+            raise StepFailed(f"Could not save {source}: {_reason(exc)}") from exc
     manifest = {key: plan[key] for key in ("version", "from", "programs", "updates")}
     manifest["entries"] = entries
     try:
-        _sync()
-        # Under another name first: a manifest that is there is whole.
-        temp = folder / f"{MANIFEST}.tmp"
-        with temp.open("w", encoding="utf-8") as file:
-            json.dump(manifest, file, indent=2)
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(temp, folder / MANIFEST)
+        _write_json(folder / MANIFEST, manifest)
     except OSError as exc:
         raise StepFailed(f"Could not write {folder / MANIFEST}: {_reason(exc)}") from exc
 
@@ -143,6 +152,7 @@ def _save_database(source: Path, target: Path) -> None:
             (result,) = copy.execute("PRAGMA quick_check(1)").fetchone()
         if result != "ok":
             raise StepFailed(f"The database {source} is damaged: {result}")
+        _flush(target)
         shutil.copystat(source, target)
     except OSError as exc:
         raise StepFailed(f"Could not save the database {source}: {_reason(exc)}") from exc
@@ -158,50 +168,81 @@ def _remove_backup(folder: Path) -> None:
 
 # --- the way back ---
 
-def restore_data(folder: Path) -> None:
+def restore_data(folder: Path) -> list[Path]:
     """Put back what the backup in `folder` holds. What is there now is renamed first and removed
-    only once everything is back, so a failure (StepFailed) leaves it as it was. The backup stays
-    as it is: a restore that was cut off is simply run again."""
+    only once everything is back, so a failure (StepFailed) leaves it as it was. A restore that
+    was cut off is simply run again; should that fail, what was there before the first one comes
+    back. Returns what could not be removed at the end, which may hold keys."""
     entries = _read_entries(folder)
-    done: list[tuple[Path, bool]] = []      # (place, whether something was there and is aside now)
-    made: list[Path] = []                   # folders that were gone
+    places = [place for entry in entries for place in _places(entry)]
+    running = folder / RUNNING
     with _private_files():
-        for entry in entries:
-            for place in _places(entry):
-                _remove_leftover(_aside(place))
+        if (folder / FINISHED).exists():        # cut off when only the removing was left
+            left = _clean_up(folder, places)
+            if (folder / FINISHED).exists():
+                raise StepFailed("Could not remove what an earlier restore replaced: "
+                                 + ", ".join(map(str, left)))
+        before = _read_before(running) or _look(entries, places)
+        # {place: whether its original lies aside; False: nothing was there}. What an earlier run
+        # did counts from the start, so that a failure undoes that as well.
+        moved = {place: False for place in places if str(place) in before["absent"]}
+        moved |= {place: True for place in places if os.path.lexists(_aside(place))}
         try:
+            if not running.exists():
+                _write_json(running, before)
             for entry in entries:
-                _put_back(entry, folder, done, made)
+                _put_back(entry, folder, moved)
+            _sync(running)
+            os.replace(running, folder / FINISHED)
         except BaseException as exc:
-            stuck = _undo(done, made)
+            stuck = _undo(places, moved, before["parents"])
             if stuck:
                 raise StepFailed(f"{_failure(exc)} These could not be undone, and what was there "
                                  f"is kept beside them: {', '.join(stuck)}") from exc
+            with suppress(OSError):
+                running.unlink(missing_ok=True)
             if isinstance(exc, OSError):
                 raise StepFailed(_failure(exc)) from exc
             raise
-        _sync()
-        for place, _ in done:
-            with suppress(OSError):         # the data are back; the next restore removes the rest
-                _remove(_aside(place))
+        return _clean_up(folder, places)
 
 
 def _read_entries(folder: Path) -> list[dict]:
-    """The manifest's entries. StepFailed unless the backup is complete, each copy included."""
+    """The manifest's entries. StepFailed unless the backup is complete and each copy is what was
+    saved: a power cut or a full disk may have spoilt it since. Writes nothing."""
     path = folder / MANIFEST
     try:
         entries = json.loads(path.read_text(encoding="utf-8"))["entries"]
-        named = [(entry["kind"], Path(entry["path"]), folder / entry["copy"]) for entry in entries]
+        named = [(entry["kind"], Path(entry["path"]), folder / entry["copy"],
+                  {"files": entry["files"], "size": entry["size"]}) for entry in entries]
     except OSError as exc:
         raise StepFailed(f"The backup is not complete, {path} cannot be read: "
                          f"{_reason(exc)}") from exc
     except (ValueError, KeyError, TypeError) as exc:
         raise StepFailed(f"The backup cannot be used, {path} is damaged") from exc
-    for _, target, copy in named:
-        if not copy.exists():
-            raise StepFailed(f"The backup is not complete, {copy} is missing")
+    for kind, target, copy, measured in named:
         _refuse_overlap(target, folder)
+        try:
+            if _measure(copy) != measured:
+                raise StepFailed(f"The backup cannot be used, {copy} is not what was saved")
+            if kind == "database":
+                _check_database(copy)
+        except OSError as exc:
+            raise StepFailed(f"The backup cannot be used, {copy} cannot be read: "
+                             f"{_reason(exc)}") from exc
     return entries
+
+
+def _check_database(copy: Path) -> None:
+    try:
+        # immutable: SQLite makes no side files beside it.
+        with closing(sqlite3.connect(copy.resolve().as_uri() + "?mode=ro&immutable=1",
+                                     uri=True)) as con:
+            (result,) = con.execute("PRAGMA quick_check(1)").fetchone()
+    except sqlite3.Error as exc:
+        result = exc
+    if result != "ok":
+        raise StepFailed(f"The backup cannot be used, the database {copy} is damaged: {result}")
 
 
 def _places(entry: dict) -> list[Path]:
@@ -212,44 +253,80 @@ def _places(entry: dict) -> list[Path]:
     return [path, *(_beside(path, side) for side in SIDE_FILES)]
 
 
-def _remove_leftover(aside: Path) -> None:
-    """What a restore that was cut off left: the backup counts, not that."""
+def _look(entries: list[dict], places: list[Path]) -> dict:
+    """What is not there before a restore: {"absent": places, "parents": folders above them, the
+    outermost first}. Kept in RUNNING, as a later run could not tell a place that was empty from
+    one the cut-off run had not come to."""
+    absent = [str(place) for place in places
+              if not os.path.lexists(place) and not os.path.lexists(_aside(place))]
+    parents: list[str] = []
+    for entry in entries:
+        for parent in reversed(Path(entry["path"]).parents):
+            if not os.path.lexists(parent) and parent not in places and str(parent) not in parents:
+                parents.append(str(parent))
+    return {"absent": absent, "parents": parents}
+
+
+def _read_before(running: Path) -> dict | None:
+    """What _look found before a run that was cut off; None without one."""
     try:
-        _remove(aside)
-    except OSError as exc:
-        raise StepFailed(f"Could not remove {aside}, left by an earlier attempt: "
-                         f"{_reason(exc)}") from exc
+        before = json.loads(running.read_text(encoding="utf-8"))
+        return {"absent": before["absent"], "parents": before["parents"]}
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise StepFailed(f"Could not read {running}, left by an earlier attempt: {exc}") from exc
 
 
-def _put_back(entry: dict, folder: Path, done: list[tuple[Path, bool]], made: list[Path]) -> None:
+def _put_back(entry: dict, folder: Path, moved: dict[Path, bool]) -> None:
     for place in _places(entry):
-        there = os.path.lexists(place)
-        if there:
+        if place in moved:                  # at most the copy of a run that was cut off
+            _remove(place)
+        elif os.path.lexists(place):
             _retry(os.rename, place, _aside(place))
-        done.append((place, there))
+            moved[place] = True
+        else:
+            moved[place] = False
     path = Path(entry["path"])
-    missing = [parent for parent in path.parents if not os.path.lexists(parent)]
-    for parent in reversed(missing):
-        parent.mkdir()
-        made.append(parent)
+    path.parent.mkdir(parents=True, exist_ok=True)
     _copy(folder / entry["copy"], path, [])
 
 
-def _undo(done: list[tuple[Path, bool]], made: list[Path]) -> list[str]:
+def _undo(places: list[Path], moved: dict[Path, bool], parents: list[str]) -> list[str]:
     """Take back what a failed restore did, the last first. Returns what could not be taken back:
     the names under which it is kept."""
     stuck = []
-    for place, was_there in reversed(done):
+    for place in reversed(places):
+        if place not in moved:
+            continue
         try:
             _remove(place)
-            if was_there:
+            if moved[place]:
                 _retry(os.rename, _aside(place), place)
         except OSError:
-            stuck.append(str(_aside(place) if was_there else place))
-    for parent in reversed(made):
+            stuck.append(str(_aside(place) if moved[place] else place))
+    for parent in reversed(parents):
         with suppress(OSError):
-            parent.rmdir()
+            os.rmdir(parent)
     return stuck
+
+
+def _clean_up(folder: Path, places: list[Path]) -> list[Path]:
+    """Remove what a finished restore replaced. Returns what could not be removed. FINISHED stays
+    while anything is still named like an original."""
+    for place in places:
+        with suppress(OSError):
+            _remove(_done(place))           # of an earlier restore
+            if os.path.lexists(_aside(place)):
+                _retry(os.rename, _aside(place), _done(place))
+    for place in places:
+        with suppress(OSError):
+            _remove(_done(place))
+    if not any(os.path.lexists(_aside(place)) for place in places):
+        with suppress(OSError):
+            (folder / FINISHED).unlink(missing_ok=True)
+    return [left for place in places for left in (_aside(place), _done(place))
+            if os.path.lexists(left)]
 
 
 def _failure(exc: BaseException) -> str:
@@ -274,14 +351,35 @@ def _copy(source: Path, target: Path, apart: list[Path]) -> None:
         return out
 
     if source.is_dir():
-        shutil.copytree(source, target, symlinks=True, ignore=left_out)
+        shutil.copytree(source, target, symlinks=True, ignore=left_out, copy_function=_copy_file)
     else:
-        shutil.copy2(source, target)
+        _copy_file(source, target)
+
+
+def _copy_file(source: str | Path, target: str | Path) -> None:
+    """shutil.copy2, with the content on the disk before the mode, which may forbid writing."""
+    shutil.copyfile(source, target)
+    _flush(target)
+    shutil.copystat(source, target)
+
+
+def _measure(path: Path) -> dict:
+    """{"files", "size"}: how many files and links `path` is or holds, and the bytes in them."""
+    def failed(exc: OSError) -> None:
+        raise exc
+
+    if not path.is_dir(follow_symlinks=False):
+        return {"files": 1, "size": path.lstat().st_size}
+    sizes = []
+    for top, folders, files in os.walk(path, onerror=failed):
+        links = [name for name in folders if Path(top, name).is_symlink()]
+        sizes += [Path(top, name).lstat().st_size for name in files + links]
+    return {"files": len(sizes), "size": sum(sizes)}
 
 
 def _remove(path: Path) -> None:
-    """Remove a file, a link or a folder, if it is there; folders and files that may not be
-    written included."""
+    """Remove a file, a link or a folder, if it is there, also one that may not be written or is
+    locked (in the Finder, say)."""
     if path.is_dir(follow_symlinks=False) and not os.path.isjunction(path):
         try:
             shutil.rmtree(path)
@@ -296,21 +394,32 @@ def _unlink(path: Path) -> None:
     try:
         path.unlink(missing_ok=True)
     except PermissionError:
-        if os.name != "nt" or path.is_symlink():
-            raise
-        path.chmod(stat.S_IWRITE)       # Windows deletes no read-only file
+        _unlock(path)
+        if os.name == "nt" and not path.is_symlink():
+            path.chmod(stat.S_IWRITE)       # Windows deletes no read-only file
         path.unlink(missing_ok=True)
 
 
 def _make_writable(folder: Path) -> None:
-    """What rmtree needs: folders that may be written, on Windows files too. Not elsewhere, where
-    a file may be a hard link to one that stays."""
+    """What rmtree needs: nothing locked, folders that may be written, on Windows files too. Not
+    elsewhere, where a file may be a hard link to one that stays."""
+    _unlock(folder)
     folder.chmod(0o700)
     for top, folders, files in os.walk(folder):
-        for name in folders + (files if os.name == "nt" else []):
+        for name in folders + files:
             path = Path(top, name)
-            if not path.is_symlink() and not os.path.isjunction(path):
+            _unlock(path)
+            if (name in folders or os.name == "nt") and not path.is_symlink() \
+                    and not os.path.isjunction(path):
                 path.chmod(0o700)
+
+
+def _unlock(path: Path) -> None:
+    """Take away the flags of macOS and BSD that forbid changing a file; copies get them too."""
+    if hasattr(os, "chflags"):
+        flags = path.lstat().st_flags
+        if flags & (stat.UF_IMMUTABLE | stat.UF_APPEND):
+            os.chflags(path, flags & ~(stat.UF_IMMUTABLE | stat.UF_APPEND), follow_symlinks=False)
 
 
 def _retry(action: Callable[..., object], *args: Path) -> None:
@@ -337,11 +446,31 @@ def _private_files() -> Iterator[None]:
         os.umask(before)
 
 
-def _sync() -> None:
-    """Have the system write all to the disk, so that after a power cut nothing counts as saved
-    that is not. (Windows has no such call for everything.)"""
-    if hasattr(os, "sync"):
+def _write_json(path: Path, content: dict) -> None:
+    """Under another name first, and after all that was written before: one that is there is whole,
+    and so is what it speaks of."""
+    temp = _beside(path, ".tmp")
+    temp.write_text(json.dumps(content, indent=2), encoding="utf-8")
+    _sync(temp)
+    os.replace(temp, path)
+
+
+def _flush(path: str | Path) -> None:
+    """Hand the content of a file that was just written to the disk."""
+    with open(path, "rb+") as file:
+        os.fsync(file.fileno())
+
+
+def _sync(path: Path) -> None:
+    """Have all that was written so far on the disk, also after a power cut. `path` is any file
+    there: macOS empties the disk's own cache only when asked through one."""
+    if hasattr(os, "sync"):                 # the folders too; Windows has no call for that
         os.sync()
+    _flush(path)
+    if sys.platform == "darwin":
+        import fcntl
+        with path.open("rb") as file, suppress(OSError):        # not every file system can
+            fcntl.fcntl(file.fileno(), fcntl.F_FULLFSYNC)
 
 
 def _beside(path: Path, suffix: str) -> Path:
@@ -350,6 +479,10 @@ def _beside(path: Path, suffix: str) -> Path:
 
 def _aside(path: Path) -> Path:
     return _beside(path, ASIDE)
+
+
+def _done(path: Path) -> Path:
+    return _beside(path, DONE)
 
 
 def _same(one: Path, other: Path) -> bool:
