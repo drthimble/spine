@@ -86,9 +86,13 @@ ganzen Updates offen und braucht Spine nach dem Laden nicht mehr:
   fest, denn die Pfade sind bekannt; er gilt, sobald die Sicherung fertig ist;
 - der Knopf **Update starten**. Danach zeigt dieselbe Seite den Fortschritt.
 
-**`RESTORE.html` statt `RESTORE.txt`:** dieselbe Anleitung als Datei in der Sicherung, in der Sprache des
-Nutzers, ohne Spine lesbar. Scheitert auch das Zurücksetzen und läuft Spine danach nicht, öffnet der
-Helfer sie im Browser. So erfährt es auch, wer den Tab geschlossen hat.
+**`RESTORE.html` ist dieselbe Seite:** Spine speichert die Update-Seite beim Start des Updates als Datei in
+den Ordner der Sicherung (eine Vorlage, keine zweite Seite zu pflegen). Scheitert auch das Zurücksetzen und
+läuft Spine danach nicht, öffnet der Helfer sie im Browser.
+
+**Lieber vorher prüfen als hinterher behandeln:** Bevor etwas beendet wird, prüft Spine, ob git da ist und
+ein uv in passender Version (wie der Installer, ab 0.13). Fehlt etwas, sagt es die Seite, und das Update
+beginnt nicht. Seltene Sonderfälle kommen in die Doku, nicht in den Code.
 
 Auf der Übersicht steht ein Ergebnis, das einen Befehl verlangt (gescheitert, unterbrochen), ganz oben.
 
