@@ -67,6 +67,7 @@ WAIT = 60.0             # seconds the installed Spine has to answer
 PAUSE = 3.0
 # Seconds to try for the lock: Spine takes it for a moment when it asks whether a helper runs.
 LOCK_WAIT = 2.0
+ASK_WAIT = 0.3          # the same for Spine: two that ask at once see each other
 POLL = 0.5              # seconds between two questions whether Spine answers
 # Seconds for one call of an app. `--quit` ends by itself before that, unless Spine is still busy
 # with a restore of its own, which it finishes first.
@@ -78,6 +79,9 @@ NOT_STOPPED = 2         # what the apps' `--quit` ends with when one does not st
 NEW, BACKUP, BACKUP_NEW, BACKUP_OLD = "new", "backup", "backup-new", "backup-old"
 STATE = "state.json"
 LOCK = "helper.lock"
+# In backup-new/ from the moment its update installs until the way back is done: with it, that backup
+# is the good one, whatever became of state.json. Without it, it holds what is installed anyway.
+MARKER = "install-begun"
 RESTORE_TEXT = "RESTORE.txt"
 TITLES = {"spine": "Spine", "thalamus": "Thalamus", "colliculus": "Colliculus"}
 
@@ -95,19 +99,24 @@ def main(argv: list[str]) -> int:
 # --- one at a time ---
 
 def helper_runs(updates: Path) -> bool:
-    """Whether a helper is at work on `updates`, for Spine. Creates nothing."""
-    try:
-        fd = os.open(updates / LOCK, os.O_RDWR)
-    except FileNotFoundError:
-        return False
-    try:
-        _lock_now(fd)
-        _unlock(fd)
-        return False
-    except _HELD:
-        return True
-    finally:
-        os.close(fd)
+    """Whether a helper is at work on `updates`, for Spine. Creates nothing. A lock that cannot be
+    asked counts as held: an update that is refused does no harm."""
+    end = time.monotonic() + ASK_WAIT
+    while True:
+        try:
+            fd = os.open(updates / LOCK, os.O_RDWR)
+            try:
+                _lock_now(fd)
+                _unlock(fd)
+                return False
+            finally:
+                os.close(fd)
+        except FileNotFoundError:
+            return False
+        except OSError:                         # held, or not to be asked
+            if time.monotonic() >= end:
+                return True
+        time.sleep(0.02)
 
 
 @contextmanager
@@ -158,7 +167,7 @@ def _update(updates: Path, plan_path: Path) -> int:
         return 1
     run, backup = Run(updates), None
     try:
-        _settle(run, former)                    # before its status is overwritten
+        _settle(run)
         run.step("quit")
         plan = json.loads(plan_path.read_text(encoding="utf-8"))
         run.use(plan, to=plan["to"])
@@ -169,6 +178,8 @@ def _update(updates: Path, plan_path: Path) -> int:
         _write_restore_text(backup, plan)
         # On the disk before anything changes: after a power cut it is what Spine shows.
         run.step("install", restore=restore_command(backup))
+        # After the state: cut off in between, nothing was installed, and this backup is not needed.
+        _mark(backup)
     except Exception as exc:
         return _abort(run, exc, backup)
     try:
@@ -281,6 +292,8 @@ def _bring_back(run: Run, folder: Path, builds: dict, error: str | None) -> int:
     run.log("The former version is back and runs.")
     spent = folder.name == BACKUP_NEW
     run.discard(run.updates / NEW)
+    if spent:
+        run.discard(folder / MARKER)
     # The backup goes only once state.json no longer names it.
     if run.end("restored", error=error, restore=None if spent else command) and spent:
         run.discard(folder)
@@ -452,17 +465,27 @@ def _swap_backups(run: Run) -> None:
                         encoding="utf-8")
     except OSError as exc:
         run.log(f"{RESTORE_TEXT} still names {new}: {_text(exc)}")
+    run.discard(kept / MARKER)
     run.discard(old)
 
 
-def _settle(run: Run, former: dict) -> None:
-    """Finish the swap of the last update's backups, should it not have come to its end. A complete
-    backup-new/ is that, also once Spine has cleared state.json. Not after `restored`, nor after a
-    cut in the step `backup`: there it holds no more than what is installed now."""
-    if (run.updates / BACKUP_NEW / MANIFEST).is_file():
-        if former.get("status") not in ("restored", "running"):
-            _swap_backups(run)
-    elif (run.updates / BACKUP / MANIFEST).is_file():
+def _mark(backup: Path) -> None:
+    """On the disk before the installer changes anything."""
+    path = backup / MARKER
+    path.write_text("The update this backup was made for has begun to install.\n", encoding="utf-8")
+    flush(path)
+    sync(path)
+
+
+def _settle(run: Run) -> None:
+    """Put the backup an earlier update left in backup-new/ in its place, backup/, or away. The
+    folder itself says which (MARKER): state.json may be gone or tell of a later run."""
+    new = run.updates / BACKUP_NEW
+    if (new / MANIFEST).is_file() and (new / MARKER).is_file():
+        _swap_backups(run)
+        return
+    run.discard(new)
+    if (run.updates / BACKUP / MANIFEST).is_file():
         run.discard(run.updates / BACKUP_OLD)
 
 
@@ -575,12 +598,15 @@ class Run:
         except OSError as exc:
             self.log(f"Could not start {program}: {_text(exc)}")
 
-    def discard(self, folder: Path) -> None:
-        """Remove a folder that is no longer needed; one that stays is no failure."""
+    def discard(self, path: Path) -> None:
+        """Remove a file or a folder that is no longer needed; one that stays is no failure."""
         try:
-            remove_backup(folder)
+            if path.is_dir():
+                remove_backup(path)
+            else:
+                remove(path)
         except OSError as exc:
-            self.log(f"Could not remove {folder}: {_text(exc)}")
+            self.log(f"Could not remove {path}: {_text(exc)}")
 
 
 def _read_state(updates: Path) -> dict:

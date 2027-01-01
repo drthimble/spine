@@ -177,9 +177,9 @@ def remove_backup(folder: Path) -> None:
 def restore_data(folder: Path) -> list[Path]:
     """Put back what the backup in `folder` holds. What is there now is put aside first, under a
     name of its own, and removed only once everything is back, so a failure (StepFailed) leaves
-    everything as this run found it, except UndoFailed. What an earlier run left that was cut off is not judged and
-    not touched until this one succeeds: the data may have changed since. Returns what could not
-    be removed at the end, which may hold keys."""
+    everything as this run found it, except UndoFailed. What an earlier run put aside that was cut
+    off stays there until this one succeeds, as the data may have changed since. Returns what could
+    not be removed at the end, which may hold keys."""
     entries = _read_entries(folder)
     done: list[tuple[Path, Path | None]] = []       # (place, where its content is now, if any)
     made: list[Path] = []                           # folders that were gone
