@@ -75,6 +75,23 @@ Colliculus eingeschaltet ist.
 - Der Knopf gilt nur für Spines Standardinstanz, denn der Installer startet immer diese. Andere
   Instanzen (`--config`) zeigen Hinweis und Link.
 
+## Die Update-Seite (Wunsch des Nutzers, 2027-01-01)
+
+Der Knopf auf der Übersicht startet noch nichts, er öffnet eine eigene Seite. Sie bleibt während des
+ganzen Updates offen und braucht Spine nach dem Laden nicht mehr:
+
+- was neu ist (Text des Releases, Link zu allen Änderungen in einem neuen Tab);
+- was passieren wird, in vier kurzen Schritten, und dass die Seite offen bleiben soll;
+- was zu tun ist, wenn das Update ganz scheitert: der Befehl zurück zum Kopieren. Er steht schon vorher
+  fest, denn die Pfade sind bekannt; er gilt, sobald die Sicherung fertig ist;
+- der Knopf **Update starten**. Danach zeigt dieselbe Seite den Fortschritt.
+
+**`RESTORE.html` statt `RESTORE.txt`:** dieselbe Anleitung als Datei in der Sicherung, in der Sprache des
+Nutzers, ohne Spine lesbar. Scheitert auch das Zurücksetzen und läuft Spine danach nicht, öffnet der
+Helfer sie im Browser. So erfährt es auch, wer den Tab geschlossen hat.
+
+Auf der Übersicht steht ein Ergebnis, das einen Befehl verlangt (gescheitert, unterbrochen), ganz oben.
+
 ## Aktualisieren
 
 ### 1. Vorbereiten, während alles noch läuft
