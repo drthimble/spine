@@ -56,7 +56,7 @@ Absolute Pfade, nur was es gibt. `build` ist `null` ohne Build. Fehler: rc 2, Gr
 | `backup-new/`, `backup/` | `manifest.json`, Kopien je App, `installer/`, `update_helper.py`, `RESTORE.txt` |
 | `state.json` | Stand und Ergebnis |
 
-**`state.json`:** `status` (`running`, `updated`, `restored`, `aborted`, `failed`), `step` (`quit`, `backup`, `install`, `check`, `restore`), `error`, `from`, `to`, `at`, `restore` (der Befehl zurück als Liste seiner Teile; die Anzeige setzt ihn für das Terminal des Systems zusammen: `shlex.join`, unter Windows `subprocess.list2cmdline`). Der Helfer berührt die Datei alle 2 Sekunden. `running` ohne Berührung seit 30 Sekunden heißt unterbrochen: bei `quit` und `backup` wie `aborted`, sonst wie `failed`.
+**`state.json`:** `status` (`running`, `updated`, `restored`, `aborted`, `failed`), `step` (`quit`, `backup`, `install`, `check`, `restore`), `error`, `from`, `to`, `at`, `restore` (der Befehl zurück als Liste seiner Teile; die Anzeige setzt ihn für das Terminal des Systems zusammen: `shlex.join`, unter Windows `subprocess.list2cmdline`). Der Helfer hält, solange er läuft, die Sperre `updates/helper.lock` (`helper_runs(updates)`). `running` bei freier Sperre heißt unterbrochen: bei `quit` und `backup` wie `aborted`, sonst wie `failed`.
 
 ---
 
@@ -276,7 +276,7 @@ def test_the_helper_needs_nothing_but_the_standard_library():
 - Produces:
   - `main(argv) -> int` mit `update <plan.json>` und `restore <Sicherungsordner>`; rc 0 bei `updated` oder geglücktem `restore`, sonst 1
   - `installer_command(folder: Path) -> list[str]`: `/bin/sh install.sh`, unter Windows `powershell.exe -NoProfile -ExecutionPolicy Bypass -File install.ps1` (nicht `install.cmd`, das auf eine Taste wartet)
-  - `WAIT = 60.0`, `BEAT = 2.0`
+  - `WAIT = 60.0`; `helper_runs(updates: Path) -> bool`
 
 - [ ] **Step 1: Tests schreiben**
 
@@ -330,7 +330,7 @@ def test_a_restore_that_fails_too_keeps_the_backup(world):
 ```
 
 Dazu:
-- `test_the_state_is_touched_while_the_installer_runs`: `mtime` von `state.json` rückt vor.
+- `test_a_second_helper_changes_nothing`: Solange einer läuft, endet der zweite mit rc 1; die Sperre fällt mit dem Prozess.
 - `test_a_later_restore_from_backup`: `restore updates/backup` nach einem geglückten Update stellt Programme und Daten her und lässt `backup/` stehen.
 - `test_restore_txt_names_the_folder_it_lies_in`: nach dem Umbenennen in `backup/` stimmt der Pfad.
 
@@ -355,8 +355,8 @@ Dazu:
 **Interfaces:**
 - Consumes: `Release.zip_url`, `Release.sha256`, `Release.size` (Teil 1), `HttpsOnly`, `Runner.hold`, `Companion.find`, `companions._spawn_detached`.
 - Produces:
-  - `can_update(instance: Instance, build: str, release: Release) -> bool`: Standardinstanz, `release.sha256` da, `installer/build.txt` gleich `build`, kein ungeklärter Fehlschlag. Ohne Aufruf eines Programms.
-  - `read_result(updates: Path, now: float | None = None) -> Result | None`; `Result(status, step, error, restore, new, old, at)`, `status` wie oben oder `interrupted`; `clear_result(updates: Path)`
+  - `can_update(instance: Instance, build: str, release: Release) -> bool`: Standardinstanz, `release.sha256` da, `installer/build.txt` gleich `build`, kein ungeklärter Fehlschlag, kein laufender Helfer. Ohne Aufruf eines Programms.
+  - `read_result(updates: Path) -> Result | None`; `Result(status, step, error, restore, new, old, at)`, `status` wie oben oder `interrupted`; `clear_result(updates: Path)`
   - `class Update` mit `start(release)`, `step: str`, `error: PrepareError | None`; einer je App in `AppState`
   - `class PrepareError(Exception)` mit `code`: `download`, `checksum`, `zip`, `space`, `builds`, `list`, `write`, dazu `detail`
 
@@ -364,15 +364,15 @@ Dazu:
 
 Ein nachgestelltes `urlopen` liefert das Zip; `spawn` ist ersetzt und schreibt nur mit.
 
-- `test_everything_is_ready_before_the_helper_starts`: `plan.json` hat alle Felder; `new/update_helper.py` ist byte-gleich mit dem Modul; gestartet wird `[sys._base_executable, "-I", …, "update", …]`; `backup-new/` gibt es noch nicht.
+- `test_everything_is_ready_before_the_helper_starts`: `plan.json` hat alle Felder; `new/update_helper.py` ist byte-gleich mit dem Modul; `new/` enthält alle Dateien aus `update_data.HELPERS`; gestartet wird `[sys._base_executable, "-I", …, "update", …]`; `backup-new/` gibt es noch nicht.
 - `test_a_wrong_checksum_stops`, `test_a_download_cut_short_stops`: `checksum` beziehungsweise `download`, kein Helfer, `new/` ist weg.
 - `test_a_zip_that_leaves_its_folder_is_refused`, parametrisiert mit `../x`, `/x`, `C:\\x`, `DrThimble-x/../../y`, einem Link-Eintrag und einem zweiten Ordner auf oberster Ebene: `zip`, außerhalb liegt nichts.
 - `test_too_little_space_stops`: Bedarf ist das Doppelte der Sicherung plus 200 MB (Zurücklegen braucht beides nebeneinander).
 - `test_mixed_builds_stop`: Colliculus trägt einen anderen Build als der abgelegte Installer: `builds`, beide genannt.
 - `test_a_run_and_an_update_exclude_each_other`: Während eines Laufs `Busy`; während des Updates ist „Jetzt aktualisieren“ (Chats) abgelehnt.
 - `test_the_hold_ends_when_the_helper_gives_up`: Endet der Helfer, während Spine noch läuft, geht die Übersicht wieder normal.
-- `test_the_result_of_a_helper_that_died`: `running`, 31 Sekunden alt: `quit` → `aborted`, `install` → `interrupted`; 5 Sekunden alt → `running`.
-- `test_can_update`, parametrisiert über jede der vier Bedingungen.
+- `test_the_result_of_a_helper_that_died`: `running` bei freier Sperre: `quit` → `aborted`, `install` → `interrupted`; bei gehaltener Sperre → `running`.
+- `test_can_update`, parametrisiert über jede der fünf Bedingungen.
 
 - [ ] **Step 2: Laufen lassen.** Expected: FAIL.
 - [ ] **Step 3: Umsetzen.** Reihenfolge: Listen und Builds, Platz, dann erst laden; so scheitert das Billige zuerst. In Blöcken laden, höchstens `release.size` Bytes, höchstens 200 MB. Jede `PrepareError` räumt `new/` weg.
@@ -397,7 +397,7 @@ Ein nachgestelltes `urlopen` liefert das Zip; `spawn` ist ersetzt und schreibt n
 - `test_the_button_is_locked_during_a_run`: gesperrt, mit Grund im `title`.
 - `test_the_card_says_which_apps_stay_off`: Schalter von Thalamus aus: der Satz `stays_off` nennt Thalamus; beide an: kein Satz.
 - `test_a_click_leads_to_the_steps`: 303 auf `/release/progress`; der Teil nennt den Schritt; nach dem Start des Helfers trägt er `data-update-wait` und fragt nicht mehr über htmx.
-- `test_the_waiting_page_knows_the_way_back_from_the_start`: Der verborgene Block `data-update-stuck` enthält Befehl, Protokoll und Sicherung.
+- `test_the_waiting_page_knows_the_way_back_from_the_start`: Der verborgene Block `data-update-stuck` nennt das Protokoll und wo `state.json` den Befehl zurück und die Sicherung nennt. Einen Befehl gibt es erst ab dem Installieren; vorher ist nichts verändert, und das sagt der Block auch.
 - `test_a_preparation_that_fails_says_nothing_was_changed`: je `code` ein Text, zurück zur Übersicht.
 - `test_the_result_stands_on_the_overview_until_seen`, parametrisiert über `updated`, `restored`, `aborted`, `failed`, `interrupted`: richtige Überschrift, Fehler maskiert, Befehl nur bei den letzten beiden. Nach `POST /release/seen` weg. Bei `failed` und `interrupted` gibt es bis dahin keinen Update-Knopf.
 - `test_the_new_spine_waits_for_the_helper`: Steht `state.json` noch auf `running` (der Installer startet Spine, bevor der Helfer fertig geprüft hat), zeigt die Karte `finishing` und fragt jede Sekunde nach, bis das Ergebnis da ist.
