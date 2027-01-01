@@ -107,7 +107,7 @@ def spoil(data):
         con.execute("CREATE TABLE new_table (x)")
         con.execute("DELETE FROM chats")
     (data / "dotfiles" / "my.toml").write_text("changed = true\n", encoding="utf-8")
-    update_data._remove(data / "wikis" / "home")
+    update_data.remove(data / "wikis" / "home")
     (data / "wikis" / "other").mkdir()
     (data / "wikis" / "other" / "new.md").write_text("new", encoding="utf-8")
     (data / "secrets" / "new-key").write_text("new", encoding="utf-8")
@@ -213,7 +213,7 @@ def test_a_database_another_program_holds_stops_the_backup_instead_of_hanging(
 
 @pytest.mark.parametrize("gone", ["spine.db", "tags.txt", "secrets"])
 def test_a_listed_path_that_is_gone_stops_the_backup(tmp_path, data, plan, gone):
-    update_data._remove(data / gone)
+    update_data.remove(data / gone)
     with pytest.raises(StepFailed, match=gone):
         back_up(plan, tmp_path / "backup")
     assert not (data / gone).exists()
@@ -407,7 +407,7 @@ class Restore:
         assert "a.db-wal" not in self.restored
 
     def reset(self):
-        update_data._remove(self.data)
+        update_data.remove(self.data)
         shutil.copytree(self.kept, self.data, symlinks=True)
 
     def tree(self):
@@ -442,7 +442,7 @@ def _row_in_the_wal(path, title):
 
 @pytest.fixture
 def small(tmp_path, monkeypatch):
-    monkeypatch.setattr(update_data, "_sync", lambda file: None)      # hundreds of restores
+    monkeypatch.setattr(update_data, "sync", lambda file: None)      # hundreds of restores
     return Restore(tmp_path)
 
 
@@ -549,14 +549,14 @@ def test_leftovers_of_a_restore_do_not_stop_a_backup(small, monkeypatch):
 
 def test_what_cannot_be_removed_at_the_end_is_returned(small, monkeypatch):
     small.reset()
-    real = update_data._remove
+    real = update_data.remove
 
     def remove(path):
         if path.name == "secrets.update-aside":
             raise PermissionError(errno.EACCES, "in use", str(path))
         real(path)
     with monkeypatch.context() as patch:
-        patch.setattr(update_data, "_remove", remove)
+        patch.setattr(update_data, "remove", remove)
         assert restore_data(small.backup) == [small.data / "secrets.update-aside"]
     assert small.is_restored()
     assert restore_data(small.backup) == []     # no obstacle to a later run, which removes it
@@ -674,7 +674,7 @@ def test_each_path_is_saved_once(tmp_path, data, plan):
                              "thalamus.db", "wikis"]
     [copy] = (tmp_path / "backup" / "spine").glob("*-wikis")
     assert [path.name for path in copy.iterdir()] == ["home"]
-    update_data._remove(wikis)
+    update_data.remove(wikis)
     restore_data(tmp_path / "backup")
     with closing(sqlite3.connect(wikis / "inner.db")) as con:
         assert con.execute("SELECT * FROM chats").fetchall() == [("first",), ("last",)]

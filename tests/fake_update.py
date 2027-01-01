@@ -120,8 +120,6 @@ def install(world: Path, folder: Path) -> int:
             return 1
     if new:
         shutil.copy(updates / "state.json", world / "seen.json")
-        if _on(world, "installer_waits_for_the_beat") and not _beats(updates / "state.json"):
-            return 1
         if _on(world, "installer_hangs"):
             end = time.monotonic() + LIFETIME
             while _on(world, "installer_hangs") and time.monotonic() < end:
@@ -145,15 +143,6 @@ def install(world: Path, folder: Path) -> int:
         shutil.rmtree(updates / "installer", ignore_errors=True)
         shutil.copytree(folder, updates / "installer")
     return subprocess.run([str(spine)], check=False).returncode
-
-
-def _beats(state: Path) -> bool:
-    """Whether the helper touches state.json three times while this runs."""
-    seen, end = {state.stat().st_mtime_ns}, time.monotonic() + LIFETIME
-    while len(seen) < 4 and time.monotonic() < end:
-        time.sleep(0.02)
-        seen.add(state.stat().st_mtime_ns)
-    return len(seen) >= 4
 
 
 def _spoil(data: Path) -> None:

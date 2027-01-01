@@ -41,6 +41,11 @@ class StepFailed(Exception):
     """A step of the update failed; the message tells the user why and names the file."""
 
 
+class UndoFailed(StepFailed):
+    """A restore failed and could not take back all it had done: the data are neither the former
+    ones nor those it found, and the message names where the rest is kept."""
+
+
 # --- the backup ---
 
 def back_up(plan: dict, folder: Path) -> None:
@@ -57,7 +62,7 @@ def back_up(plan: dict, folder: Path) -> None:
             _refuse_overlap(Path(entry["path"]), ours)
     with _private_files():
         try:
-            _remove_backup(folder)
+            remove_backup(folder)
             folder.mkdir(parents=True)
         except OSError as exc:
             raise StepFailed(f"Could not empty the folder {folder}: {_reason(exc)}") from exc
@@ -65,7 +70,7 @@ def back_up(plan: dict, folder: Path) -> None:
             _fill(plan, folder, installer, entries)
         except BaseException:
             with suppress(OSError):
-                _remove_backup(folder)
+                remove_backup(folder)
             raise
 
 
@@ -122,8 +127,8 @@ def _fill(plan: dict, folder: Path, installer: Path, entries: list[dict]) -> Non
         # copies it names.
         temp = folder / f"{MANIFEST}.tmp"
         temp.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-        _flush(temp)
-        _sync(temp)
+        flush(temp)
+        sync(temp)
         os.replace(temp, folder / MANIFEST)
     except OSError as exc:
         raise StepFailed(f"Could not write {folder / MANIFEST}: {_reason(exc)}") from exc
@@ -153,7 +158,7 @@ def _save_database(source: Path, target: Path) -> None:
             (result,) = copy.execute("PRAGMA quick_check(1)").fetchone()
         if result != "ok":
             raise StepFailed(f"The database {source} is damaged: {result}")
-        _flush(target)
+        flush(target)
         shutil.copystat(source, target)
     except OSError as exc:
         raise StepFailed(f"Could not save the database {source}: {_reason(exc)}") from exc
@@ -161,10 +166,10 @@ def _save_database(source: Path, target: Path) -> None:
         raise StepFailed(f"Could not save the database {source}: {exc}") from exc
 
 
-def _remove_backup(folder: Path) -> None:
+def remove_backup(folder: Path) -> None:
     """The manifest goes first: what is left when this is cut off does not pass for a backup."""
     (folder / MANIFEST).unlink(missing_ok=True)
-    _remove(folder)
+    remove(folder)
 
 
 # --- the way back ---
@@ -172,7 +177,7 @@ def _remove_backup(folder: Path) -> None:
 def restore_data(folder: Path) -> list[Path]:
     """Put back what the backup in `folder` holds. What is there now is put aside first, under a
     name of its own, and removed only once everything is back, so a failure (StepFailed) leaves
-    everything as this run found it. What an earlier run left that was cut off is not judged and
+    everything as this run found it, except UndoFailed. What an earlier run left that was cut off is not judged and
     not touched until this one succeeds: the data may have changed since. Returns what could not
     be removed at the end, which may hold keys."""
     entries = _read_entries(folder)
@@ -182,11 +187,11 @@ def restore_data(folder: Path) -> list[Path]:
         try:
             for entry in entries:
                 _put_back(entry, folder, done, made)
-            _sync(folder / MANIFEST)
+            sync(folder / MANIFEST)
         except BaseException as exc:
             stuck = _undo(done, made)
             if stuck:
-                raise StepFailed(f"{_failure(exc)} These could not be undone, and what was there "
+                raise UndoFailed(f"{_failure(exc)} These could not be undone, and what was there "
                                  f"is kept beside them: {', '.join(stuck)}") from exc
             if isinstance(exc, OSError):
                 raise StepFailed(_failure(exc)) from exc
@@ -194,7 +199,7 @@ def restore_data(folder: Path) -> list[Path]:
         places = [place for entry in entries for place in _places(entry)]
         for aside in _asides(places):
             with suppress(OSError):
-                _remove(aside)
+                remove(aside)
         return _asides(places)
 
 
@@ -256,7 +261,7 @@ def _put_back(entry: dict, folder: Path, done: list[tuple[Path, Path | None]],
         aside = None
         if os.path.lexists(place):
             aside = _aside(place, number)
-            _retry(os.rename, place, aside)
+            retry(os.rename, place, aside)
         done.append((place, aside))
     path = Path(entry["path"])
     missing = [parent for parent in path.parents if not os.path.lexists(parent)]
@@ -272,9 +277,9 @@ def _undo(done: list[tuple[Path, Path | None]], made: list[Path]) -> list[str]:
     stuck = []
     for place, aside in reversed(done):
         try:
-            _remove(place)
+            remove(place)
             if aside is not None:
-                _retry(os.rename, aside, place)
+                retry(os.rename, aside, place)
         except OSError:
             stuck.append(str(aside or place))
     for parent in reversed(made):
@@ -323,7 +328,7 @@ def _copy(source: Path, target: Path, apart: list[Path]) -> None:
 def _copy_file(source: str | Path, target: str | Path) -> None:
     """shutil.copy2, with the content on the disk before the mode, which may forbid writing."""
     shutil.copyfile(source, target)
-    _flush(target)
+    flush(target)
     shutil.copystat(source, target)
 
 
@@ -342,7 +347,7 @@ def _sizes(path: Path) -> dict[str, int]:
     return sizes
 
 
-def _remove(path: Path) -> None:
+def remove(path: Path) -> None:
     """Remove a file, a link or a folder, if it is there, also one that may not be written or is
     locked (in the Finder, say)."""
     if path.is_dir(follow_symlinks=False) and not os.path.isjunction(path):
@@ -350,9 +355,9 @@ def _remove(path: Path) -> None:
             shutil.rmtree(path)
         except PermissionError:
             _make_writable(path)
-            _retry(shutil.rmtree, path)
+            retry(shutil.rmtree, path)
     else:
-        _retry(_unlink, path)
+        retry(_unlink, path)
 
 
 def _unlink(path: Path) -> None:
@@ -387,7 +392,7 @@ def _unlock(path: Path) -> None:
             os.chflags(path, flags & ~(stat.UF_IMMUTABLE | stat.UF_APPEND), follow_symlinks=False)
 
 
-def _retry(action: Callable[..., object], *args: Path) -> None:
+def retry(action: Callable[..., object], *args: Path) -> None:
     """`action`, again for RENAME_WAIT seconds while a file is still open."""
     end = time.monotonic() + RENAME_WAIT
     while True:
@@ -411,13 +416,13 @@ def _private_files() -> Iterator[None]:
         os.umask(before)
 
 
-def _flush(path: str | Path) -> None:
+def flush(path: str | Path) -> None:
     """Hand the content of a file that was just written to the disk."""
     with open(path, "rb+") as file:
         os.fsync(file.fileno())
 
 
-def _sync(path: Path) -> None:
+def sync(path: Path) -> None:
     """Have all that was written so far on the disk, also after a power cut. `path` is any file
     there: macOS empties the disk's own cache only when asked through one."""
     if hasattr(os, "sync"):                 # the folders too; Windows has no call for that

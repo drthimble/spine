@@ -10,8 +10,9 @@ the former one, is there and works, else 1.
 
 It runs detached from Spine, which it stops, and tells in updates/state.json how far it is: a status
 ("running", then "updated", "restored", "aborted" before anything was changed, or "failed" when the
-way back did not work either) and the step. It touches that file every BEAT seconds, so a "running"
-that grows old is a helper that died. All else is in logs/update.log.
+way back did not work either) and the step. While it runs it holds the lock updates/helper.lock, so
+there is never a second one, and a "running" without a holder (helper_runs) is a helper that died.
+All else is in logs/update.log.
 
 Spine copies this file and update_data.py beside the download, and both lie in each backup, so they
 import nothing but the standard library and nothing of Spine, which they replace."""
@@ -23,7 +24,6 @@ import shlex
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -31,18 +31,42 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 if __package__:
-    from spine_app.update_data import (MANIFEST, StepFailed, _flush, _remove, _remove_backup,
-                                       _retry, _sync, back_up, restore_data)
+    from spine_app.update_data import (MANIFEST, StepFailed, UndoFailed, back_up, flush, remove,
+                                       remove_backup, restore_data, retry, sync)
 else:
     # Run as a script: -I leaves the script's own folder out of sys.path.
     sys.dont_write_bytecode = True          # nothing is added to a backup
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from update_data import (MANIFEST, StepFailed, _flush, _remove, _remove_backup, _retry, _sync,
-                             back_up, restore_data)
+    from update_data import (MANIFEST, StepFailed, UndoFailed, back_up, flush, remove,
+                             remove_backup, restore_data, retry, sync)
+
+if os.name == "nt":
+    import msvcrt
+
+    def _lock_now(fd: int) -> None:
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)          # the first byte: nothing was read before
+
+    def _unlock(fd: int) -> None:
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)          # closing alone frees it only later
+
+    _HELD: type[OSError] = PermissionError
+else:
+    import fcntl
+
+    def _lock_now(fd: int) -> None:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def _unlock(fd: int) -> None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+    _HELD = BlockingIOError
 
 WAIT = 60.0             # seconds the installed Spine has to answer
-BEAT = 2.0              # seconds between two touches of state.json
-DEAD = 30.0             # seconds without a touch after which a helper counts as dead
+# Seconds until the companions are asked to quit once more: Spine starts them in the background, and
+# one may come up only after it was asked.
+PAUSE = 3.0
+# Seconds to try for the lock: Spine takes it for a moment when it asks whether a helper runs.
+LOCK_WAIT = 2.0
 POLL = 0.5              # seconds between two questions whether Spine answers
 # Seconds for one call of an app. `--quit` ends by itself before that, unless Spine is still busy
 # with a restore of its own, which it finishes first.
@@ -53,6 +77,7 @@ NOT_STOPPED = 2         # what the apps' `--quit` ends with when one does not st
 
 NEW, BACKUP, BACKUP_NEW, BACKUP_OLD = "new", "backup", "backup-new", "backup-old"
 STATE = "state.json"
+LOCK = "helper.lock"
 RESTORE_TEXT = "RESTORE.txt"
 TITLES = {"spine": "Spine", "thalamus": "Thalamus", "colliculus": "Colliculus"}
 
@@ -67,10 +92,63 @@ def main(argv: list[str]) -> int:
     return 1
 
 
+# --- one at a time ---
+
+def helper_runs(updates: Path) -> bool:
+    """Whether a helper is at work on `updates`, for Spine. Creates nothing."""
+    try:
+        fd = os.open(updates / LOCK, os.O_RDWR)
+    except FileNotFoundError:
+        return False
+    try:
+        _lock_now(fd)
+        _unlock(fd)
+        return False
+    except _HELD:
+        return True
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def _only_one(updates: Path) -> Iterator[None]:
+    """Hold the lock. The system frees it when this process ends, however it ends; the programs it
+    starts do not get it (Python passes on no file they are not given). StepFailed when another
+    helper has it."""
+    fd = os.open(updates / LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        end = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                _lock_now(fd)
+                break
+            except _HELD:
+                if time.monotonic() >= end:
+                    raise StepFailed("Another update or restore is still at work. Wait for it. "
+                                     "Should it hang, restart the computer, and run this command "
+                                     "again.") from None
+            time.sleep(0.1)
+        try:
+            yield
+        finally:
+            _unlock(fd)
+    finally:
+        os.close(fd)
+
+
 # --- the two commands ---
 
 def update(plan_path: Path) -> int:
     updates = plan_path.parent.parent           # updates/new/plan.json
+    try:
+        with _only_one(updates):
+            return _update(updates, plan_path)
+    except (OSError, StepFailed) as exc:        # of the lock: _update ends in a state by itself
+        print(f"Nothing was changed. {_text(exc)}", file=sys.stderr)
+        return 1
+
+
+def _update(updates: Path, plan_path: Path) -> int:
     former = _read_state(updates)
     if former.get("status") == "failed" or (former.get("status") == "running"
                                             and former.get("step") not in ("quit", "backup")):
@@ -78,29 +156,28 @@ def update(plan_path: Path) -> int:
         print("An earlier update did not end well. Bring the former version back first; "
               f"{updates / STATE} names the command.", file=sys.stderr)
         return 1
-    run = Run(updates)
-    with run.beating():
-        try:
-            run.step("quit")
-            plan = json.loads(plan_path.read_text(encoding="utf-8"))
-            run.use(plan, to=plan["to"])
-            _settle(run, former)
-            _quit_apps(run)
-            run.step("backup")
-            backup = updates / BACKUP_NEW
-            back_up(plan, backup)
-            _write_restore_text(backup, plan)
-            # On the disk before anything changes: after a power cut it is what Spine shows.
-            run.step("install", restore=restore_command(backup))
-        except Exception as exc:
-            return _abort(run, exc)
-        try:
-            _install(run, Path(plan["installer"]))
-            run.step("check", must=False)
-            _check(run, dict.fromkeys(run.programs, plan["to"]))
-        except Exception as exc:
-            return _bring_back(run, backup, plan["from"], _text(exc))
-        return _finish(run)
+    run, backup = Run(updates), None
+    try:
+        _settle(run, former)                    # before its status is overwritten
+        run.step("quit")
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+        run.use(plan, to=plan["to"])
+        _quit_apps(run)
+        run.step("backup")
+        backup = updates / BACKUP_NEW
+        back_up(plan, backup)
+        _write_restore_text(backup, plan)
+        # On the disk before anything changes: after a power cut it is what Spine shows.
+        run.step("install", restore=restore_command(backup))
+    except Exception as exc:
+        return _abort(run, exc, backup)
+    try:
+        _install(run, Path(plan["installer"]))
+        run.step("check", must=False)
+        _check(run, dict.fromkeys(run.programs, plan["to"]))
+    except Exception as exc:
+        return _bring_back(run, backup, plan["from"], _text(exc))
+    return _finish(run)
 
 
 def restore(folder: Path) -> int:
@@ -108,36 +185,35 @@ def restore(folder: Path) -> int:
     try:
         manifest = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
         updates, builds = Path(manifest["updates"]), manifest["from"]
-        former = _read_state(updates)
-        state = updates / STATE
-        if former.get("status") == "running" and time.time() - state.stat().st_mtime < DEAD:
-            _say("An update is still at work, so nothing was done. Wait for it. Should it hang, "
-                 "restart the computer, and run this command again.")
-            return 1
-        run = Run(updates, by_hand=True)
-        run.use(manifest, to=former.get("to"))
-    except Exception as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         _say(f"The backup in {folder} cannot be used ({folder / MANIFEST}: {_text(exc)}). "
              "Nothing was changed.")
         return 1
-    run.log(f"Bringing back the version {_builds(builds)} with its data, from {folder}.")
-    run.log("Everything that was added or changed in Spine, Thalamus and Colliculus since this "
-            "backup was made is replaced.")
-    with run.beating():
-        return _bring_back(run, folder, builds, None)
+    try:
+        with _only_one(updates):
+            run = Run(updates, by_hand=True)
+            run.use(manifest, to=_read_state(updates).get("to"))
+            run.log(f"Bringing back the version {_builds(builds)} with its data, from {folder}.")
+            run.log("Everything that was added or changed in Spine, Thalamus and Colliculus since "
+                    "this backup was made is replaced.")
+            run.log(f"The installer takes some minutes; what it says is in {run.log_path}.")
+            return _bring_back(run, folder, builds, None)
+    except (OSError, StepFailed, KeyError, TypeError) as exc:
+        _say(f"Nothing was changed. {_text(exc)}")
+        return 1
 
 
 # --- how they end ---
 
-def _abort(run: Run, exc: Exception) -> int:
-    """Nothing was changed: there is nothing to bring back, only Spine to start again."""
+def _abort(run: Run, exc: Exception, backup: Path | None) -> int:
+    """Nothing was changed: there is nothing to bring back, only Spine to start again. `backup` is
+    the one this run began, if any; another one in its place may be the only good one."""
     run.log(f"The update did not start: {_text(exc)}")
-    for name in (BACKUP_NEW, NEW):
-        run.discard(run.updates / name)
+    if backup is not None:
+        run.discard(backup)
+    run.discard(run.updates / NEW)
     run.end("aborted", error=_text(exc))
-    spine = run.programs.get("spine")
-    if spine is not None and not _answers(run, spine):
-        run.start(spine)
+    _start_spine(run)
     return 1
 
 
@@ -145,39 +221,62 @@ def _finish(run: Run) -> int:
     """The new version works: its backup takes the place of the former one."""
     run.log("The update worked.")
     run.discard(run.updates / NEW)
-    # Said first: cut off in between, the next update swaps them (_settle). Could it not be said,
-    # state.json goes on naming backup-new/, which then has to stay.
-    if run.end("updated", restore=restore_command(run.updates / BACKUP)):
+    # Said before the swap and again after it, so that a cut in between never leaves a command for
+    # the backup before. Could it not be said, state.json goes on naming backup-new/, which stays.
+    if run.end("updated", restore=restore_command(run.updates / BACKUP_NEW)):
         try:
             _swap_backups(run)
         except Exception as exc:
             run.log(f"{run.updates / BACKUP} could not be replaced: {_text(exc)}")
-            run.end("updated", restore=restore_command(run.updates / BACKUP_NEW))
+        else:
+            run.end("updated", restore=restore_command(run.updates / BACKUP))
     return 0
 
 
 def _bring_back(run: Run, folder: Path, builds: dict, error: str | None) -> int:
     """Bring the former version of `builds` back with its data from the backup in `folder`, after
-    `error`, or by hand without one. Exit code 0 only when it was asked for and worked."""
-    if error is not None:
-        run.log(f"The update did not work: {error}")
+    `error`, or by hand without one. Exit code 0 only when it was asked for and worked. By hand, a
+    failure before the data were touched leaves state.json as it was."""
     command = restore_command(folder)
-    run.step("restore", must=False, error=error, restore=command)
+    by_hand = error is None
+    # Whether anything differs from what this command found. After a failed update it does.
+    changed = not by_hand
+    if not by_hand:
+        run.log(f"The update did not work: {error}")
+        run.step("restore", must=False, error=error, restore=command)
     try:
         if not _script(folder / "installer").is_file():
             raise StepFailed(f"The installer of the former version is missing: "
                              f"{_script(folder / 'installer')}")
-        _quit_apps(run, restoring=True)
+        broken = _quit_apps(run, restoring=True)
         run.log("Putting the data back.")
-        for left in restore_data(folder):
-            run.log(f"Could not be removed, and may hold keys: {left}")
+        if by_hand:
+            run.step("restore", must=False, restore=command)
+        former, changed = changed, True
+        try:
+            left = restore_data(folder)
+        except UndoFailed:
+            raise
+        except StepFailed:                      # it took back all it had done
+            changed = former
+            raise
+        for path in left:
+            run.log(f"Could not be removed, and may hold keys: {path}")
+        if broken:
+            # The installer refuses to replace a Spine that cannot answer, but not one that is gone.
+            remove(Path(run.programs["spine"]))
         _install(run, folder / "installer")
         _check(run, builds)
     except (Exception, KeyboardInterrupt) as exc:
         why = f"The former version could not be brought back: {_text(exc)}"
-        run.log(why)
+        run.log(why if changed else f"{why} Nothing was changed.")
         run.log(f"The backup is kept. To try again, run: {shown(command)}")
-        run.end("failed", error=f"{error} {why}" if error else why, restore=command)
+        if changed:
+            run.end("failed", error=why if by_hand else f"{error} {why}", restore=command)
+        else:
+            run.take_back()
+        if not isinstance(exc, UndoFailed):     # no app on data that are half one, half the other
+            _start_spine(run)
         return 1
     run.log("The former version is back and runs.")
     spent = folder.name == BACKUP_NEW
@@ -185,36 +284,57 @@ def _bring_back(run: Run, folder: Path, builds: dict, error: str | None) -> int:
     # The backup goes only once state.json no longer names it.
     if run.end("restored", error=error, restore=None if spent else command) and spent:
         run.discard(folder)
-    return 0 if error is None else 1
+    return 0 if by_hand else 1
+
+
+def _start_spine(run: Run) -> None:
+    """Its pages say what happened."""
+    spine = run.programs.get("spine")
+    if spine is not None and os.path.exists(spine) and not _answers(run, spine):
+        run.start(spine)
 
 
 # --- the steps ---
 
-def _quit_apps(run: Run, *, restoring: bool = False) -> None:
+def _quit_apps(run: Run, *, restoring: bool = False) -> bool:
     """Stop all three, Spine first, which would start the others again. StepFailed when one does not
     stop: its data would change while they are copied. When `restoring`, an app may be gone or
-    unable to run, by what the failed install left: then it does not run either."""
-    for app, program in run.programs.items():
-        if restoring and not os.path.exists(program):
-            run.log(f"{TITLES[app]} is not installed.")
-            continue
-        run.log(f"Stopping {TITLES[app]}.")
-        why = None
-        try:
-            code = run.call(_command(app, program, "--quit"), timeout=QUIT_WAIT)
-        except subprocess.TimeoutExpired:
-            code, why = NOT_STOPPED, f"no answer within {QUIT_WAIT:g} seconds"
-        except OSError as exc:
-            code, why = None, _text(exc)
-        if code == 0:
-            continue
-        why = why or f"exit code {code}"
-        if code == NOT_STOPPED or not restoring:
-            raise StepFailed(f"{TITLES[app]} did not stop ({why}). Quit it on its page.")
-        run.log(f"{TITLES[app]} cannot run ({why}).")
-        if app == "spine":
-            # The installer refuses to replace a Spine that cannot answer, but not one that is gone.
-            _remove(Path(program))
+    unable to run, by what the failed install left: then it does not run either. Returns whether
+    Spine is there but cannot run."""
+    broken = False
+    for app in run.programs:
+        broken |= not _quit(run, app, restoring) and app == "spine"
+    if restoring:
+        time.sleep(run.pause)
+        for app in run.programs:
+            if app != "spine":
+                _quit(run, app, restoring)
+    return broken
+
+
+def _quit(run: Run, app: str, restoring: bool) -> bool:
+    """False when the app is there but cannot run."""
+    title, program = TITLES[app], run.programs[app]
+    if restoring and not os.path.exists(program):
+        run.log(f"{title} is not installed.")
+        return True
+    run.log(f"Stopping {title}.")
+    why = None
+    try:
+        code = run.call(_command(app, program, "--quit"), timeout=QUIT_WAIT)
+    except subprocess.TimeoutExpired:
+        code, why = NOT_STOPPED, f"no answer within {QUIT_WAIT:g} seconds"
+    except OSError as exc:
+        code, why = None, _text(exc)
+    if code == 0:
+        return True
+    why = why or f"exit code {code}"
+    if code == NOT_STOPPED or not restoring:
+        again = "run the command again" if restoring else "try again"
+        raise StepFailed(f"{title} did not stop ({why}). Quit it on its page, end its process or "
+                         f"restart the computer, then {again}.")
+    run.log(f"{title} cannot run ({why}).")
+    return False
 
 
 def _install(run: Run, folder: Path) -> None:
@@ -317,13 +437,13 @@ def _swap_backups(run: Run) -> None:
     be run again after it was cut off."""
     new, kept, old = (run.updates / name for name in (BACKUP_NEW, BACKUP, BACKUP_OLD))
     if kept.exists():
-        _remove_backup(old)
-        _retry(os.rename, kept, old)
+        remove_backup(old)
+        retry(os.rename, kept, old)
     try:
-        _retry(os.rename, new, kept)
+        retry(os.rename, new, kept)
     except OSError:
         if old.exists():
-            _retry(os.rename, old, kept)
+            retry(os.rename, old, kept)
         raise
     try:
         path = kept / RESTORE_TEXT
@@ -336,9 +456,12 @@ def _swap_backups(run: Run) -> None:
 
 
 def _settle(run: Run, former: dict) -> None:
-    """Finish what a cut kept the last update from: the swap of its backups."""
-    if former.get("status") == "updated" and (run.updates / BACKUP_NEW / MANIFEST).is_file():
-        _swap_backups(run)
+    """Finish the swap of the last update's backups, should it not have come to its end. A complete
+    backup-new/ is that, also once Spine has cleared state.json. Not after `restored`, nor after a
+    cut in the step `backup`: there it holds no more than what is installed now."""
+    if (run.updates / BACKUP_NEW / MANIFEST).is_file():
+        if former.get("status") not in ("restored", "running"):
+            _swap_backups(run)
     elif (run.updates / BACKUP / MANIFEST).is_file():
         run.discard(run.updates / BACKUP_OLD)
 
@@ -352,24 +475,27 @@ class Run:
     def __init__(self, updates: Path, *, by_hand: bool = False) -> None:
         self.updates, self.by_hand = updates, by_hand
         self.programs: dict[str, str] = {}
-        self.wait, self.beat = WAIT, BEAT
+        self.wait, self.pause = WAIT, PAUSE
         self._state: dict = dict.fromkeys(
             ("status", "step", "error", "from", "to", "at", "restore"))
-        self._lock = threading.Lock()           # of state.json
+        self._state["step"] = "quit"
+        self._found: bytes | None = None        # state.json as this run found it
+        with suppress(OSError):
+            self._found = (updates / STATE).read_bytes()
+        self.log_path = updates.parent / "logs" / "update.log"
         self._log = None
         os.chdir(updates)
         with suppress(OSError):
-            path = updates.parent / "logs" / "update.log"
-            path.parent.mkdir(exist_ok=True)
+            self.log_path.parent.mkdir(exist_ok=True)
             # Not buffered, and appending: the programs write into it as well.
-            self._log = path.open("ab", buffering=0)
+            self._log = self.log_path.open("ab", buffering=0)
             if not by_hand:                     # which needs to know why the update failed
                 self._log.truncate(0)
 
     def use(self, plan: dict, *, to: str | None) -> None:
-        """Take what plan.json or a manifest names. `wait` and `beat` are there for the tests."""
+        """Take what plan.json or a manifest names. `wait` and `pause` are there for the tests."""
         self.programs = {app: plan["programs"][app] for app in TITLES}
-        self.wait, self.beat = plan.get("wait", WAIT), plan.get("beat", BEAT)
+        self.wait, self.pause = plan.get("wait", WAIT), plan.get("pause", PAUSE)
         self._state.update({"from": plan["from"], "to": to})
 
     def log(self, text: str) -> None:
@@ -389,41 +515,37 @@ class Run:
         """Say how it ended; whether that could be written."""
         return self._write({"status": status, "error": None, "restore": None, **fields}, must=False)
 
-    def _write(self, fields: dict, *, must: bool) -> bool:
-        state = {**self._state, **fields, "at": datetime.now(UTC).isoformat()}
+    def take_back(self) -> None:
+        """Have state.json as this run found it: nothing was changed."""
         path = self.updates / STATE
         try:
-            with self._lock:
-                temp = path.with_name(f"{STATE}.tmp")
-                temp.write_text(json.dumps(state, indent=2), encoding="utf-8")
-                _flush(temp)
-                _retry(os.replace, temp, path)
-                _sync(path)
+            if self._found is None:
+                path.unlink(missing_ok=True)
+            else:
+                self._replace(self._found)
+        except OSError as exc:
+            self.log(f"Could not write {path}: {_text(exc)}")
+
+    def _write(self, fields: dict, *, must: bool) -> bool:
+        state = {**self._state, **fields, "at": datetime.now(UTC).isoformat()}
+        try:
+            self._replace(json.dumps(state, indent=2).encode())
         except Exception as exc:
             if must:
                 raise
-            self.log(f"Could not write {path}: {_text(exc)}")
+            self.log(f"Could not write {self.updates / STATE}: {_text(exc)}")
             self._state = state
             return False
         self._state = state
         return True
 
-    @contextmanager
-    def beating(self) -> Iterator[None]:
-        """Touch state.json every `beat` seconds, whatever the run is waiting for."""
-        done = threading.Event()
-
-        def beat() -> None:
-            while not done.wait(self.beat):
-                with self._lock, suppress(OSError):
-                    os.utime(self.updates / STATE)
-        thread = threading.Thread(target=beat, name="beat", daemon=True)
-        thread.start()
-        try:
-            yield
-        finally:
-            done.set()
-            thread.join()
+    def _replace(self, content: bytes) -> None:
+        path = self.updates / STATE
+        temp = path.with_name(f"{STATE}.tmp")
+        temp.write_bytes(content)
+        flush(temp)
+        retry(os.replace, temp, path)
+        sync(path)
 
     def call(self, argv: list[str], *, stdout: object = None, stderr: object = None,
              timeout: float | None = None) -> int:
@@ -456,7 +578,7 @@ class Run:
     def discard(self, folder: Path) -> None:
         """Remove a folder that is no longer needed; one that stays is no failure."""
         try:
-            _remove_backup(folder)
+            remove_backup(folder)
         except OSError as exc:
             self.log(f"Could not remove {folder}: {_text(exc)}")
 
