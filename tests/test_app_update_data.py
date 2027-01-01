@@ -147,7 +147,9 @@ def test_the_backup_holds_the_installer_the_helper_and_what_a_restore_needs(tmp_
     backup = tmp_path / "backup"
     back_up(plan, backup)
     assert (backup / "installer" / "build.txt").read_text(encoding="utf-8") == "26l30o11\n"
-    assert (backup / "update_data.py").read_bytes() == Path(update_data.__file__).read_bytes()
+    for name in ("update_helper.py", "update_data.py"):
+        source = Path(update_data.__file__).with_name(name)
+        assert (backup / name).read_bytes() == source.read_bytes()
     manifest = json.loads((backup / "manifest.json").read_text(encoding="utf-8"))
     for key in ("version", "from", "programs", "updates"):
         assert manifest[key] == plan[key]

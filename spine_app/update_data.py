@@ -21,7 +21,8 @@ from contextlib import closing, contextmanager, suppress
 from pathlib import Path
 
 MANIFEST = "manifest.json"
-HELPER = "update_data.py"
+# The helper, which each backup holds for the way back: the sequence, and this file.
+HELPERS = ("update_helper.py", "update_data.py")
 # Beside an SQLite file: its WAL, its shared memory and its rollback journal. SQLite would apply
 # those of another database to the one it finds beside them.
 SIDE_FILES = ("-wal", "-shm", "-journal")
@@ -99,7 +100,8 @@ def _refuse_overlap(path: Path, ours: Path) -> None:
 
 def _fill(plan: dict, folder: Path, installer: Path, entries: list[dict]) -> None:
     _save(installer, folder / "installer")
-    _save(Path(__file__), folder / HELPER)
+    for name in HELPERS:
+        _save(Path(__file__).with_name(name), folder / name)
     databases = [Path(entry["path"]) for entry in entries if entry["kind"] == "database"]
     apart = [_beside(path, side) for path in databases for side in ("", *SIDE_FILES)]
     for entry in entries:
