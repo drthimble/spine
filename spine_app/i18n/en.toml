@@ -380,42 +380,36 @@ how = "Download the zip, extract it and run its installer as you did the first t
 open = "Changes and download ↗"
 changes = "All changes ↗"
 update = "Update Dr.Thimble"
-effect = "Stops all three apps for a moment. Your data are backed up first."
-both = "{first} and {second}"
-# What became of an update, or how far it is; {path} a file or a folder.
+# The page of an update (release_update.html) and what became of it; {path} a file.
 result_title = "Dr.Thimble update"
-watch = "Show progress"
-waiting = "Dr.Thimble is being updated. Leave this page open; Spine opens again by itself."
-new_tab = "If Spine has opened in a new tab, you can close this page."
-finishing = "The update is being checked …"
+news = "What is new"
+keep_open = "Leave this page open. The update needs a network connection all the time. If it breaks and the former version does not come back by itself, run the command below once the network is there again."
+fails = "If the update fails"
+fails_text = "The former version usually comes back by itself. If it does not, run this command in a terminal (Windows: Command Prompt):"
+replaces = "It replaces everything since the backup was made."
+also_in_html = "The command is also in <code>{path}</code>."
+start = "Start update"
+running = "The update is running. Leave this page open."
+running_short = "The update is running …"
+done = "Done. Dr.Thimble is up to date."
+open_spine = "Open Spine"
+run_command = "The update did not work. Bring the former version back with the command below."
 updated = "Updated to {new}."
-restored = "The update did not work. The former version is back, with your data as they were."
+restored = "The update did not work. The former version is back, with your data as they were. There is nothing to do."
 restored_by_hand = "The former version is back, with the data of the backup."
 aborted = "The update did not start. Nothing was changed."
 failed = "The update did not work, and the former version could not be brought back completely. Your backup is safe. This command tries again:"
-failed_file = "The update did not work, and the former version could not be brought back completely. Your backup is safe. The command in this file tries again:"
 interrupted = "The update was interrupted. This command brings the former version back:"
-interrupted_file = "The update was interrupted. The command in this file brings the former version back:"
-replaces = "It replaces everything since the backup was made."
-backup_html = "The backup is in <code>{path}</code>."
 log = "The end of the log"
-seen_keeps_html = "After “OK” you find the command in <code>{path}</code>. The next update that works replaces this backup, so click “OK” only once everything is in order again."
 seen = "OK"
-# The waiting takes too long (release_update.html): a file follows each of these.
-stuck = "This takes longer than it should. The log says why:"
-stuck_restore = "If the update has begun to install, the command in this file brings the former version back:"
-stuck_state = "How far it got is in this file. If “step” is “quit” or “backup” there, nothing has been changed yet; a large backup can take longer. If the log does not go on any more, restart the computer and open Spine."
 
-[release.stays_off]
-one = "{names} will not start again by itself: its switch in Spine is off."
-other = "{names} will not start again by themselves: their switches in Spine are off."
-
-# What an update does (web.release.STEP_TEXTS); “helper” is all that follows once Spine stops.
+# What an update does, explained before it starts.
 [release.steps]
-check = "Checking what has to be backed up …"
-download = "Downloading the new version …"
-unpack = "Unpacking and checking the new version …"
-helper = "Spine stops now. Then your data are backed up and the new version is installed; this takes some minutes."
+title = "What will happen"
+download = "The new version is downloaded and checked."
+backup = "All three apps are stopped and your data are backed up."
+install = "The new version is installed. This takes some minutes."
+check = "Spine starts again. If something does not run, the former version comes back with its data."
 
 # Why an update did not begin (web.release.ERRORS); the details follow.
 [release.errors]

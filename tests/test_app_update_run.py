@@ -31,7 +31,12 @@ class World:
     def __init__(self, root):
         self.root, self.data = root, root / "data"
         self.updates = root / "instance" / "updates"
-        self.environ = {**os.environ, "HOME": str(root), "USERPROFILE": str(root)}
+        # In place of a browser, which no test opens: it writes down what it is given.
+        opened = root / "browser.py"
+        opened.write_text(f"import sys\nopen({str(root / 'opened')!r}, 'w').write(sys.argv[1])\n",
+                          encoding="utf-8")
+        self.environ = {**os.environ, "HOME": str(root), "USERPROFILE": str(root),
+                        "BROWSER": f"{Path(PYTHON).as_posix()} {opened.as_posix()} %s"}
         (root / "faults").mkdir()
         (root / "old").write_text(OLD, encoding="utf-8")
         self.release(NEW)
@@ -62,6 +67,7 @@ class World:
         fake_update.write_installer(self.root, new / "DrThimble", self.new)
         for name in HELPERS:
             shutil.copy(SOURCE / name, new / name)
+        (new / "RESTORE.html").write_text("<p>help</p>", encoding="utf-8")
         data = self.data
         self.plan = {
             "version": 1, "from": self.builds(), "to": self.new,
@@ -379,10 +385,23 @@ def test_a_failed_way_back_starts_spine_where_it_can(world):
     assert world.run() == 1
     assert world.state()["status"] == "failed"
     assert world.spine_runs()
-    assert world.calls[-1] == "spine-app"
+    assert "spine-app" in world.calls[world.calls.index(f"install {OLD}"):]
+    assert not (world.root / "opened").exists()     # its pages tell
+
+
+def test_without_spine_the_page_with_the_command_opens(world):
+    world.prepare(wait=1.0)
+    world.fault("installer_removes_the_apps")
+    world.fault("old_installer_fails")
+    assert world.run() == 1
+    page = world.backup / "RESTORE.html"
+    assert page.read_text(encoding="utf-8") == "<p>help</p>"
+    wait_until((world.root / "opened").exists)
+    wait_until(lambda: (world.root / "opened").read_text() == page.as_uri())
 
 
 def test_data_that_are_stuck_in_between_start_no_spine(world):
+    world.prepare(wait=1.0)
     world.fault("one_app_keeps_the_old_build")
     assert world.run(world.patched("""
         def stuck(folder):
@@ -390,7 +409,7 @@ def test_data_that_are_stuck_in_between_start_no_spine(world):
         h.restore_data = stuck
     """)) == 1
     assert world.state()["status"] == "failed"
-    assert world.calls[-1] == "colli app --quit"
+    assert "spine-app" not in world.calls[world.calls.index(f"install {NEW}") + 3:]
 
 
 def test_a_restore_by_hand_says_where_the_installer_writes(world):

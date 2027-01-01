@@ -213,85 +213,44 @@
     }
   });
 
-  // The page of an update (release_update.html) once the helper is at work (data-update-wait),
-  // which stops Spine and has it started again. Each second /health is asked: when an answer
-  // comes after one that failed, Spine is back, and the overview tells the rest. While no answer
-  // has failed yet, the page's step is asked too: the helper may have given up, or Spine gone and
-  // come while this tab slept. The page loads nothing else, as there may be nobody to ask.
+  // The page of a running update (release_update.html), which stops Spine and has it started again:
+  // each second /health is asked for the word that says how the update is, and the part of the page
+  // for it is shown (data-update-on). "refused": it did not begin, and the page, loaded anew, says
+  // why. Without any answer for ten minutes it counts as failed; the asking goes on.
   var ASK_MS = 1000;
-  var ANSWER_MS = 10000;            // an answer that takes longer counts as failed
-  var STUCK_MS = 10 * 60 * 1000;    // then the page says what to do, and goes on asking
-  // A new Spine takes this browser in only once its own new tab has brought the cookie (401
-  // until then). If it opened in another browser that never comes: then the page there says so.
-  var LOCKED_TRIES = 15;
-  var waiting = false;
+  var ANSWER_MS = 10000;            // an answer that takes longer counts as none
+  var STUCK_MS = 10 * 60 * 1000;
+  var updating = document.querySelector("[data-update]");
+  var answered = Date.now();
 
-  function waitForSpine(step) {
-    if (waiting) {
-      return;
-    }
-    waiting = true;
-    var health = step.getAttribute("data-update-health");
-    var address = step.getAttribute("data-update-step");
-    var home = step.getAttribute("data-update-home");
-    var since = Date.now();
-    var gone = false;
-    var locked = 0;
-
-    function ask(url) {
-      return window.fetch(url, {cache: "no-store", signal: AbortSignal.timeout(ANSWER_MS)});
-    }
-
-    // Whether the waiting is over.
-    function look() {
-      return ask(health).then(function () {
-        return ask(address);
-      }).then(function (answer) {
-        if (answer.status === 401) {
-          gone = true;
-          locked += 1;
-          return locked >= LOCKED_TRIES;
-        }
-        return gone || answer.headers.get("HX-Redirect") !== null;
-      }).catch(function () {
-        gone = true;
-        locked = 0;
-        return false;
-      });
-    }
-
-    function next() {
-      look().then(function (over) {
-        if (over) {
-          window.location.replace(home);
-          return;
-        }
-        if (Date.now() - since >= STUCK_MS) {
-          document.querySelector("[data-update-stuck]").hidden = false;
-        }
-        window.setTimeout(next, ASK_MS);
-      });
-    }
-    next();
+  function showUpdate(status) {
+    updating.querySelectorAll("[data-update-on]").forEach(function (part) {
+      part.hidden = part.getAttribute("data-update-on").split(" ").indexOf(status) === -1;
+    });
   }
 
-  function waitIfUpdating() {
-    var step = document.querySelector("[data-update-wait]");
-    if (step !== null) {
-      waitForSpine(step);
-    }
+  function askUpdate() {
+    window.fetch(updating.getAttribute("data-update"),
+                 {cache: "no-store", signal: AbortSignal.timeout(ANSWER_MS)}).then(function (answer) {
+      return answer.json();
+    }).then(function (answer) {
+      answered = Date.now();
+      if (answer.update === "refused") {
+        window.location.reload();
+        return;
+      }
+      showUpdate(answer.update || "running");
+      if (!answer.update || answer.update === "running") {
+        window.setTimeout(askUpdate, ASK_MS);
+      }
+    }).catch(function () {
+      if (Date.now() - answered >= STUCK_MS) {
+        showUpdate("failed");
+      }
+      window.setTimeout(askUpdate, ASK_MS);
+    });
   }
-  document.addEventListener("htmx:afterSwap", waitIfUpdating);
-  // Spine may be gone before the step has said that the helper is at work.
-  document.addEventListener("htmx:sendError", function (event) {
-    if (event.detail.elt.hasAttribute("data-update-step")) {
-      waitForSpine(event.detail.elt);
-    }
-  });
-  document.addEventListener("htmx:beforeRequest", function (event) {
-    if (waiting && event.detail.elt.hasAttribute("data-update-step")) {
-      event.preventDefault();
-    }
-  });
-  waitIfUpdating();
+  if (updating !== null) {
+    askUpdate();
+  }
 })();

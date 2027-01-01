@@ -8,11 +8,10 @@ version and checks that it works. When it does not, the former version comes bac
 `restore` is that way back alone, run by hand: after a failure, or later. Exit code 0 when the new
 version, or with `restore` the former one, is there and works, else 1.
 
-It runs detached from Spine, which it stops, and tells in updates/state.json how far it is: a status
-("running", then "updated", "restored", "aborted" before anything was changed, or "failed" when the
-way back did not work either) and the step. While it runs it holds the lock updates/helper.lock, so
-there is never a second one, and a "running" without a holder (helper_runs) is a helper that died.
-All else is in logs/update.log.
+It runs detached from Spine, which it stops. updates/state.json tells how far it is: a status
+("running", then "updated", "restored", "aborted" with nothing changed, or "failed" when the way back
+did not work either) and the step. Its lock, updates/helper.lock, keeps a second one away and shows
+when one has died. All else is in logs/update.log.
 
 Spine copies this file and update_data.py beside the download, and both lie in each backup, so they
 import nothing but the standard library and nothing of Spine, which they replace."""
@@ -23,8 +22,8 @@ import os
 import shlex
 import subprocess
 import sys
-import tempfile
 import time
+import webbrowser
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
@@ -57,8 +56,6 @@ else:
     def _unlock(fd: int) -> None:
         fcntl.flock(fd, fcntl.LOCK_UN)
 
-
-
 WAIT = 60.0             # seconds the installed Spine has to answer
 # Seconds between quitting Spine and the companions on the way back: a Spine that has just started
 # starts them in the background, and one may come up only after it was asked to quit.
@@ -77,7 +74,7 @@ NEW, STATE, LOCK = "new", "state.json", "helper.lock"
 # `install`, `check` and `reinstall`, an installer starts Spine itself.
 UNTOUCHED = ("quit", "backup")
 SAVING = (*UNTOUCHED, "restore")
-RESTORE_TEXT = "RESTORE.txt"
+RESTORE_PAGE = "RESTORE.html"     # the page of the update (web.release), in new/ and the backup
 TITLES = {"spine": "Spine", "thalamus": "Thalamus", "colliculus": "Colliculus"}
 
 
@@ -151,7 +148,7 @@ def _update(updates: Path, plan: dict) -> int:
         _quit_apps(run)
         run.step("backup")
         back_up(plan, backup)
-        _write_restore_text(backup, plan)
+        (backup / RESTORE_PAGE).write_bytes((updates / NEW / RESTORE_PAGE).read_bytes())
         # On the disk before anything changes: after a power cut it is what Spine shows.
         run.step("install", restore=restore_command(backup))
     except Exception as exc:
@@ -183,10 +180,9 @@ def restore(folder: Path) -> int:
         updates, builds = Path(manifest["updates"]), manifest["from"]
         with _only_one(updates):
             run = Run(updates, manifest, by_hand=True)
-            run.log(f"Bringing back the version {_builds(builds)} with its data, from {folder}.")
-            run.log("Everything that was added or changed in Spine, Thalamus and Colliculus since "
-                    "this backup was made is replaced.")
-            run.log(f"The installer takes some minutes; what it says is in {run.log_path}.")
+            run.log(f"Bringing back the version {builds['spine']} with its data, from {folder}.")
+            run.log("Everything that was added or changed in the three apps since is replaced. "
+                    f"This takes some minutes; what the installer says is in {run.log_path}.")
             return 0 if _bring_back(run, folder, builds, None) else 1
     except (OSError, ValueError, KeyError, TypeError, StepFailed) as exc:
         _say(f"Nothing was changed. {_text(exc)}")
@@ -214,6 +210,8 @@ def _bring_back(run: Run, folder: Path, builds: dict, error: str | None) -> bool
         run.end("failed", error=f"{error} {why}" if error else why, restore=command)
         if not isinstance(exc, UndoFailed):     # no app on data that are half one, half the other
             _start_spine(run)
+        if error and not _comes_up(run):        # by hand the terminal says it
+            webbrowser.open((folder / RESTORE_PAGE).as_uri())
         return False
     run.log("The former version is back and runs.")
     run.end("restored", error=error)
@@ -223,10 +221,14 @@ def _bring_back(run: Run, folder: Path, builds: dict, error: str | None) -> bool
 
 
 def _start_spine(run: Run) -> None:
-    """Its pages say what happened."""
-    spine = run.programs["spine"]
-    if os.path.exists(spine) and not _answers(run):
-        run.start(spine)
+    """Detached, unless it runs. Its pages say what happened."""
+    if _answers(run):
+        return
+    apart = ({"start_new_session": True} if os.name != "nt" else {"creationflags":
+             subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP})
+    with suppress(OSError):                     # the failed install may have removed it
+        subprocess.Popen([run.programs["spine"]], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **apart)
 
 
 # --- the steps ---
@@ -246,7 +248,7 @@ def _quit(run: Run, app: str, program: str, restoring: bool) -> None:
     title = TITLES[app]
     run.log(f"Stopping {title}.")
     try:
-        code = run.call(_command(app, program, "--quit"), timeout=QUIT_WAIT)
+        code = run.call(_command(app, program, "--quit"), timeout=QUIT_WAIT).returncode
         why = f"exit code {code}"
     except subprocess.TimeoutExpired:
         code, why = NOT_STOPPED, f"no answer within {QUIT_WAIT:g} seconds"
@@ -266,7 +268,7 @@ def _quit(run: Run, app: str, program: str, restoring: bool) -> None:
 def _install(run: Run, folder: Path) -> None:
     """Without a limit of time: to end an installer in the middle would be worse than to wait."""
     run.log(f"Running the installer in {folder}.")
-    code = run.call(installer_command(folder))
+    code = run.call(installer_command(folder)).returncode
     if code != 0:
         raise StepFailed(f"The installer failed (exit code {code}).")
 
@@ -274,38 +276,39 @@ def _install(run: Run, folder: Path) -> None:
 def _check(run: Run, builds: dict) -> None:
     """Spine, which the installer started, answers, and each app runs and has its build."""
     run.log("Waiting for Spine to answer.")
-    end = time.monotonic() + run.wait
-    while not _answers(run):
-        if time.monotonic() >= end:
-            raise StepFailed(f"Spine did not answer within {run.wait:g} seconds.")
-        time.sleep(POLL)
+    if not _comes_up(run):
+        raise StepFailed(f"Spine did not answer within {run.wait:g} seconds.")
     for app, program in run.programs.items():
         build = _installed_build(run, app, program)
         if build != builds[app]:
             raise StepFailed(f"{TITLES[app]} has the build {build}, not {builds[app]}.")
 
 
+def _comes_up(run: Run) -> bool:
+    end = time.monotonic() + run.wait
+    while not _answers(run):
+        if time.monotonic() >= end:
+            return False
+        time.sleep(POLL)
+    return True
+
+
 def _answers(run: Run) -> bool:
     """Whether Spine answers. `--url` prints the key, so its output goes nowhere."""
     try:
         return run.call(_command("spine", run.programs["spine"], "--url"), timeout=CALL_WAIT,
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 
 
 def _installed_build(run: Run, app: str, program: str) -> str | None:
-    # A file, not a pipe: on Windows a pipe stays open while a child of an ended program lives.
-    with tempfile.TemporaryFile() as out:
-        try:
-            code = run.call(_command(app, program, "--backup-list"), stdout=out, timeout=LIST_WAIT)
-            out.seek(0)
-            if code == 0:
-                return json.loads(out.read())["build"]
-            why = f"exit code {code}"
-        except (OSError, subprocess.TimeoutExpired, ValueError, KeyError) as exc:
-            why = _text(exc)
-    raise StepFailed(f"{TITLES[app]} does not run ({why}).")
+    try:
+        done = run.call(_command(app, program, "--backup-list"), stdout=subprocess.PIPE,
+                        timeout=LIST_WAIT)
+        return json.loads(done.stdout)["build"]
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError) as exc:
+        raise StepFailed(f"{TITLES[app]} does not run ({_text(exc)}).") from exc
 
 
 def _command(app: str, program: str, option: str) -> list[str]:
@@ -339,16 +342,6 @@ def restore_command(folder: Path) -> list[str]:
 def shown(command: list[str]) -> str:
     """`command` as the user types it: in a Terminal, on Windows in a Command Prompt."""
     return subprocess.list2cmdline(command) if os.name == "nt" else shlex.join(command)
-
-
-def _write_restore_text(folder: Path, plan: dict) -> None:
-    (folder / RESTORE_TEXT).write_text(
-        f"To bring the version {_builds(plan['from'])} back with its data, run this in a terminal:"
-        f"\n\n{shown(restore_command(folder))}\n", encoding="utf-8")
-
-
-def _builds(builds: dict) -> str:
-    return ", ".join(dict.fromkeys(map(str, builds.values())))
 
 
 # --- the run ---
@@ -405,31 +398,13 @@ class Run:
         self.discard(self.updates / NEW)
         self.tell(status, error=error, restore=restore)
 
-    def call(self, argv: list[str], *, stdout: object = None, stderr: object = None,
-             timeout: float | None = None) -> int:
-        """The exit code of a program. What it prints goes to the log as it comes, unless the caller
-        takes it."""
+    def call(self, argv: list[str], *, stdout: int | None = None, stderr: int | None = None,
+             timeout: float | None = None) -> subprocess.CompletedProcess:
+        """Run a program. What it prints goes to the log as it comes, unless the caller takes it."""
         log = subprocess.DEVNULL if self._log is None else self._log
         return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=stdout or log,
                               stderr=stderr or log, timeout=timeout, check=False,
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
-
-    def start(self, program: str) -> None:
-        """Start an app that outlives this helper."""
-        self.log(f"Starting {program}.")
-        quiet = dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.DEVNULL)
-        try:
-            if os.name != "nt":
-                subprocess.Popen([program], start_new_session=True, **quiet)
-                return
-            flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
-            try:
-                subprocess.Popen([program], **quiet,
-                                 creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB)
-            except OSError:                     # a job that lets nobody go
-                subprocess.Popen([program], creationflags=flags, **quiet)
-        except OSError as exc:
-            self.log(f"Could not start {program}: {_text(exc)}")
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
     def discard(self, path: Path) -> None:
         """Remove a folder that is no longer needed; one that stays is no failure."""
@@ -445,11 +420,7 @@ def _say(text: str) -> None:
 
 
 def _text(exc: BaseException) -> str:
-    if isinstance(exc, StepFailed):
-        return str(exc)
-    if isinstance(exc, OSError) and exc.strerror:
-        return f"{exc.strerror} ({exc.filename})" if exc.filename else exc.strerror
-    return f"{type(exc).__name__}: {exc}"
+    return str(exc) if isinstance(exc, (StepFailed, OSError)) else f"{type(exc).__name__}: {exc}"
 
 
 if __name__ == "__main__":

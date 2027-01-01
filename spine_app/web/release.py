@@ -1,6 +1,6 @@
 """What the pages say of a newer Dr.Thimble (spine_app.release_check) and of the update to it
-(spine_app.update_prepare): the card at the end of the overview, the page that shows the update's
-steps, and what the card "New versions" of the settings shows (settings/data.py).
+(spine_app.update_prepare): the card on the overview, the page of the update, and what the card "New
+versions" of the settings shows (settings/data.py).
 
 The overview shows what is known at once; when a check is due, htmx then asks GET /release, which
 waits for it, so the page itself never waits for GitHub. A check that fails says so in the settings
@@ -8,9 +8,9 @@ only. Nothing is asked when Spine is not installed from a published Dr.Thimble (
 and nothing by itself while [app] update_check is off. What became of an update is told in any case
 (update_result), until the user has seen it (POST /release/seen).
 
-POST /release/update starts an update and leads to GET /release/progress, which asks GET
-/release/step every second. Once the helper is started it is about to stop Spine: from then on
-app.js waits until a Spine answers again."""
+GET /release/update is the page of an update, with the button that starts it (POST) and then its
+state, which app.js asks GET /health for (update_status), as the update stops Spine and starts a new
+one. The same page is saved into the backup as RESTORE.html."""
 from __future__ import annotations
 
 import os
@@ -21,12 +21,11 @@ import flask
 
 from spine_app.actions import Busy
 from spine_app.app_table import read_app_settings
-from spine_app.companions import COMPANIONS, switched_on
 from spine_app.i18n import text_key
 from spine_app.release_check import (CheckState, Release, due, is_published, newer, read_state,
                                      refresh)
 from spine_app.update_data import MANIFEST
-from spine_app.update_helper import RESTORE_TEXT, STATE, backup_folder, shown
+from spine_app.update_helper import RESTORE_PAGE, backup_folder, restore_command, shown
 from spine_app.update_prepare import LOG_NAME, can_update, clear_result, read_result
 from spine_app.version import installed_version, split_version
 from spine_app.web.run_panel import busy_code
@@ -35,11 +34,7 @@ from spine_app.web.state import app_state
 LOG_LINES = 20                      # of the helper's log, below an update that did not work
 _LOG_BYTES = 64 * 1024              # read from its end for them
 
-# The sentences of the steps (Update.step) and of why an update did not begin (PrepareError.code).
-STEP_TEXTS = {"check": text_key("release.steps.check"),
-              "download": text_key("release.steps.download"),
-              "unpack": text_key("release.steps.unpack"),
-              "helper": text_key("release.steps.helper")}
+# Why an update did not begin (PrepareError.code).
 ERRORS = {"download": text_key("release.errors.download"),
           "tools": text_key("release.errors.tools"),
           "checksum": text_key("release.errors.checksum"),
@@ -66,64 +61,66 @@ def check_enabled() -> bool:
     return settings.error is None and settings.update_check
 
 
-def release_card(*, result_only: bool = False) -> dict | None:
-    """What the overview shows without asking anyone, None for no card; with `result_only` no
-    release, as the settings show it while there is no overview. The `installed` build, the
-    newer `release` (None: none known, or none to offer while an update runs or has to be mended),
-    whether Spine can update to it by itself (`can_update`) and the names of the apps that would not
-    start again after it (`stays_off`), whether a check is `due`, and the `result` of an update
+def release_card() -> dict | None:
+    """What the overview shows without asking anyone, None for no card: the `installed` build, the
+    newer `release` (None: none known, or none to offer while an update runs), whether Spine can
+    update to it by itself (`can_update`), whether a check is `due`, and the `result` of an update
     (update_result)."""
     build, result = installed_build(), update_result()
-    look = not result_only and build is not None and check_enabled()
+    look = build is not None and check_enabled()
     if result is None and not look:
         return None
-    card = {"installed": build, "release": None, "can_update": False, "stays_off": [],
-            "due": False, "result": result, "result_only": result_only}
-    if look and (result is None or result["status"] not in ("preparing", "finishing")):
+    card = {"installed": build, "release": None, "can_update": False, "due": False,
+            "result": result}
+    if look and (result is None or result["status"] != "running"):
         instance = app_state().instance
         state = read_state(instance.updates_dir)
         card["due"] = due(state, datetime.now(UTC))
         new = card["release"] = newer(state, build)
         # After "builds" the button would fail again: the card shows the way by hand.
         by_hand = result is not None and result.get("reason") == ERRORS["builds"]
-        if new is not None and not by_hand and can_update(instance, build, new):
-            card["can_update"] = True
-            on = switched_on(read_app_settings(instance.config_path))
-            card["stays_off"] = [app.title for app in COMPANIONS if app not in on]
+        card["can_update"] = (new is not None and not by_hand
+                              and can_update(instance, build, new))
     return card
 
 
+def update_status() -> str | None:
+    """How the update is, as one word: "running", "refused" (the preparation failed), or the status
+    of update_prepare.Result; None without one."""
+    update = app_state().update
+    if update.running:
+        return "running"
+    if update.error is not None:
+        return "refused"
+    result = read_result(app_state().instance.updates_dir)
+    return None if result is None else result.status
+
+
 def update_result() -> dict | None:
-    """What there is to tell of an update, None for nothing: its `status`, which is "preparing"
-    (with the sentence of its `step`), "finishing" while the helper is at work, or one of
-    update_prepare.Result; the build it was to (`new`); the `reason` (a key of ERRORS' texts) and
+    """What there is to tell of an update, None for nothing: its `status` ("running" or one of
+    update_prepare.Result); the build it was to (`new`); the `reason` (a key of ERRORS' texts) and
     what tells this result from another (`id`, for POST /release/seen; none while it runs); the
-    `error` in the words of who failed; the `command` that mends it, as the user types it; the
-    folder of its `backup` and the file there that holds the command as well (`restore_text`); the
-    path of its `log` and the last lines of that (`log_lines`)."""
+    `error` in the words of who failed; the `command` that mends it, as the user types it, and the
+    file that holds it as well (`saved`); the path of its `log` and the last lines of that
+    (`log_lines`)."""
     instance, update = app_state().instance, app_state().update
-    # `step` first: `error` is set before `step` becomes "".
-    step, error = update.step, update.error
-    if step:
-        return {"status": "preparing", "step": STEP_TEXTS[step]}
-    if error is not None:           # newer than state.json: a start forgets the one before
-        return {"status": "aborted", "reason": ERRORS[error.code], "error": error.detail,
-                "id": f"preparation-{id(error)}"}
+    # `running` first: `error` is set before it ends.
+    if update.running:
+        return {"status": "running"}
+    if update.error is not None:    # newer than state.json: a start forgets the one before
+        return {"status": "aborted", "reason": ERRORS[update.error.code],
+                "error": update.error.detail, "id": f"preparation-{id(update.error)}"}
     result = read_result(instance.updates_dir)
     if result is None:
         return None
     if result.status == "running":
-        return {"status": "finishing"}
-    told = {"status": result.status, "new": result.new or "–",
-            "id": result.at.isoformat() if result.at else ""}
-    if result.status == "updated":
-        return told
-    log = instance.logs_dir / LOG_NAME
-    told |= {"error": result.error, "log": log, "log_lines": _last_lines(log)}
-    if result.restore:
-        told["backup"] = Path(result.restore[-1])
-        told["restore_text"] = told["backup"] / RESTORE_TEXT
-        told["command"] = shown(result.restore)
+        return {"status": "running"}
+    told = {"status": result.status, "new": result.new or "–", "id": result.at.isoformat()}
+    if result.status != "updated":
+        log = instance.logs_dir / LOG_NAME
+        told |= {"error": result.error, "log": log, "log_lines": _last_lines(log)}
+    if result.status in ("failed", "interrupted"):
+        told |= {"command": shown(result.restore), "saved": Path(result.restore[-1], RESTORE_PAGE)}
     return told
 
 
@@ -161,9 +158,9 @@ def check_now() -> CheckState:
 
 @bp.get("/release")
 def card():
-    """The card after a check, made when one is due; empty when there is nothing to tell. With
-    ?only=result that of the settings. Always 200, as htmx takes no other answer in."""
-    shown_card = release_card(result_only=flask.request.args.get("only") == "result")
+    """The card after a check, made when one is due; empty when there is nothing to tell. Always
+    200, as htmx takes no other answer in."""
+    shown_card = release_card()
     if shown_card is not None and shown_card["due"]:
         refresh(app_state().instance.updates_dir)
         shown_card = release_card()
@@ -172,48 +169,37 @@ def card():
     return _not_kept(flask.render_template("_release.html", release_card=shown_card))
 
 
+@bp.get("/release/update")
+def update_page():
+    """The page of the update that runs or can be started; the overview without either."""
+    update = app_state().update
+    if update.running:
+        return _not_kept(_render(update.release, update.backup, running=True))
+    new = _offered()
+    if new is None:
+        return flask.redirect(_overview(), code=303)
+    error = update.error
+    return _not_kept(_render(new, _backup(new), error=error and error.detail,
+                             reason=error and ERRORS[error.code]))
+
+
 @bp.post("/release/update")
 def start_update():
-    """Start the update the card offers; to its page, also when it runs already."""
-    state = app_state()
-    if state.update.step:
-        return _to_progress()
-    new = _offered()
-    if new is None:                     # a card from before: the overview shows what holds now
-        return flask.redirect(_overview(), code=303)
-    try:
-        state.update.start(new, backup_folder(state.instance.updates_dir, new.build))
-    except Busy as exc:
-        if state.update.step:           # two clicks at once
-            return _to_progress()
-        return flask.redirect(flask.url_for("overview.page", error=busy_code(exc)), code=303)
-    return _to_progress()
-
-
-@bp.get("/release/progress")
-def progress():
-    """The page of the running update; the overview without one, which tells what became of it."""
-    running = app_state().update.step
-    if not running:
-        return flask.redirect(_overview(), code=303)
-    instance = app_state().instance
-    return _not_kept(flask.render_template(
-        "release_update.html", **_step_context(running), log=instance.logs_dir / LOG_NAME,
-        state_file=instance.updates_dir / STATE,
-        restore_text=instance.updates_dir))
-
-
-@bp.get("/release/step")
-def step():
-    """The running step, asked by htmx every second and by app.js while it waits. Without one the
-    update is over, before the helper stopped Spine, or this is the Spine after it: HX-Redirect then
-    says where to go."""
-    running = app_state().update.step
-    if not running:
-        response = _not_kept("")
-        response.headers["HX-Redirect"] = _overview()
-        return response
-    return _not_kept(flask.render_template("_release_step.html", **_step_context(running)))
+    """Start the update; to its page, also when it runs already."""
+    update, new = app_state().update, _offered()
+    if not update.running:
+        if new is None:                 # a page from before: the overview shows what holds now
+            return flask.redirect(_overview(), code=303)
+        backup = _backup(new)
+        static = Path(flask.current_app.static_folder)
+        css = "".join((static / name).read_text(encoding="utf-8") for name in ("base.css", "app.css"))
+        try:
+            update.start(new, backup, _render(new, backup, css=css))
+        except Busy as exc:
+            if not update.running:      # else two clicks at once
+                return flask.redirect(flask.url_for("overview.page", error=busy_code(exc)),
+                                      code=303)
+    return flask.redirect(flask.url_for("release.update_page"), code=303)
 
 
 @bp.post("/release/seen")
@@ -235,16 +221,18 @@ def _offered() -> Release | None:
     return new if new is not None and can_update(instance, build, new) else None
 
 
-def _step_context(step: str) -> dict:
-    return {"step": STEP_TEXTS[step], "waits": step == "helper", "home": _overview()}
+def _backup(new: Release) -> Path:
+    return backup_folder(app_state().instance.updates_dir.absolute(), new.build)
+
+
+def _render(new: Release, backup: Path, **more: object) -> str:
+    return flask.render_template("release_update.html", new=new, installed=installed_build(),
+                                 command=shown(restore_command(backup)),
+                                 saved=backup / RESTORE_PAGE, **more)
 
 
 def _overview() -> str:
     return flask.url_for("overview.page", _anchor="release")
-
-
-def _to_progress() -> flask.Response:
-    return flask.redirect(flask.url_for("release.progress"), code=303)
 
 
 def _not_kept(body: str) -> flask.Response:

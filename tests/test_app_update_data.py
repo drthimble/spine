@@ -225,12 +225,12 @@ def test_without_the_kept_installer_there_is_no_backup(tmp_path, plan):
         back_up(plan, tmp_path / "backup")
 
 
-def test_a_full_disk_leaves_no_half_backup(tmp_path, data, plan, monkeypatch):
+def test_a_full_disk_stops_the_backup(tmp_path, data, plan, monkeypatch):
     before = snapshot(data)
     monkeypatch.setattr(update_data, "_copy", full_disk_at(3))
     with pytest.raises(StepFailed, match=os.strerror(errno.ENOSPC)):
         back_up(plan, tmp_path / "backup")
-    assert not (tmp_path / "backup").exists()
+    assert not (tmp_path / "backup" / "manifest.json").exists()
     assert snapshot(data) == before
 
 

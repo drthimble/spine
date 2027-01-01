@@ -1,22 +1,49 @@
 {% extends "base.html" %}
-{% block title %}{{ t("release.result_title") }}{% endblock %}
-{# The page of a running update. It outlives Spine, which the update stops, so it has no sidebar,
-   whose links would lead nowhere, and all it may ever show is in it from the start: app.js unhides
-   the block data-update-stuck when the waiting takes too long. That block can name no command:
-   there is none before the backup is made, and then Spine is gone. It names the files that tell.
-   The bar stands outside the step, which is replaced every second: it would begin anew each time. #}
+{% from "_ui.html" import note, copy_button %}
+{% block title %}{{ t("release.update") }}{% endblock %}
+{# The page of an update (web.release.update_page): what will happen and what to do when it fails,
+   with the button that starts it, then with its state, which app.js asks for and shows
+   (data-update). It outlives Spine, which the update stops, so it has no sidebar, whose links would
+   lead nowhere, and all it may ever show is in it from the start. The same page, with `css` in it
+   and without button and state, lies as RESTORE.html in the backup. #}
+{% block icon %}{% if not css %}{{ super() }}{% endif %}{% endblock %}
+{% block style %}{% if css %}<style>{{ css|safe }}</style>{% else %}{{ super() }}{% endif %}{% endblock %}
+{% block script %}{% if not css %}{{ super() }}{% endif %}{% endblock %}
 {% block page %}
 <main class="notice update">
-  <h2>{{ t("release.result_title") }}</h2>
-  <p>{{ t("release.waiting") }}</p>
-  <p>{{ t("release.new_tab") }}</p>
-  <progress aria-label="{{ t('release.result_title') }}"></progress>
-  {% include "_release_step.html" %}
-  <div class="note warn" data-note="warn" data-update-stuck role="alert" hidden>
-    <p>{{ t("release.stuck") }}<br><code>{{ log }}</code></p>
-    <p>{{ t("release.stuck_restore") }}<br><code>{{ restore_text }}</code></p>
-    <p>{{ t("release.replaces") }}</p>
-    <p>{{ t("release.stuck_state") }}<br><code>{{ state_file }}</code></p>
+  <h2>{{ t("release.update") }}</h2>
+  <p>{{ t("release.builds", new=new.build, installed=installed) }}</p>
+  {% if css %}
+  {% elif running %}
+  <div data-update="{{ url_for('session.health') }}" aria-live="polite">
+    <div data-update-on="running"><p>{{ t("release.running") }}</p><progress aria-label="{{ t('release.result_title') }}"></progress></div>
+    <div data-update-on="updated" hidden>{% call note("ok", t("release.done")) %}<p><a href="{{ url_for('overview.page') }}">{{ t("release.open_spine") }}</a></p>{% endcall %}</div>
+    <div data-update-on="restored" hidden>{{ note("warn", t("release.restored")) }}</div>
+    <div data-update-on="aborted" hidden>{{ note("warn", t("release.aborted")) }}</div>
+    <div data-update-on="failed interrupted" hidden>{{ note("warn", t("release.run_command")) }}</div>
   </div>
+  {% else %}
+  {% if error %}
+  {% call note("warn", t("release.aborted")) %}<p>{{ t(reason) }}</p><p>{{ error }}</p>{% endcall %}
+  {% endif %}
+  {% set busy = page_run().running %}
+  <form method="post" action="{{ url_for('release.start_update') }}"><button class="btn primary" type="submit"{% if busy %} disabled title="{{ t('overview.update_locked.running') }}"{% endif %}>{{ t("release.start") }}</button></form>
+  {% endif %}
+  <h3>{{ t("release.news") }}</h3>
+  {% if new.notes %}<p class="list">{{ new.notes }}</p>{% endif %}
+  <p><a href="{{ new.url }}" target="_blank" rel="noreferrer">{{ t("release.changes") }}</a></p>
+  <h3>{{ t("release.steps.title") }}</h3>
+  <ol>
+    <li>{{ t("release.steps.download") }}</li>
+    <li>{{ t("release.steps.backup") }}</li>
+    <li>{{ t("release.steps.install") }}</li>
+    <li>{{ t("release.steps.check") }}</li>
+  </ol>
+  <p>{{ t("release.keep_open") }}</p>
+  <h3>{{ t("release.fails") }}</h3>
+  <p>{{ t("release.fails_text") }}</p>
+  <p><code id="restore-command">{{ command }}</code>{% if not css %} {{ copy_button("restore-command") }}{% endif %}</p>
+  <p>{{ t("release.replaces") }}</p>
+  {% if not css %}<p>{{ t("release.also_in_html", path=saved) }}</p>{% endif %}
 </main>
 {% endblock %}

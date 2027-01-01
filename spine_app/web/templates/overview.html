@@ -6,7 +6,9 @@
 {% set nav = "overview" %}
 {% block head %}
 {# To the card at the end: an update to tell of, unless it worked, or a newer version. #}
-{% set jump = [] if not release_card
+{# A failed update that asks for a command stands above all else. #}
+{% set on_top = release_card and release_card.result and release_card.result.command %}
+{% set jump = [] if not release_card or on_top
               else [(t("release.jump_result"), "#release")] if release_card.result and release_card.result.status != "updated"
               else [(t("release.jump"), "#release")] if release_card.release else [] %}
 {% call page_head(t("overview.title"), crumbs=[(day|long_date, none)] + jump) %}
@@ -15,6 +17,7 @@
 {% endcall %}
 {% endblock %}
 {% block main %}
+{% if release_card and release_card.result and release_card.result.command %}{% include "_release.html" %}{% endif %}
 {# A spine.toml the core rejects, or one without a source, never gets here: / sends it to the
    settings. An [app] table the app cannot use does: its form is in the settings. #}
 {% if settings_error %}
@@ -215,5 +218,5 @@
   {% endcall %}
   {% endif %}
 </div>
-{% include "_release.html" %}
+{% if not (release_card and release_card.result and release_card.result.command) %}{% include "_release.html" %}{% endif %}
 {% endblock %}

@@ -154,12 +154,12 @@ class World:
         return io.BytesIO(self.content)
 
     def start(self, release=None):
-        self.update.start(release or self.release, self.updates / "backup-x")
+        self.update.start(release or self.release, self.updates / "backup-x", "<p>help</p>")
 
     def fails(self, release=None):
         """The error the preparation ends with: nothing started, nothing left, no hold."""
         self.start(release)
-        wait_until(lambda: self.update.step == "")
+        wait_until(lambda: not self.update.running)
         wait_until(self.free)
         assert self.helper.calls == [] and not (self.updates / "new").exists()
         assert self.update.error is not None
@@ -168,7 +168,7 @@ class World:
     def started(self, release=None):
         """The command that started the helper."""
         self.start(release)
-        wait_until(lambda: self.helper.calls or self.update.step == "")
+        wait_until(lambda: self.helper.calls or not self.update.running)
         assert self.update.error is None
         return self.helper.calls[0]
 
@@ -189,7 +189,7 @@ def world(tmp_path, monkeypatch):
     yield world
     world.helper.ended.set()
     world.runner.shutdown()
-    wait_until(lambda: world.update.step == "")
+    wait_until(lambda: not world.update.running)
 
 
 # --- ready ------------------------------------------------------------------------------------
@@ -210,12 +210,13 @@ def test_everything_is_ready_before_the_helper_starts(world):
         "updates": str(world.updates), "backup": str(world.updates / "backup-x"),
         "installer": str(new / TOP),
         "lists": {"thalamus": world.lists["thalamus"], "colliculus": world.lists["colli"]}}
+    assert (new / "RESTORE.html").read_text(encoding="utf-8") == "<p>help</p>"
     for name in HELPERS:
         source = Path(update_data.__file__).with_name(name)
         assert (new / name).read_bytes() == source.read_bytes()
     assert {path.name: path.read_bytes() for path in (new / TOP).iterdir()} == package()
     assert not (world.updates / "backup-x").exists()
-    assert world.update.step == "helper"
+    assert world.update.running
     [request] = world.requests
     assert request.full_url == world.release.zip_url
 
@@ -427,7 +428,7 @@ def test_a_run_and_an_update_exclude_each_other(world):
     job = world.runner.start("a run", lambda job: go.wait() and None)
     with pytest.raises(Busy) as refused:
         world.start()
-    assert not isinstance(refused.value, Held) and world.update.step == ""
+    assert not isinstance(refused.value, Held) and not world.update.running
     go.set()
     job.wait()
 
@@ -445,14 +446,14 @@ def test_a_second_start_is_refused(world):
     world.started()
     with pytest.raises(Held):
         world.start()
-    assert world.update.step == "helper" and len(world.helper.calls) == 1
+    assert world.update.running and len(world.helper.calls) == 1
 
 
 def test_an_update_beside_a_helper_is_refused(world):
     (world.updates / "new").mkdir()
     with _only_one(world.updates), pytest.raises(Held):
         world.start()
-    assert (world.updates / "new").exists() and world.free() and world.update.step == ""
+    assert (world.updates / "new").exists() and world.free() and not world.update.running
 
 
 # --- how it ends ------------------------------------------------------------------------------
@@ -463,7 +464,7 @@ def test_the_hold_ends_when_the_helper_gives_up(world):
     world.write_state(status="aborted", step="quit", error="Thalamus did not stop.")
     world.helper.ended.set()
     wait_until(world.free)
-    assert (world.update.step, world.update.error) == ("", None)
+    assert (world.update.running, world.update.error) == (False, None)
     assert read_result(world.updates).status == "aborted"
     assert not (world.updates / "new").exists()
 
@@ -501,16 +502,14 @@ def test_a_helper_that_cannot_start_is_an_error(world):
     assert error.code == "write" and "Permission denied" in error.detail
 
 
-@pytest.mark.parametrize(("name", "code"), [
-    ("_check_space", "list"), ("_download", "download")])
-def test_what_nobody_foresaw_is_an_error_too(world, monkeypatch, caplog, name, code):
+def test_what_nobody_foresaw_is_an_error_too(world, monkeypatch, caplog):
     def broken(*args):
         raise RuntimeError("a bug")
 
-    monkeypatch.setattr(update_prepare, name, broken)
+    monkeypatch.setattr(update_prepare, "_check_space", broken)
     with caplog.at_level(logging.ERROR):
         error = world.fails()
-    assert (error.code, error.detail) == (code, "RuntimeError: a bug")
+    assert (error.code, error.detail) == ("write", "RuntimeError: a bug")
     assert "Traceback" in caplog.text
 
 
@@ -550,12 +549,12 @@ def test_the_helper_understands_what_was_prepared(tmp_path, monkeypatch, fault):
     runner = Runner(instance.config_path, instance.logs_dir)
     update = Update(instance, runner, urlopen=lambda request, timeout: io.BytesIO(content))
     backup = instance.updates_dir / f"backup-{NEW}"
-    update.start(release_of(content), backup)
-    wait_until(lambda: update.step == "", timeout=90)
+    update.start(release_of(content), backup, "<p>help</p>")
+    wait_until(lambda: not update.running, timeout=90)
     assert update.error is None
     result = read_result(instance.updates_dir)
     assert (result.status, result.new) == ("restored" if fault else "updated", NEW)
-    assert backup.exists() is not bool(fault)
+    assert (backup / "RESTORE.html").exists() is not bool(fault)
     assert not (instance.updates_dir / "new").exists()
     assert (root / "colliculus.build").read_text(encoding="utf-8") == (OLD if fault else NEW)
 
@@ -626,7 +625,3 @@ def test_can_update(world, tmp_path, change):
     with held:
         assert can_update(instance, OLD, release) is (change not in ("instance", "checksum", "installer", "helper"))
     assert world.helper.calls == []
-
-
-def test_an_error_has_a_known_code():
-    assert set(update_prepare.STEPS.values()) <= set(update_prepare.CODES)

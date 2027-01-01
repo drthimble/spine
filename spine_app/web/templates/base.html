@@ -4,7 +4,7 @@
    every page with the sidebar; while the job runs, the live region after it tells a screen
    reader the job's state when the poll changes it, app.js: it starts with the state the page
    shows) and the page (block main). A page without the sidebar (the refused request, the locked
-   page, the goodbye) replaces block page and loads no script (block script); that of a running
+   page, the goodbye) replaces block page and loads no script (block script); that of an
    update (release_update.html) replaces block page too, but needs the scripts. #}
 {% from "_ui.html" import note %}
 {% from "_run.html" import run_panel, run_state %}
@@ -22,8 +22,8 @@
    .ico, the day icon, for browsers without SVG favicons (sizes="32x32", not "any": with "any"
    Chrome takes the .ico over the SVG). icon/build_app_icons.py makes both; the
    day icon spine-day.svg comes from icon/spine_day.py. #}
-<link rel="icon" href="{{ url_for('static', filename='spine.ico') }}" sizes="32x32">
-<link rel="icon" href="{{ url_for('static', filename='spine-favicon.svg') }}" type="image/svg+xml">
+{% block icon %}<link rel="icon" href="{{ url_for('static', filename='spine.ico') }}" sizes="32x32">
+<link rel="icon" href="{{ url_for('static', filename='spine-favicon.svg') }}" type="image/svg+xml">{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ url_for('static', filename='base.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">{% endblock %}
 {% block script %}<script src="{{ url_for('static', filename='htmx.min.js') }}" defer></script>

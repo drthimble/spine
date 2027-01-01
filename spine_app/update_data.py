@@ -50,25 +50,15 @@ class UndoFailed(StepFailed):
 
 def back_up(plan: dict, folder: Path) -> None:
     """Save the installer of the present version, this helper and all that the apps listed in
-    `folder`, which is not there yet. Only reads the data. StepFailed when anything cannot be saved;
-    the half-made backup is removed then, as it may have filled the disk."""
+    `folder`, which is not there yet. Only reads the data. An error when anything cannot be
+    saved; the caller removes the half-made backup then."""
     updates = Path(plan["updates"])
-    installer = updates / "installer"
     entries = _entries(plan["lists"])
     for entry in entries:
-        for ours in (updates, folder):
-            _refuse_overlap(Path(entry["path"]), ours)
+        _refuse_overlap(Path(entry["path"]), updates)
     with _private_files():
-        try:
-            folder.mkdir(parents=True)
-        except OSError as exc:
-            raise StepFailed(f"Could not make the folder {folder}: {_reason(exc)}") from exc
-        try:
-            _fill(plan, folder, installer, entries)
-        except BaseException:
-            with suppress(OSError):
-                remove(folder)
-            raise
+        folder.mkdir(parents=True)
+        _fill(plan, folder, updates / "installer", entries)
 
 
 def _entries(lists: dict) -> list[dict]:
@@ -301,8 +291,6 @@ def _copy(source: Path, target: Path, apart: list[Path]) -> None:
         out = set()
         for name in names:
             path = Path(folder, name)
-            if os.path.isjunction(path):        # copytree would copy what it points to
-                raise StepFailed(f"{path} is a junction, which cannot be saved")
             mode = path.lstat().st_mode
             if stat.S_ISSOCK(mode) or stat.S_ISFIFO(mode) or path in apart:
                 out.add(name)
@@ -339,11 +327,7 @@ def _sizes(path: Path) -> dict[str, int]:
 def remove(path: Path) -> None:
     """Remove a file, a link or a folder, if it is there, also one that may not be written."""
     if path.is_dir(follow_symlinks=False) and not os.path.isjunction(path):
-        try:
-            shutil.rmtree(path)
-        except PermissionError:
-            _make_writable(path)
-            retry(shutil.rmtree, path)
+        shutil.rmtree(path, onexc=_make_writable)
     else:
         retry(_unlink, path)
 
@@ -357,16 +341,13 @@ def _unlink(path: Path) -> None:
         path.unlink(missing_ok=True)
 
 
-def _make_writable(folder: Path) -> None:
-    """What rmtree needs: folders that may be written, on Windows files too. Not elsewhere, where
-    a file may be a hard link to one that stays."""
-    folder.chmod(0o700)
-    for top, folders, files in os.walk(folder):
-        for name in folders + files:
-            path = Path(top, name)
-            if (name in folders or os.name == "nt") and not path.is_symlink() \
-                    and not os.path.isjunction(path):
-                path.chmod(0o700)
+def _make_writable(action: Callable, path: str, exc: BaseException) -> None:
+    """What rmtree could not remove: on Windows a read-only file, else what lies in a folder that
+    may not be written. The mode of a file there stays: it may be a hard link to one that stays."""
+    if not isinstance(exc, PermissionError):
+        raise exc
+    os.chmod(path if os.name == "nt" else os.path.dirname(path), 0o700)
+    retry(action, Path(path))
 
 
 def retry(action: Callable[..., object], *args: Path) -> None:

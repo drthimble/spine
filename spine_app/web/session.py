@@ -7,6 +7,7 @@ from __future__ import annotations
 import flask
 
 from spine_app.instance import HEALTH_NONCE, health_proof
+from spine_app.web.release import update_status
 from spine_app.web.security import matches
 from spine_app.web.state import app_state
 
@@ -35,6 +36,10 @@ def health():
     # the secret itself), so the launcher hands the start URL only to this app.
     state = app_state()
     answer = {"app": "spine-app", "instance": state.instance.instance_id}
+    # For the page of an update, which the Spine it has started does not know yet (no cookie).
+    status = update_status()
+    if status is not None:
+        answer["update"] = status
     nonce = flask.request.args.get("nonce", "")
     if HEALTH_NONCE.fullmatch(nonce):
         answer["proof"] = health_proof(state.secret, nonce)

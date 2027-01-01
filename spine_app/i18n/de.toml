@@ -386,42 +386,36 @@ how = "Lade das Zip herunter, entpacke es und starte den Installer wie beim erst
 open = "Änderungen und Download ↗"
 changes = "Alle Änderungen ↗"
 update = "Dr.Thimble aktualisieren"
-effect = "Beendet kurz alle drei Apps. Deine Daten werden vorher gesichert."
-both = "{first} und {second}"
-# Was aus einem Update wurde oder wie weit es ist; {path} eine Datei oder ein Ordner.
+# Die Seite eines Updates (release_update.html) und was daraus wurde; {path} eine Datei.
 result_title = "Update von Dr.Thimble"
-watch = "Fortschritt zeigen"
-waiting = "Dr.Thimble wird aktualisiert. Lass diese Seite offen; Spine öffnet sich von selbst wieder."
-new_tab = "Hat sich Spine in einem neuen Tab geöffnet, kannst du diese Seite schließen."
-finishing = "Das Update wird noch geprüft …"
+news = "Was neu ist"
+keep_open = "Lass diese Seite offen. Das Update braucht die ganze Zeit eine Netzwerkverbindung. Bricht sie ab und kommt die alte Version nicht von selbst zurück, führe den Befehl unten aus, sobald das Netz wieder da ist."
+fails = "Wenn das Update scheitert"
+fails_text = "Meist kommt die alte Version von selbst zurück. Sonst führe diesen Befehl im Terminal aus (Windows: Eingabeaufforderung):"
+replaces = "Er ersetzt alles, was seit der Sicherung dazugekommen ist."
+also_in_html = "Der Befehl steht auch in <code>{path}</code>."
+start = "Update starten"
+running = "Das Update läuft. Lass diese Seite offen."
+running_short = "Das Update läuft …"
+done = "Fertig. Dr.Thimble ist aktualisiert."
+open_spine = "Spine öffnen"
+run_command = "Das Update hat nicht geklappt. Hol die alte Version mit dem Befehl unten zurück."
 updated = "Aktualisiert auf {new}."
-restored = "Das Update hat nicht geklappt. Die alte Version ist wieder da, mit deinen Daten wie zuvor."
+restored = "Das Update hat nicht geklappt. Die alte Version ist wieder da, mit deinen Daten wie zuvor. Du musst nichts tun."
 restored_by_hand = "Die alte Version ist wieder da, mit den Daten der Sicherung."
 aborted = "Das Update hat nicht begonnen. Es wurde nichts verändert."
 failed = "Das Update hat nicht geklappt, und die alte Version ließ sich nicht ganz zurückholen. Deine Sicherung ist unversehrt. Dieser Befehl versucht es noch einmal:"
-failed_file = "Das Update hat nicht geklappt, und die alte Version ließ sich nicht ganz zurückholen. Deine Sicherung ist unversehrt. Der Befehl in dieser Datei versucht es noch einmal:"
 interrupted = "Das Update wurde unterbrochen. Dieser Befehl holt die alte Version zurück:"
-interrupted_file = "Das Update wurde unterbrochen. Der Befehl in dieser Datei holt die alte Version zurück:"
-replaces = "Er ersetzt alles, was seit der Sicherung dazugekommen ist."
-backup_html = "Die Sicherung liegt in <code>{path}</code>."
 log = "Das Ende des Protokolls"
-seen_keeps_html = "Nach „OK“ findest du den Befehl in <code>{path}</code>. Das nächste geglückte Update ersetzt diese Sicherung; klicke also erst auf „OK“, wenn alles wieder in Ordnung ist."
 seen = "OK"
-# Das Warten dauert zu lange (release_update.html): Auf jeden dieser Texte folgt eine Datei.
-stuck = "Das dauert länger als gedacht. Das Protokoll sagt, warum:"
-stuck_restore = "Hat das Update schon mit dem Installieren begonnen, holt der Befehl in dieser Datei die alte Version zurück:"
-stuck_state = "Wie weit es gekommen ist, steht in dieser Datei. Steht dort bei „step“ „quit“ oder „backup“, wurde noch nichts verändert; eine große Sicherung kann länger dauern. Geht es im Protokoll nicht mehr weiter, starte den Computer neu und öffne Spine."
 
-[release.stays_off]
-one = "{names} startet danach nicht von selbst: Der Schalter in Spine ist aus."
-other = "{names} starten danach nicht von selbst: Ihre Schalter in Spine sind aus."
-
-# Was ein Update tut (web.release.STEP_TEXTS); „helper“ ist alles, was folgt, sobald Spine endet.
+# Was ein Update tut, vor dem Start erklärt.
 [release.steps]
-check = "Es wird geprüft, was gesichert werden muss …"
-download = "Die neue Version wird geladen …"
-unpack = "Die neue Version wird entpackt und geprüft …"
-helper = "Spine beendet sich jetzt. Dann werden deine Daten gesichert und die neue Version installiert; das dauert einige Minuten."
+title = "Was passiert"
+download = "Die neue Version wird heruntergeladen und geprüft."
+backup = "Alle drei Apps werden beendet und deine Daten gesichert."
+install = "Die neue Version wird installiert. Das dauert einige Minuten."
+check = "Spine startet wieder. Läuft etwas nicht, kommt die alte Version mit ihren Daten zurück."
 
 # Warum ein Update nicht begann (web.release.ERRORS); die Einzelheiten folgen.
 [release.errors]

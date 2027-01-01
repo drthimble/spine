@@ -1,66 +1,49 @@
-{# The last card of the overview, across its whole width: what became of an update (`result`,
-   web.release.update_result), then a newer Dr.Thimble with the button that updates to it, or the
-   way to do it by hand (`release_card`, web.release.release_card). Nothing without either, unless a
-   check is due: then the place for it, which htmx fills once GitHub has answered (GET /release).
-   While an update runs the card asks the same address every second. The settings show it too, the
-   result alone, while there is no overview (settings.html). What the release, the log and a
-   program say is plain text. #}
+{# The card on the overview that tells what became of an update (`result`,
+   web.release.update_result) and of a newer Dr.Thimble, with the link to the page that updates to
+   it, or the way to do it by hand (`release_card`, web.release.release_card). It is the last one; at
+   the very top when it asks for a command (overview.html). Nothing without either, unless a check is due:
+   then the place for it, which htmx fills once GitHub has answered (GET /release). While an update
+   runs the card asks the same address every second. What the release, the log and a program say is
+   plain text. #}
 {% from "_ui.html" import card, note, copy_button, more %}
 {% if release_card and (release_card.result or release_card.release or release_card.due) %}
 {% set result = release_card.result %}
 {% set new = release_card.release %}
-{% set runs = result and result.status in ("preparing", "finishing") %}
-<div id="release" class="release"{% if runs or release_card.due %} hx-get="{{ url_for('release.card', only='result' if release_card.result_only else none) }}" hx-trigger="{{ 'every 1s' if runs else 'load' }}" hx-swap="outerHTML"{% endif %}>
+{% set runs = result and result.status == "running" %}
+<div id="release" class="release"{% if runs or release_card.due %} hx-get="{{ url_for('release.card') }}" hx-trigger="{{ 'every 1s' if runs else 'load' }}" hx-swap="outerHTML"{% endif %}>
   {%- if result or new %}
   {% call card(t("release.result_title") if result else t("release.title"), card="release") %}
   {% if runs %}
-  <div class="row version">
-    <div class="grow"><div class="t">{{ t(result.step) if result.step else t("release.finishing") }}</div></div>
-    {% if result.step %}<div class="acts"><a class="btn plain" href="{{ url_for('release.progress') }}">{{ t("release.watch") }}</a></div>{% endif %}
-  </div>
+  <div class="row version"><div class="grow"><div class="t">{{ t("release.running_short") }}</div></div></div>
   {% elif result %}
   {% set heading = {"updated": t("release.updated", new=result.new), "restored": t("release.restored") if result.error else t("release.restored_by_hand"),
-                    "aborted": t("release.aborted"), 
-                    "failed": t("release.failed") if result.command else t("release.failed_file"),
-                    "interrupted": t("release.interrupted") if result.command else t("release.interrupted_file")}[result.status] %}
+                    "aborted": t("release.aborted"), "failed": t("release.failed"), "interrupted": t("release.interrupted")}[result.status] %}
   {% call note("ok" if result.status == "updated" else "warn", heading, inset=true) %}
     {% if result.command %}
     <p><code id="restore-command">{{ result.command }}</code> {{ copy_button("restore-command") }}</p>
-    {% elif result.restore_text %}
-    <p><code>{{ result.restore_text }}</code></p>
+    <p>{{ t("release.replaces") }} {{ t("release.also_in_html", path=result.saved) }}</p>
     {% endif %}
-    {% if result.restore_text %}<p>{{ t("release.replaces") }}</p>{% endif %}
     {% if result.reason %}<p>{{ t(result.reason) }}</p>{% endif %}
     {% if result.error %}<p>{{ result.error.splitlines()|join("<br>"|safe) }}</p>{% endif %}
-    {% if result.backup %}<p>{{ t("release.backup_html", path=result.backup) }}</p>{% endif %}
     {% if result.log_lines %}
     {% call more(t("release.log")) %}
       <p><code>{{ result.log }}</code></p>
       <pre>{{ result.log_lines|join("\n") }}</pre>
     {% endcall %}
     {% endif %}
-    {% if result.restore_text %}<p>{{ t("release.seen_keeps_html", path=result.restore_text) }}</p>{% endif %}
     <form method="post" action="{{ url_for('release.seen') }}"><input type="hidden" name="id" value="{{ result.id }}"><button class="btn plain" type="submit">{{ t("release.seen") }}</button></form>
   {% endcall %}
   {% endif %}
   {% if new %}
-  {% set busy = page_run().running %}
-  {% set off = release_card.stays_off %}
   <div class="row version">
     <div class="grow">
       <div class="t">{{ t("release.builds", new=new.build, installed=release_card.installed) }}</div>
       {% if new.notes %}<div class="d list">{{ new.notes }}</div>{% endif %}
-      {% if release_card.can_update %}
-      <div class="d list">{{ t("release.effect") }}</div>
-      {% if off %}<div class="d list">{{ t("release.stays_off", count=off|length, names=t("release.both", first=off[0], second=off[1]) if off|length > 1 else off[0]) }}</div>{% endif %}
-      {% else %}
-      <div class="d list">{{ t("release.how") }}</div>
-      {% endif %}
+      {% if not release_card.can_update %}<div class="d list">{{ t("release.how") }}</div>{% endif %}
     </div>
     <div class="acts">
       {% if release_card.can_update %}
-      <form method="post" action="{{ url_for('release.start_update') }}"><button class="btn primary" type="submit"{% if busy %} disabled title="{{ t('overview.update_locked.running') }}"{% endif %}>{{ t("release.update") }}</button></form>
-      <a class="btn plain" href="{{ new.url }}" target="_blank" rel="noreferrer">{{ t("release.changes") }}</a>
+      <a class="btn primary" href="{{ url_for('release.update_page') }}">{{ t("release.update") }}</a>
       {% else %}
       <a class="btn primary" href="{{ new.url }}" target="_blank" rel="noreferrer">{{ t("release.open") }}</a>
       {% endif %}

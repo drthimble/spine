@@ -38,14 +38,18 @@ form.decide-one{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-
 .stat .wait{color:var(--faint)}
 /* A newer Dr.Thimble, below all other cards: as far from them as they are from each other. */
 .release .card{margin-top:20px}
-.tabs~.release .card{margin:0 0 20px}   /* the settings: above all others */
+.release:not(:last-child) .card{margin:0 0 20px}      /* a failed update: above all others */
 /* What became of an update to it: the end of the log, and "OK". */
 .release pre{margin:6px 0 0;padding:8px 10px;max-height:20em;overflow:auto;background:var(--win);border:1px solid var(--line2);border-radius:6px;font:12px/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .release .note details.more,.release .note form{margin:8px 0 0}
 
-/* --- the page of a running update (release_update.html), a .notice ------------------------------ */
+/* --- the page of an update (release_update.html), a .notice -------------------------------------- */
 .update progress{display:block;width:100%;margin:18px 0 8px}
-.update .note{margin:28px 0 0}
+.update .note,.update form{margin:18px 0 0}
+.update h3{margin:28px 0 6px}
+.update .list{white-space:pre-line}
+.update ol{margin:0 0 10px;padding-left:20px;color:var(--muted)}
+.update code{overflow-wrap:anywhere}
 /* The topic pages of several wikis: a line each, its name and its number. */
 .stat .per-wiki{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:13px}
 .stat .per-wiki span{min-width:0;overflow-wrap:anywhere}

@@ -15,7 +15,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import urllib.request
 import zipfile
@@ -35,7 +34,8 @@ from spine_app.instance import Instance, locate_instance
 from spine_app.names import COMMAND
 from spine_app.release_check import HttpsOnly, Release
 from spine_app.update_data import HELPERS
-from spine_app.update_helper import NEW, SAVING, STATE, TITLES, UNTOUCHED, helper_runs
+from spine_app.update_helper import (NEW, RESTORE_PAGE, SAVING, STATE, TITLES, UNTOUCHED,
+                                     helper_runs)
 
 MB = 1024 * 1024
 SPARE = 200 * MB                # free beside two copies of the data
@@ -53,18 +53,12 @@ UV_FOLDERS = (("UV_INSTALL_DIR", ""), ("UV_INSTALL_DIR", "bin"), ("XDG_BIN_HOME"
               ("XDG_DATA_HOME", os.path.join("..", "bin")))
 HOMEBREW = ("/opt/homebrew/bin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin")
 
-# What Update.step says, in this order, each with the code of a failure nobody foresaw in it. In the
-# last one the helper is at work, and Spine is about to be stopped.
-CHECK, DOWNLOAD, UNPACK, HELPER = "check", "download", "unpack", "helper"
-STEPS = {CHECK: "list", DOWNLOAD: "download", UNPACK: "zip", HELPER: "write"}
-CODES = ("tools", "download", "checksum", "zip", "space", "builds", "list", "write")
-
 logger = logging.getLogger(__name__)
 
 
 class PrepareError(Exception):
-    """An update ended before anything was changed: `code` (one of CODES) says at what, `detail`
-    why, in English or in the words of a program."""
+    """An update ended before anything was changed: `code` (a key of
+    web.release.ERRORS) says at what, `detail` why, in English or in the words of a program."""
 
     def __init__(self, code: str, detail: str = "") -> None:
         self.code, self.detail = code, detail
@@ -105,13 +99,24 @@ def read_result(updates: Path) -> Result | None:
 
 
 def clear_result(updates: Path) -> None:
-    """Forget the result, once the user has seen it; not while a helper writes it."""
+    """Forget the result, once the user has seen it."""
+    _discard(updates, STATE)
+
+
+def remove_new(updates: Path) -> None:
+    """Remove the download: after an update that failed, and as Spine starts, for a quit in the
+    middle of a download leaves it."""
+    _discard(updates, NEW)
+
+
+def _discard(updates: Path, name: str) -> None:
+    """Not while a helper uses it. One that stays is logged."""
     if helper_runs(updates):
         return
     try:
-        (updates / STATE).unlink(missing_ok=True)
+        update_data.remove(updates / name)
     except OSError as exc:
-        logger.warning("cannot remove %s: %s", updates / STATE, os_reason(exc))
+        logger.warning("cannot remove %s: %s", updates / name, os_reason(exc))
 
 
 def saving(instance: Instance) -> bool:
@@ -153,10 +158,9 @@ def _kept_build(updates: Path) -> str | None:
 # --- the update ---
 
 class Update:
-    """The update of one running Spine. `step` is the one of STEPS that runs, "" while none does;
-    `error` says why the last one ended, None when it did not fail here (then read_result tells).
-    Both are set by the update's thread and read by the pages': read `step` first, for `error` is
-    set before `step` becomes ""."""
+    """The update of one running Spine, to `release` with its backup in the folder `backup`. `error`
+    says why the last one ended, None when it did not fail here (then read_result tells). The
+    update's thread sets `error`, then `running`; the pages read them the other way round."""
 
     def __init__(self, instance: Instance, runner: Runner, *, urlopen: Callable | None = None,
                  spawn: Callable[..., subprocess.Popen] = _spawn_detached) -> None:
@@ -164,46 +168,50 @@ class Update:
         self._urlopen, self._spawn = urlopen, spawn
         # Absolute: plan.json is read by a process with another working folder.
         self._updates = Path(os.path.abspath(instance.updates_dir))
-        self.step = ""
+        self.running = False
         self.error: PrepareError | None = None
+        self.release: Release | None = None
+        self.backup: Path | None = None
 
-    def start(self, release: Release, backup: Path) -> None:
+    def start(self, release: Release, backup: Path, page: str) -> None:
         """Prepare the update to `release`, whose backup goes into the folder `backup`
-        (update_helper.backup_folder), in a thread of its own and start the helper. The thread holds
-        the runner (Runner.hold) until Spine ends or the update is over, so no run begins that the
-        helper would cut off. Busy while a run is at work; Held while an update, a restore or
-        another short action is."""
+        (update_helper.backup_folder) with `page` as its RESTORE.html, in a thread of its own and
+        start the helper. The thread holds the runner (Runner.hold) until Spine ends or the update
+        is over, so no run begins that the helper would cut off. Busy while a run is at work; Held
+        while an update, a restore or another short action is."""
         hold = ExitStack()
         hold.enter_context(self._runner.hold("an update of Dr.Thimble"))
         if helper_runs(self._updates):
             hold.close()
             raise Held("an update is at work")
-        self.step, self.error = CHECK, None
-        threading.Thread(target=self._work, args=(hold, release, backup), name="spine-update",
-                         daemon=True).start()
+        self.release, self.backup, self.error, self.running = release, backup, None, True
+        threading.Thread(target=self._work, args=(hold, release, backup, page),
+                         name="spine-update", daemon=True).start()
 
-    def _work(self, hold: ExitStack, release: Release, backup: Path) -> None:
+    def _work(self, hold: ExitStack, release: Release, backup: Path, page: str) -> None:
         with hold:
             error = None
             try:
-                command = self._prepare(release, backup)
-                self.step = HELPER
-                self._run_helper(command)
+                self._run_helper(self._prepare(release, backup, page))
             except PrepareError as exc:
                 logger.warning("the update to %s did not begin: %s", release.build, exc)
                 error = exc
             except Exception as exc:
                 logger.exception("the update to %s did not begin", release.build)
-                error = PrepareError(STEPS[self.step], typed_text(exc))
+                error = PrepareError("write", typed_text(exc))
             remove_new(self._updates)
             self.error = error
-            self.step = ""
+            self.running = False
 
-    def _prepare(self, release: Release, backup: Path) -> list[str]:
+    def _prepare(self, release: Release, backup: Path, page: str) -> list[str]:
         """Everything up to the command that starts the helper. What costs nothing comes first."""
         _check_tools()
         programs = _programs()
-        lists = {"spine": self._own_list(),
+        try:
+            own = backup_list(self._instance)
+        except ListError as exc:
+            raise PrepareError("list", f"Spine: {exc}") from exc
+        lists = {"spine": own,
                  **{app.key: _listed_by(app, programs[app.key]) for app in COMPANIONS}}
         build = _one_build(self._updates, {app: lists[app]["build"] for app in TITLES})
         _check_space(self._updates, lists)
@@ -212,62 +220,37 @@ class Update:
         plan = {"version": 1, "from": dict.fromkeys(TITLES, build), "to": release.build,
                 "updates": str(self._updates), "backup": str(backup), "installer": str(installer),
                 "programs": {app: str(path) for app, path in programs.items()}, "lists": lists}
-        try:
-            if os.name != "nt":
-                self._updates.chmod(0o700)
-            update_data.remove(new)
-            new.mkdir(mode=0o700)
-            for helper in HELPERS:
-                shutil.copyfile(Path(update_data.__file__).with_name(helper), new / helper)
-            (new / PLAN).write_text(json.dumps(plan, indent=2), encoding="utf-8")
-        except OSError as exc:
-            raise PrepareError("write", _reason(exc)) from exc
-        self.step = DOWNLOAD
+        if os.name != "nt":
+            self._updates.chmod(0o700)
+        update_data.remove(new)
+        new.mkdir(mode=0o700)
+        for helper in HELPERS:
+            shutil.copyfile(Path(update_data.__file__).with_name(helper), new / helper)
+        (new / PLAN).write_text(json.dumps(plan, indent=2), encoding="utf-8")
+        (new / RESTORE_PAGE).write_text(page, encoding="utf-8")
         package = new / "DrThimble.zip"
         _download(release, package, self._urlopen)
-        self.step = UNPACK
-        with zipfile.ZipFile(package) as zipped:
-            zipped.extractall(new)              # its checksum is GitHub's
+        try:
+            with zipfile.ZipFile(package) as zipped:
+                zipped.extractall(new)          # its checksum is GitHub's
+        except (OSError, zipfile.BadZipFile) as exc:
+            raise PrepareError("zip", typed_text(exc)) from exc
         if not installer.is_dir():
             raise PrepareError("zip", f"{installer.name} is missing in it")
         # uv's own Python, not the one in Spine's environment, which the installer replaces.
         return [sys._base_executable, "-I", str(new / HELPERS[0]), "update", str(new / PLAN)]
-
-    def _own_list(self) -> dict:
-        try:
-            return backup_list(self._instance)
-        except ListError as exc:
-            raise PrepareError("list", f"Spine: {exc}") from exc
 
     def _run_helper(self, command: list[str]) -> None:
         """Start the helper and wait for it. It stops Spine, so this returns only when it gave up
         before. Then state.json says why; PrepareError when it ended without a word there."""
         clear_result(self._updates)
         path = self._instance.logs_dir / LOG_NAME
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            # The helper writes its log itself; here goes what it says when it cannot.
-            with path.open("ab") as log:
-                code = self._spawn(command, log, "The update").wait()
-        except OSError as exc:
-            raise PrepareError("write", f"Could not start the update: {_reason(exc)}") from exc
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # The helper writes its log itself; here goes what it says when it cannot.
+        with path.open("ab") as log:
+            code = self._spawn(command, log, "The update").wait()
         if read_result(self._updates) is None:
             raise PrepareError("write", f"The update ended at once (exit code {code}): {path}")
-
-
-def remove_new(updates: Path) -> None:
-    """Remove new/, unless a helper runs from it: after an update that failed, and as Spine starts,
-    for a quit in the middle of a download leaves it. One that stays is logged."""
-    if helper_runs(updates):
-        return
-    try:
-        update_data.remove(updates / NEW)
-    except OSError as exc:
-        logger.warning("cannot remove %s: %s", updates / NEW, os_reason(exc))
-
-
-def _reason(exc: OSError) -> str:
-    return f"{os_reason(exc)} ({exc.filename})" if exc.filename else os_reason(exc)
 
 
 # --- what is installed ---
@@ -306,27 +289,23 @@ def _programs() -> dict[str, Path]:
 def _listed_by(app: Companion, program: Path) -> dict:
     """What `app` says must be saved. Its warnings go into Spine's log: they may name files that
     are not saved."""
-    # Files, not pipes: on Windows a pipe stays open while a child of an ended program lives.
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        try:
-            code = subprocess.run([str(program), "app", "--backup-list"], stdout=out, stderr=err,
-                                  stdin=subprocess.DEVNULL, timeout=LIST_TIMEOUT, check=False,
-                                  **no_window()).returncode
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise PrepareError("list", f"{app.title}: {typed_text(exc)}") from exc
-        out.seek(0)
-        err.seek(0)
-        output, warnings = (file.read().decode("utf-8", "replace").strip() for file in (out, err))
+    try:
+        done = subprocess.run([str(program), "app", "--backup-list"], stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=LIST_TIMEOUT, check=False, **no_window())
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise PrepareError("list", f"{app.title}: {typed_text(exc)}") from exc
+    output, warnings = (said.decode("utf-8", "replace").strip()
+                        for said in (done.stdout, done.stderr))
     if warnings:
         logger.warning("%s --backup-list: %s", app.title, warnings)
     try:
         listed = json.loads(output)
-        if code == 0 and listed["version"] == FORMAT:
+        if done.returncode == 0 and listed["version"] == FORMAT:
             return listed
     except (ValueError, KeyError, TypeError):
         pass
     said = f"{output}\n{warnings}".strip()[-_MAX_DETAIL:]
-    raise PrepareError("list", f"{app.title} (exit code {code}): {said}")
+    raise PrepareError("list", f"{app.title} (exit code {done.returncode}): {said}")
 
 
 def _one_build(updates: Path, builds: dict[str, str | None]) -> str:
