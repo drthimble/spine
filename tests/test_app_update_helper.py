@@ -367,7 +367,8 @@ def full_disk(monkeypatch, room=0):
 
 class Restore:
     """A small instance before a restore, which can be set up again for each point of a cut: with
-    a database in a listed folder, a WAL, a file, a folder and a parent folder that are gone."""
+    a database in a listed folder, one with a WAL, and a file, a folder and a parent folder that
+    are gone."""
 
     def __init__(self, tmp_path):
         self.data, self.backup = tmp_path / "small", tmp_path / "backup"
@@ -381,36 +382,60 @@ class Restore:
             (data / name).write_text(f"former {name}", encoding="utf-8")
         (data / "wiki" / "link.md").symlink_to("page.md")
         (tmp_path / "updates" / "installer").mkdir(parents=True)
-        back_up({"version": 1, "from": {}, "programs": {}, "updates": str(tmp_path / "updates"),
-                 "lists": {"spine": _listed(
-                     [data / "a.db", data / "wiki" / "inner.db", data / "gone" / "c.db"],
-                     [data / "tags.txt", data / "a.toml"],
-                     [data / "wiki", data / "secrets", data / "lost"])}}, self.backup)
+        self.plan = {
+            "version": 1, "from": {}, "programs": {}, "updates": str(tmp_path / "updates"),
+            "lists": {"spine": _listed(
+                [data / "a.db", data / "wiki" / "inner.db", data / "gone" / "c.db"],
+                [data / "tags.txt", data / "a.toml"],
+                [data / "wiki", data / "secrets", data / "lost"])}}
+        back_up(self.plan, self.backup)
         shutil.rmtree(data / "gone")
         shutil.rmtree(data / "lost")
         (data / "tags.txt").unlink()
-        (data / "a.toml").write_text("new", encoding="utf-8")
-        (data / "wiki" / "page.md").write_text("new", encoding="utf-8")
+        (data / "a.toml").write_text("new a.toml", encoding="utf-8")
+        (data / "wiki" / "page.md").write_text("new page", encoding="utf-8")
         (data / "wiki" / "new.md").write_text("new", encoding="utf-8")
-        with closing(sqlite3.connect(data / "a.db")) as con, con:
-            con.execute("INSERT INTO chats VALUES ('new')")
-        (data / "a.db-shm").write_bytes(b"side")
-        shutil.copytree(data, self.kept / "data", symlinks=True)
-        shutil.copytree(self.backup, self.kept / "backup", symlinks=True)
-        self.before = self.state()
+        (data / "secrets" / "key").write_text("new key", encoding="utf-8")
+        _row_in_the_wal(data / "a.db", "new")
+        shutil.copytree(data, self.kept, symlinks=True)
+        self.originals = self.contents()
         restore_data(self.backup)
-        self.restored = self.state()
-        assert self.restored != self.before
+        self.restored = self.tree()
         assert self.restored["tags.txt"][0] == b"former tags.txt"
+        assert "a.db-wal" not in self.restored
 
     def reset(self):
-        for folder, kept in ((self.data, "data"), (self.backup, "backup")):
-            update_helper._remove(folder)
-            shutil.copytree(self.kept / kept, folder, symlinks=True)
+        update_helper._remove(self.data)
+        shutil.copytree(self.kept, self.data, symlinks=True)
 
-    def state(self):
-        sides = {path.name for path in self.data.glob("*-shm")}
-        return snapshot(self.data) | {"sides": sides}
+    def tree(self):
+        """{path: (content, mode)}, byte by byte, leftovers and side files included."""
+        found = {}
+        for path in self.data.rglob("*"):
+            if path.is_symlink():       # without its mode: shutil sets none while os.chmod is patched
+                found[path.relative_to(self.data).as_posix()] = (os.readlink(path), None)
+                continue
+            held = path.read_bytes() if path.is_file() else None
+            found[path.relative_to(self.data).as_posix()] = (held, path.stat().st_mode)
+        return found
+
+    def contents(self):
+        return {held for held, _ in self.tree().values() if isinstance(held, bytes)}
+
+    def is_restored(self):
+        """Whether the backup's state is there, with or without leftovers."""
+        return self.restored.items() <= self.tree().items()
+
+
+def _row_in_the_wal(path, title):
+    """Commit a row that is only in the -wal, as an app leaves it that was killed."""
+    with closing(sqlite3.connect(path)) as con:
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("INSERT INTO chats VALUES (?)", (title,))
+        con.commit()
+        kept = {side: path.with_name(path.name + side).read_bytes() for side in ("", "-wal")}
+    for side, content in kept.items():
+        path.with_name(path.name + side).write_bytes(content)
 
 
 @pytest.fixture
@@ -434,55 +459,58 @@ def _every_cut(small, monkeypatch):
     while small.reset() or _cut(small, monkeypatch, step):
         yield step
         step += 1
-    assert step > 40                            # it did go through all of them
+    assert step > 30                            # it did go through all of them
 
 
 def test_a_restore_cut_off_anywhere_can_be_run_again(small, monkeypatch):
     for step in _every_cut(small, monkeypatch):
         assert restore_data(small.backup) == [], step
-        assert small.state() == small.restored, step
+        assert small.tree() == small.restored, step
 
 
 @pytest.mark.parametrize("room", [0, 1, 4, 7])
-def test_a_second_run_on_a_full_disk_leaves_no_mixture(small, monkeypatch, room):
-    seen = set()
+def test_a_failing_run_after_a_cut_changes_and_loses_nothing(small, monkeypatch, room):
     for step in _every_cut(small, monkeypatch):
+        found = small.tree()
         with full_disk(monkeypatch, room), pytest.raises(StepFailed, match="space"):
             restore_data(small.backup)
-        state = small.state()
-        assert state in (small.before, small.restored), step
-        seen.add(state == small.before)
-    assert seen == {True, False}
+        assert small.tree() == found, step
+        assert small.is_restored() or small.originals <= small.contents(), step
+        assert restore_data(small.backup) == [], step
+        assert small.tree() == small.restored, step
 
 
-def test_a_restore_cut_off_twice_leaves_no_mixture(small, monkeypatch):
+def test_runs_cut_off_again_and_again_lose_nothing(small, monkeypatch):
     for step in range(0, 60, 7):
         for again in range(0, 60, 7):
             small.reset()
-            _cut(small, monkeypatch, step)
-            _cut(small, monkeypatch, again)
-            with full_disk(monkeypatch), pytest.raises(StepFailed):
-                restore_data(small.backup)
-            assert small.state() in (small.before, small.restored), (step, again)
+            kept = small.originals
+            for each in (step, again, step):
+                _cut(small, monkeypatch, each)
+                if small.is_restored():     # the originals may go, this is what counts now
+                    kept = {held for held, _ in small.restored.values() if isinstance(held, bytes)}
+                assert kept <= small.contents(), (step, again)
+            assert restore_data(small.backup) == [], (step, again)
+            assert small.tree() == small.restored, (step, again)
+
+
+def test_what_was_written_between_two_runs_survives_a_failing_one(small, monkeypatch):
+    """The user goes on with the apps after a cut: none of that may go with a later failure."""
+    for step in _every_cut(small, monkeypatch):
+        database = small.data / "a.db"
+        untouched = not list(small.data.glob("a.db*.update-aside"))
+        if untouched:
+            _row_in_the_wal(database, "since")
+        for name in ("tags.txt", "lost/since.md", "gone/since.txt"):
+            (small.data / name).parent.mkdir(exist_ok=True)
+            (small.data / name).write_text("since", encoding="utf-8")
+        found = small.tree()
+        with full_disk(monkeypatch, 7), pytest.raises(StepFailed):
             restore_data(small.backup)
-            assert small.state() == small.restored, (step, again)
-
-
-def test_an_undoing_cut_off_anywhere_can_be_run_again(small, monkeypatch):
-    for step in range(200):
-        small.reset()
-        with full_disk(monkeypatch, 6):
-            try:
-                with power_cut(monkeypatch, step):
-                    restore_data(small.backup)
-            except StepFailed:
-                break
-            except Killed:
-                pass
-            with pytest.raises(StepFailed):
-                restore_data(small.backup)
-        assert small.state() == small.before, step
-    assert step > 20
+        assert small.tree() == found, step
+        if untouched:
+            with closing(sqlite3.connect(database)) as con:
+                assert ("since",) in con.execute("SELECT * FROM chats").fetchall(), step
 
 
 def test_a_second_failing_run_keeps_what_the_first_could_not_undo(small, monkeypatch):
@@ -496,20 +524,25 @@ def test_a_second_failing_run_keeps_what_the_first_could_not_undo(small, monkeyp
     small.reset()
     with monkeypatch.context() as patch, full_disk(monkeypatch, 7):
         patch.setattr(os, "rename", rename)
-        for _ in range(2):
-            with pytest.raises(StepFailed, match="a.db.update-aside"):
-                restore_data(small.backup)
-            assert (small.data / "a.db.update-aside").is_file()
-    with full_disk(monkeypatch), pytest.raises(StepFailed):
-        restore_data(small.backup)
-    assert small.state() == small.before
+        with pytest.raises(StepFailed, match="a.db.update-aside"):
+            restore_data(small.backup)
+        found = small.tree()
+        assert "a.db.update-aside" in found
+        with pytest.raises(StepFailed):
+            restore_data(small.backup)
+    assert small.tree() == found
+    assert small.originals <= small.contents()
 
 
-def test_a_backup_is_refused_while_a_restore_is_not_finished(tmp_path, data, plan):
-    """The data are a mixture then, and what was there before is what lies aside."""
-    (data / "tags.txt.update-aside").write_text("former", encoding="utf-8")
-    with pytest.raises(StepFailed, match="tags.txt.update-aside"):
-        back_up(plan, tmp_path / "backup")
+def test_leftovers_of_a_restore_do_not_stop_a_backup(small, monkeypatch):
+    small.reset()
+    restore_data(small.backup)
+    (small.data / "a.toml.update-aside").write_text("left", encoding="utf-8")
+    (small.data / "a.toml.update-aside-2").write_text("left", encoding="utf-8")
+    (small.data / "a.toml.update-aside-old").write_text("the user's", encoding="utf-8")
+    back_up(small.plan, small.backup)
+    assert restore_data(small.backup) == []
+    assert [path.name for path in asides(small.data)] == ["a.toml.update-aside-old"]
 
 
 def test_what_cannot_be_removed_at_the_end_is_returned(small, monkeypatch):
@@ -517,15 +550,23 @@ def test_what_cannot_be_removed_at_the_end_is_returned(small, monkeypatch):
     real = update_helper._remove
 
     def remove(path):
-        if path.name == "secrets.update-done" and path.exists():
+        if path.name == "secrets.update-aside":
             raise PermissionError(errno.EACCES, "in use", str(path))
         real(path)
     with monkeypatch.context() as patch:
         patch.setattr(update_helper, "_remove", remove)
-        assert restore_data(small.backup) == [small.data / "secrets.update-done"]
-    assert (small.data / "secrets" / "key").read_text(encoding="utf-8") == "former secrets/key"
+        assert restore_data(small.backup) == [small.data / "secrets.update-aside"]
+    assert small.is_restored()
     assert restore_data(small.backup) == []     # no obstacle to a later run, which removes it
-    assert small.state() == small.restored
+    assert small.tree() == small.restored
+
+
+def test_what_the_finder_leaves_in_a_backup_does_not_spoil_it(small):
+    small.reset()
+    for folder in [small.backup, *(path for path in small.backup.rglob("*") if path.is_dir())]:
+        (folder / ".DS_Store").write_bytes(b"finder")
+    assert restore_data(small.backup) == []
+    assert small.is_restored()
 
 
 def _zero(path):
