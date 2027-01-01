@@ -1,8 +1,8 @@
-"""The helper that updates Dr.Thimble while Spine, Thalamus and Colliculus are stopped.
+"""What an update of Dr.Thimble saves of Spine, Thalamus and Colliculus, and how it is put back.
 
-Spine copies this one file beside the download and runs it with uv's own Python, so it imports
-nothing but the standard library, and nothing of Spine, which it replaces. A copy of it lies in
-each backup, for the way back later.
+Spine copies this file beside the download, where its helper runs it with uv's own Python while the
+apps are stopped, so it imports nothing but the standard library, and nothing of Spine, which the
+update replaces. A copy of it lies in each backup, for the way back later.
 
 A backup is complete once it has its manifest.json, which is written last. It saves what the apps
 listed (`--backup-list`) and nothing else, and a restore touches nothing else."""
@@ -21,7 +21,7 @@ from contextlib import closing, contextmanager, suppress
 from pathlib import Path
 
 MANIFEST = "manifest.json"
-HELPER = "update_helper.py"
+HELPER = "update_data.py"
 # Beside an SQLite file: its WAL, its shared memory and its rollback journal. SQLite would apply
 # those of another database to the one it finds beside them.
 SIDE_FILES = ("-wal", "-shm", "-journal")

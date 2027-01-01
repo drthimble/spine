@@ -1,4 +1,4 @@
-"""The helper that updates Dr.Thimble: the backup of what the three apps listed, and its way back."""
+"""What an update saves of the three apps, and its way back."""
 import ast
 import errno
 import json
@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from spine_app import update_helper
-from spine_app.update_helper import StepFailed, back_up, restore_data
+from spine_app import update_data
+from spine_app.update_data import StepFailed, back_up, restore_data
 from tests.wiki_helpers import git
 
 SIDES = ("-wal", "-shm", "-journal")
@@ -107,7 +107,7 @@ def spoil(data):
         con.execute("CREATE TABLE new_table (x)")
         con.execute("DELETE FROM chats")
     (data / "dotfiles" / "my.toml").write_text("changed = true\n", encoding="utf-8")
-    update_helper._remove(data / "wikis" / "home")
+    update_data._remove(data / "wikis" / "home")
     (data / "wikis" / "other").mkdir()
     (data / "wikis" / "other" / "new.md").write_text("new", encoding="utf-8")
     (data / "secrets" / "new-key").write_text("new", encoding="utf-8")
@@ -116,7 +116,7 @@ def spoil(data):
 
 def full_disk_at(call):
     """A _copy whose `call`-th call leaves half a file and fails."""
-    real, calls = update_helper._copy, []
+    real, calls = update_data._copy, []
 
     def copy(source, target, *args):
         calls.append(target)
@@ -147,7 +147,7 @@ def test_the_backup_holds_the_installer_the_helper_and_what_a_restore_needs(tmp_
     backup = tmp_path / "backup"
     back_up(plan, backup)
     assert (backup / "installer" / "build.txt").read_text(encoding="utf-8") == "26l30o11\n"
-    assert (backup / "update_helper.py").read_bytes() == Path(update_helper.__file__).read_bytes()
+    assert (backup / "update_data.py").read_bytes() == Path(update_data.__file__).read_bytes()
     manifest = json.loads((backup / "manifest.json").read_text(encoding="utf-8"))
     for key in ("version", "from", "programs", "updates"):
         assert manifest[key] == plan[key]
@@ -202,7 +202,7 @@ def test_a_file_that_is_no_database_stops_the_backup(tmp_path, data, plan):
 
 def test_a_database_another_program_holds_stops_the_backup_instead_of_hanging(
         tmp_path, data, plan, monkeypatch):
-    monkeypatch.setattr(update_helper, "BUSY_WAIT", 0.1)
+    monkeypatch.setattr(update_data, "BUSY_WAIT", 0.1)
     with closing(sqlite3.connect(data / "spine.db")) as con:
         con.execute("BEGIN EXCLUSIVE")
         with pytest.raises(StepFailed, match="spine.db"):
@@ -211,7 +211,7 @@ def test_a_database_another_program_holds_stops_the_backup_instead_of_hanging(
 
 @pytest.mark.parametrize("gone", ["spine.db", "tags.txt", "secrets"])
 def test_a_listed_path_that_is_gone_stops_the_backup(tmp_path, data, plan, gone):
-    update_helper._remove(data / gone)
+    update_data._remove(data / gone)
     with pytest.raises(StepFailed, match=gone):
         back_up(plan, tmp_path / "backup")
     assert not (data / gone).exists()
@@ -225,7 +225,7 @@ def test_without_the_kept_installer_there_is_no_backup(tmp_path, plan):
 
 def test_a_full_disk_leaves_no_half_backup(tmp_path, data, plan, monkeypatch):
     before = snapshot(data)
-    monkeypatch.setattr(update_helper, "_copy", full_disk_at(3))
+    monkeypatch.setattr(update_data, "_copy", full_disk_at(3))
     with pytest.raises(StepFailed, match=os.strerror(errno.ENOSPC)):
         back_up(plan, tmp_path / "backup")
     assert not (tmp_path / "backup").exists()
@@ -245,7 +245,7 @@ def test_a_copy_that_fails_leaves_the_data_as_they_were(tmp_path, data, plan, mo
     spoil(data)
     spoilt = snapshot(data)
     with monkeypatch.context() as patch:
-        patch.setattr(update_helper, "_copy", full_disk_at(call))
+        patch.setattr(update_data, "_copy", full_disk_at(call))
         with pytest.raises(StepFailed, match=os.strerror(errno.ENOSPC)):
             restore_data(tmp_path / "backup")
     assert snapshot(data) == spoilt
@@ -256,7 +256,7 @@ def test_a_failed_restore_removes_the_folders_it_made(tmp_path, data, plan, monk
     back_up(plan, tmp_path / "backup")
     shutil.rmtree(data / "colliculus")
     with monkeypatch.context() as patch:
-        patch.setattr(update_helper, "_copy", full_disk_at(7))
+        patch.setattr(update_data, "_copy", full_disk_at(7))
         with pytest.raises(StepFailed):
             restore_data(tmp_path / "backup")
     assert not (data / "colliculus").exists()
@@ -273,7 +273,7 @@ def test_what_cannot_be_renamed_stays_where_it_is(tmp_path, data, plan, monkeypa
         if Path(source).name == "thalamus.db":
             raise PermissionError(errno.EACCES, "in use", str(source))
         real(source, target)
-    monkeypatch.setattr(update_helper, "RENAME_WAIT", 0.0)
+    monkeypatch.setattr(update_data, "RENAME_WAIT", 0.0)
     monkeypatch.setattr(os, "rename", rename)
     with pytest.raises(StepFailed, match="thalamus.db"):
         restore_data(tmp_path / "backup")
@@ -289,9 +289,9 @@ def test_data_that_cannot_go_back_are_named_and_kept(tmp_path, data, plan, monke
         if Path(source).name == "my.toml.update-aside":
             raise PermissionError(errno.EACCES, "in use", str(source))
         real(source, target)
-    monkeypatch.setattr(update_helper, "RENAME_WAIT", 0.0)
+    monkeypatch.setattr(update_data, "RENAME_WAIT", 0.0)
     monkeypatch.setattr(os, "rename", rename)
-    monkeypatch.setattr(update_helper, "_copy", full_disk_at(7))
+    monkeypatch.setattr(update_data, "_copy", full_disk_at(7))
     with pytest.raises(StepFailed, match="my.toml.update-aside"):
         restore_data(tmp_path / "backup")
     kept = data / "dotfiles" / "my.toml.update-aside"
@@ -310,7 +310,7 @@ def test_a_file_still_open_is_renamed_once_it_is_free(tmp_path, data, plan, monk
             refusals.pop()
             raise PermissionError(errno.EACCES, "in use", str(source))
         real(source, target)
-    monkeypatch.setattr(update_helper, "RENAME_WAIT", 10.0)
+    monkeypatch.setattr(update_data, "RENAME_WAIT", 10.0)
     monkeypatch.setattr(os, "rename", rename)
     restore_data(tmp_path / "backup")
     assert snapshot(data) == before
@@ -405,7 +405,7 @@ class Restore:
         assert "a.db-wal" not in self.restored
 
     def reset(self):
-        update_helper._remove(self.data)
+        update_data._remove(self.data)
         shutil.copytree(self.kept, self.data, symlinks=True)
 
     def tree(self):
@@ -440,7 +440,7 @@ def _row_in_the_wal(path, title):
 
 @pytest.fixture
 def small(tmp_path, monkeypatch):
-    monkeypatch.setattr(update_helper, "_sync", lambda file: None)      # hundreds of restores
+    monkeypatch.setattr(update_data, "_sync", lambda file: None)      # hundreds of restores
     return Restore(tmp_path)
 
 
@@ -520,7 +520,7 @@ def test_a_second_failing_run_keeps_what_the_first_could_not_undo(small, monkeyp
         if Path(source).name == "a.db.update-aside":
             raise PermissionError(errno.EACCES, "in use", str(source))
         real(source, target)
-    monkeypatch.setattr(update_helper, "RENAME_WAIT", 0.0)
+    monkeypatch.setattr(update_data, "RENAME_WAIT", 0.0)
     small.reset()
     with monkeypatch.context() as patch, full_disk(monkeypatch, 7):
         patch.setattr(os, "rename", rename)
@@ -547,14 +547,14 @@ def test_leftovers_of_a_restore_do_not_stop_a_backup(small, monkeypatch):
 
 def test_what_cannot_be_removed_at_the_end_is_returned(small, monkeypatch):
     small.reset()
-    real = update_helper._remove
+    real = update_data._remove
 
     def remove(path):
         if path.name == "secrets.update-aside":
             raise PermissionError(errno.EACCES, "in use", str(path))
         real(path)
     with monkeypatch.context() as patch:
-        patch.setattr(update_helper, "_remove", remove)
+        patch.setattr(update_data, "_remove", remove)
         assert restore_data(small.backup) == [small.data / "secrets.update-aside"]
     assert small.is_restored()
     assert restore_data(small.backup) == []     # no obstacle to a later run, which removes it
@@ -657,7 +657,7 @@ def test_each_path_is_saved_once(tmp_path, data, plan):
                              "thalamus.db", "wikis"]
     [copy] = (tmp_path / "backup" / "spine").glob("*-wikis")
     assert [path.name for path in copy.iterdir()] == ["home"]
-    update_helper._remove(wikis)
+    update_data._remove(wikis)
     restore_data(tmp_path / "backup")
     with closing(sqlite3.connect(wikis / "inner.db")) as con:
         assert con.execute("SELECT * FROM chats").fetchall() == [("first",), ("last",)]
@@ -673,7 +673,7 @@ def test_a_failed_restore_puts_back_a_database_within_a_listed_folder(
     back_up(plan, tmp_path / "backup")
     spoil(data)
     spoilt = snapshot(data)
-    monkeypatch.setattr(update_helper, "_copy", full_disk_at(8))
+    monkeypatch.setattr(update_data, "_copy", full_disk_at(8))
     with pytest.raises(StepFailed):
         restore_data(tmp_path / "backup")
     assert snapshot(data) == spoilt
@@ -780,7 +780,7 @@ def test_a_pipe_in_a_folder_does_not_stop_the_backup(tmp_path, data, plan):
 
 
 def test_the_helper_needs_nothing_but_the_standard_library():
-    tree = ast.parse(Path(update_helper.__file__).read_text(encoding="utf-8"))
+    tree = ast.parse(Path(update_data.__file__).read_text(encoding="utf-8"))
     names = {(n.module or "") if isinstance(n, ast.ImportFrom) else a.name
              for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
     assert {name.partition(".")[0] for name in names} <= sys.stdlib_module_names

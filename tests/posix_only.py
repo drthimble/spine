@@ -13,10 +13,10 @@ _BY_REASON = {
     ],
     "POSIX file modes": [
         "test_app_settings_sources.py::test_openwebui_add_with_url_and_key",
-        "test_app_update_helper.py::test_a_file_that_cannot_be_read_stops_the_backup_and_is_named",
-        "test_app_update_helper.py::test_a_folder_copied_in_part_is_taken_back",
-        "test_app_update_helper.py::test_a_folder_that_may_not_be_written_comes_back",
-        "test_app_update_helper.py::test_the_backup_is_the_users_alone",
+        "test_app_update_data.py::test_a_file_that_cannot_be_read_stops_the_backup_and_is_named",
+        "test_app_update_data.py::test_a_folder_copied_in_part_is_taken_back",
+        "test_app_update_data.py::test_a_folder_that_may_not_be_written_comes_back",
+        "test_app_update_data.py::test_the_backup_is_the_users_alone",
         "test_archive.py::test_keep_latest_failure_leaves_source_and_no_temp",
         "test_archive.py::test_unreadable_source_file_is_reported_and_others_go_on",
         "test_archive.py::test_unreadable_subfolder_is_reported_and_others_go_on",
@@ -65,7 +65,7 @@ _BY_REASON = {
         "test_wiki_versions.py::test_a_path_is_no_glob",
     ],
     "no named pipe in a folder on Windows": [
-        "test_app_update_helper.py::test_a_pipe_in_a_folder_does_not_stop_the_backup",
+        "test_app_update_data.py::test_a_pipe_in_a_folder_does_not_stop_the_backup",
     ],
     "no time.tzset on Windows": [
         "test_app_i18n.py::test_local_time_de",
