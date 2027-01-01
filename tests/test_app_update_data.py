@@ -569,6 +569,21 @@ def test_what_the_finder_leaves_in_a_backup_does_not_spoil_it(small):
     assert small.is_restored()
 
 
+def test_what_a_file_manager_rewrites_in_a_backup_does_not_spoil_it(tmp_path, data, plan):
+    """Saved with a wiki, then changed or removed while someone looks into the backup."""
+    junk = (".DS_Store", "Thumbs.db", "desktop.ini")
+    for name in junk:
+        (data / "wikis" / "home" / name).write_bytes(b"saved")
+    back_up(plan, tmp_path / "backup")
+    [copy] = (tmp_path / "backup" / "spine").glob("*-wikis")
+    for name in junk[:2]:
+        (copy / "home" / name).write_bytes(b"written anew, and longer")
+    (copy / "home" / junk[2]).unlink()
+    spoil(data)
+    assert restore_data(tmp_path / "backup") == []
+    assert (data / "wikis" / "home" / "page.md").is_file()
+
+
 def _zero(path):
     path.write_bytes(bytes(path.stat().st_size))
 

@@ -28,6 +28,8 @@ SIDE_FILES = ("-wal", "-shm", "-journal")
 # What a restore appends to the name of what it replaces; `-2`, `-3`, ... follow where earlier runs
 # left something under that name.
 ASIDE = ".update-aside"
+# What the Finder and the Explorer write into a folder someone looks into: no part of the data.
+FILE_MANAGERS = (".DS_Store", "Thumbs.db", "desktop.ini")
 # Seconds to wait for a database another program still holds.
 BUSY_WAIT = 10.0
 # Seconds to try again while a file is still open, which keeps Windows from renaming it.
@@ -210,9 +212,9 @@ def _read_entries(folder: Path) -> list[dict]:
     for kind, target, copy, sizes in named:
         _refuse_overlap(target, folder)
         try:
-            found = _sizes(copy)        # more may be there: the Finder leaves a .DS_Store
+            found = _sizes(copy)        # more may be there
             for name, size in sizes.items():
-                if found.get(name) != size:
+                if name.rpartition("/")[2] not in FILE_MANAGERS and found.get(name) != size:
                     raise StepFailed(f"The backup cannot be used, {copy / name} is missing or not "
                                      "what was saved")
             if kind == "database":
