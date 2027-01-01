@@ -106,8 +106,15 @@ corrections`), `programs.py` (where a companion's program is).
   and Colliculus. `app_table.py`: the `[app]` table. `home_wiki.py`: sets up the home wiki.
   `thinking.py`: applies what `spine check --enrich` found. `release_check.py`: asks GitHub for a
   newer Dr.Thimble, at most once a day.
+- The [update of Dr.Thimble](update.md): `backup_list.py` (what of this instance must be saved,
+  `spine-app --backup-list`), `update_prepare.py` (checks, downloads and unpacks while Spine still
+  runs, then starts the helper), `update_helper.py` (runs detached: quits the apps, installs,
+  checks, brings the former version back) and `update_data.py` (the backup and the restore). The
+  last two are copied beside the download and into each backup, so they import only the standard
+  library and nothing of Spine, which the update replaces.
 - `web/`: the Flask pages (one module per page, `settings/` for the four settings pages), the
-  guards of a web app on `127.0.0.1` (`security.py`), the run panel (`run_panel.py`), the
+  guards of a web app on `127.0.0.1` (`security.py`), the run panel (`run_panel.py`), the card and
+  progress page of an update (`release.py`), the
   request's language (`language.py`).
 - `i18n/`: the texts, `en.toml` (the reference) and `de.toml`.
 

@@ -29,8 +29,8 @@ Most users install Spine with [Dr.Thimble](https://github.com/drthimble/drthimbl
 package that installs Spine, Thalamus (which gives Claude Desktop and Claude Code access to
 the wikis and banks) and Colliculus (which finds questions worth talking about) together, makes the shortcut **Dr.Thimble** and starts Spine; from then on,
 that shortcut starts Spine. Its README says how to install, update and uninstall. What the
-package expects of Spine (the commands `spine` and `spine-app`, `spine-app --quit`, the extra
-`app`) is in its [docs/contract.md](https://github.com/drthimble/drthimble/blob/main/docs/contract.md):
+package expects of Spine (the commands `spine` and `spine-app`, `spine-app --quit` and
+`--backup-list`, the extra `app`) is in its [docs/contract.md](https://github.com/drthimble/drthimble/blob/main/docs/contract.md):
 a change to any of it here needs a change there.
 
 On Windows `spine-app` is a GUI program: it opens no console window and prints nothing in a
@@ -53,12 +53,14 @@ spine-app --config ~/knowledge/spine.toml   # the instance of an existing spine.
 spine-app --no-browser                      # serve, but do not open the browser
 spine-app --quit                            # stop the running app of the instance
 spine-app --url                             # print the start URL of the running app
+spine-app --backup-list                     # print what an update must save
 ```
 
 An **instance** is one folder: its `spine.toml`, the database it names, and what the app keeps
 next to them: `secrets/` (the keys and tokens; on macOS and Linux readable by you only),
 `logs/`, `wikis/` (the working copies of the wikis), `updates/` (what the last check for a new
-version found), `app.lock` (one app per instance; never
+version found, the installer of the installed version and the backup of the last
+[update](update.md), which holds your keys), `app.lock` (one app per instance; never
 delete it) and, while the app runs, `app.json`. Every relative path in `spine.toml` counts from
 that folder.
 
@@ -169,7 +171,15 @@ whose key is gone. Like `--quit` it creates nothing. Thalamus and Colliculus cal
 overview's card **Companion apps** asks it as well. That card also starts Spine, with
 `spine-app --config <spine.toml> --no-browser`, detached: a start while the app of the instance
 runs already starts no second server, opens nothing and ends with rc 0. Neither ever calls
-`spine-app --quit`. `--no-browser`, `--quit` and `--url` exclude each other.
+`spine-app --quit`.
+
+`spine-app --backup-list` is for [the update](update.md): it prints, as one JSON object, the
+database, files and folders of the instance that an update must save, as absolute paths, only those
+that exist, with the build of the installed Dr.Thimble. It creates nothing; rc 2 with the reason
+when it cannot tell. `--no-browser`, `--quit`, `--url` and `--backup-list` exclude each other.
+
+While [an update](update.md) quits the apps and saves the data, a start of your own instance ends
+with rc 2 and says so.
 
 ## Protection
 
@@ -187,7 +197,8 @@ request** and changes nothing. To renew the secret, quit the app and delete
 The app logs into `logs/app.log` of the instance (rotated at 1 MB, three old files kept): its
 address, a port it had to change, its stop, why a start failed, a `spine.toml` it started
 despite, a companion app it could not start, and its errors. It never holds the secret, and requests
-are not logged. Each run's output is in its own file under `logs/` ([Update now](app-daily-work.md#update-now)).
+are not logged. Each run's output is in its own file under `logs/` ([Update now](app-daily-work.md#update-now)),
+and that of the last [update of Dr.Thimble](update.md) in `logs/update.log`.
 
 ## What the app leaves to the CLI
 

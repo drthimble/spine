@@ -43,10 +43,14 @@ Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
   wiki shows how to write one. With Colliculus switched on, every run takes your answers over as
   such notes, and a contradiction you delete there leaves the page. Every Spine that builds pages
   of the same wiki needs this release.
-- **New versions**: the overview says when a newer Dr.Thimble is published. Spine asks GitHub when you
-  open the overview, at most once a day, and sends nothing about you. The switch and **Check now** are
-  under Data & instance (`[app] update_check`, on by default). Only a Spine installed from a published
-  package of Dr.Thimble asks.
+- **New versions and updating with one click**: the overview says when a newer Dr.Thimble is
+  published, and **Update Dr.Thimble** updates Spine, Thalamus and Colliculus. It backs up their
+  data first and brings the former version back when the new one does not work
+  ([Updating with one click](docs/update.md); `spine-app --backup-list` names what it saves). Spine
+  asks GitHub when you open the overview, at most once a day, and sends nothing about you; the
+  switch and **Check now** are under Data & instance (`[app] update_check`, on by default). Only a
+  Spine installed from a published package of Dr.Thimble asks. The first version with this feature
+  has to be installed by hand.
 - The links to Thalamus and Colliculus stand apart from Spine's own pages in the sidebar.
 - The overview shows the topic pages of every wiki you maintain, a line for each; before, it showed
   only the first one in `spine.toml` and did not say that there were others.

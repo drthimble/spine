@@ -3,6 +3,9 @@
 The card **Backup** on the settings' page [Data & instance](app-settings.md#data--instance)
 of [the local app](app.md); in a terminal, `spine backup` and `spine restore`.
 
+[Updating with one click](update.md) makes a backup of its own, for its way back only. It holds the
+keys, lies on the same disk and is replaced by the next update, so it does not replace this one.
+
 **Backup** saves up to three parts of the instance in one zip, and restores them:
 
 - **Database (SSOT)**: `spine.db`, with the chats, approvals, enrichments, the state of the

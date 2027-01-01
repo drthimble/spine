@@ -73,8 +73,11 @@ The overview shows the instance at a glance:
   tests have done this so far.
 - **New version of Dr.Thimble**, across the whole width below all other cards: only while a newer
   package than the installed one is published. It names both builds, shows the first paragraph of
-  the release's text and links to its page on GitHub (**Changes and download ↗**); **New version ↓**
-  beside the date leads to it. When it looks, and how to switch that off:
+  the release's text. **Update Dr.Thimble** updates all three apps
+  ([Updating with one click](update.md)), with **All changes ↗** beside it; where Spine cannot do
+  that, the card links to the release's page on GitHub (**Changes and download ↗**). The same card
+  says how an update ended, until you click **OK**. **New version ↓** beside the date leads to it,
+  **Update ↓** when it tells of an update. When it looks, and how to switch that off:
   [Data & instance](app-settings.md#data--instance).
 
 The overview also says when a wiki has no working copy yet (create it in the settings, see

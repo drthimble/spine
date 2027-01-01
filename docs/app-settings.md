@@ -412,10 +412,12 @@ default; only `update_check = false` is written). While it is on, opening the ov
 for the latest release of Dr.Thimble (`https://api.github.com/repos/drthimble/drthimble/releases/latest`),
 at most once in 24 hours, and an hour after a check that failed at the earliest; the page does not
 wait for the answer. The request holds nothing about you, your chats or the version installed;
-GitHub sees your IP address, as with every visit. Nothing is installed by itself. **Check now**
+GitHub sees your IP address, as with every visit. Nothing is installed by itself: you press
+**Update Dr.Thimble** on the overview ([Updating with one click](update.md)). **Check now**
 asks at once, also while the switch is off. The card says when the last check was, which newer build
 there is, and why a check failed: only here, never on the overview. What was found is kept in
-`updates/check.json` of the instance.
+`updates/check.json` of the instance. After an update, the row **Backup made before the last
+update** names its folder and time.
 
 The card is there only when Spine was installed from a published package of Dr.Thimble. Installed
 from PyPI, run from the source code or installed from a package built for development (its build ends

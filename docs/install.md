@@ -16,7 +16,8 @@ zip that installs Spine, [Thalamus](https://github.com/drthimble/thalamus) and
 a Python 3.14 of uv's own, installs each program with exactly the package versions its zip
 names, makes the shortcut **Dr.Thimble** and starts Spine. From then on the shortcut starts the
 app. The commands `spine`, `spine-app`, `thal` and `colli` land in uv's folder for tools. Dr.Thimble's
-README says how to install, update and uninstall.
+README says how to install, update and uninstall. Spine can then
+[update all three with one click](update.md).
 
 The app keeps its data in its instance folder (macOS `~/Library/Application Support/spine`,
 Windows `%LOCALAPPDATA%\spine`); an update or an uninstall leaves it alone. See
