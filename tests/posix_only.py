@@ -17,6 +17,7 @@ _BY_REASON = {
         "test_app_update_data.py::test_a_folder_copied_in_part_is_taken_back",
         "test_app_update_data.py::test_a_folder_that_may_not_be_written_comes_back",
         "test_app_update_data.py::test_the_backup_is_the_users_alone",
+        "test_app_update_prepare.py::test_the_updates_are_the_users_alone",
         "test_archive.py::test_keep_latest_failure_leaves_source_and_no_temp",
         "test_archive.py::test_unreadable_source_file_is_reported_and_others_go_on",
         "test_archive.py::test_unreadable_subfolder_is_reported_and_others_go_on",

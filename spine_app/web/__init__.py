@@ -20,6 +20,7 @@ from spine.backup import REPLACED_SUFFIX
 from spine_app.actions import Runner
 from spine_app.i18n import LANGUAGE_NAMES, text_key
 from spine_app.instance import Instance
+from spine_app.update_prepare import Update
 from spine_app.web import (approvals, chats, facts, language, overview, release, run_panel, session,
                            settings, sidebar)
 from spine_app.web.filters import FILTERS
@@ -62,7 +63,8 @@ def create_app(instance: Instance, *, secret: str, port: int, shutdown: Callable
     install_guard(app, token=token, cookie=cookie)
     if runner is None:
         runner = Runner(instance.config_path, instance.logs_dir)
-    app.extensions[EXTENSION] = AppState(instance=instance, runner=runner, secret=secret,
+    app.extensions[EXTENSION] = AppState(instance=instance, runner=runner,
+                                         update=Update(instance, runner), secret=secret,
                                          token=token, cookie=cookie, shutdown=shutdown,
                                          today=today)
     for blueprint in (session.bp, language.bp, sidebar.bp, overview.bp, release.bp, run_panel.bp,

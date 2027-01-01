@@ -13,6 +13,7 @@ import flask
 
 from spine_app.actions import Runner
 from spine_app.instance import Instance
+from spine_app.update_prepare import Update
 
 EXTENSION = "spine_app"         # the key of the AppState in app.extensions
 
@@ -21,6 +22,7 @@ EXTENSION = "spine_app"         # the key of the AppState in app.extensions
 class AppState:
     instance: Instance
     runner: Runner                  # runs the app's jobs, one at a time
+    update: Update                  # prepares an update of Dr.Thimble, one at a time
     secret: str                     # the app's secret: the start URL's key
     token: str                      # the cookie's value for this start of the app
     cookie: str                     # the cookie's name (cookie_name)
