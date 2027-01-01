@@ -9,8 +9,11 @@ import os
 import stat
 import sys
 import threading
+import time
+import urllib.request
 import zipfile
 from contextlib import nullcontext, suppress
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
@@ -31,6 +34,8 @@ from tests.app_helpers import BASE, FAKE, OWN, PORT, in_english, log_in, wait_un
 OLD, NEW = "26l30o11", "27a14p20"
 TOP = f"DrThimble-{NEW}"
 INSTALLERS = ("install.sh", "install.ps1")
+CONSTRAINTS = tuple(f"{app}-constraints.txt" for app in fake_update.PROGRAMS)
+ICONS = ("drthimble.icns", "drthimble-night.icns", "drthimble.ico", "drthimble-night.ico")
 
 
 def wheel(app, build):
@@ -40,6 +45,7 @@ def wheel(app, build):
 def package(build=NEW):
     """The files of a zip, {name within its folder: content}."""
     return {**dict.fromkeys(INSTALLERS, b"#!/bin/sh\n"),
+            **dict.fromkeys((*CONSTRAINTS, *ICONS), b""),
             **{wheel(app, build): app.encode() for app in fake_update.PROGRAMS}}
 
 
@@ -239,7 +245,8 @@ def test_a_spine_of_another_build_stops(world, monkeypatch):
     assert world.fails().code == "builds"
 
 
-@pytest.mark.parametrize("name", ["build.txt", wheel("thalamus", OLD), *INSTALLERS])
+@pytest.mark.parametrize("name", ["build.txt", wheel("thalamus", OLD), *INSTALLERS,
+                                  "colliculus-constraints.txt"])
 def test_without_the_whole_kept_installer_there_is_no_way_back(world, name):
     for each in INSTALLERS if name in INSTALLERS else (name,):
         (world.updates / "installer" / each).unlink()
@@ -306,6 +313,55 @@ def test_a_python_the_installer_would_replace_is_refused(world, monkeypatch, whe
                         where and str(env / "bin" / ("python" if where == "inside" else "none")))
     error = world.fails()
     assert error.code == "list" and "Python" in error.detail
+
+
+@pytest.mark.parametrize("where", ["updates", "updates/backup", "."])
+def test_a_listed_path_that_overlaps_the_updates_stops(world, where):
+    """The helper refuses it too, but only once Spine is gone."""
+    folder = world.instance.home / where
+    folder.mkdir(exist_ok=True)
+    world.lists["colli"]["folders"] = [str(folder)]
+    world.companion("colli")
+    error = world.fails()
+    assert error.code == "list" and "overlaps" in error.detail
+    assert world.requests == []
+
+
+def while_downloading(world, change):
+    def urlopen(request, timeout):
+        change()
+        return io.BytesIO(world.content)
+
+    world.update._urlopen = urlopen
+
+
+def test_the_plan_has_what_the_apps_list_after_the_download(world):
+    second = world.root / "second.db"
+
+    def change():
+        second.write_bytes(b"x")
+        world.lists["thalamus"]["databases"].append(str(second))
+        world.companion("thalamus")
+
+    while_downloading(world, change)
+    world.started()
+    plan = json.loads((world.updates / "new" / "plan.json").read_text(encoding="utf-8"))
+    assert plan["lists"]["thalamus"]["databases"] == [str(world.thalamus_db), str(second)]
+
+
+def test_a_build_that_changes_during_the_download_stops(world):
+    def change():
+        world.lists["colli"]["build"] = "26l01a00"
+        world.companion("colli")
+
+    while_downloading(world, change)
+    assert world.fails().code == "builds"
+
+
+def test_space_that_goes_during_the_download_stops(world, monkeypatch):
+    while_downloading(world, lambda: monkeypatch.setattr(
+        update_prepare.shutil, "disk_usage", lambda path: SimpleNamespace(free=0)))
+    assert world.fails().code == "space"
 
 
 # --- space ------------------------------------------------------------------------------------
@@ -377,13 +433,47 @@ def test_a_download_that_fails_says_why(world, failure, told):
 
 def test_a_download_that_breaks_off_stops(world):
     class Broken(io.BytesIO):
-        def read(self, size=-1):
+        def read1(self, size=-1):
             if self.tell():
                 raise ConnectionResetError(54, "Connection reset by peer")
-            return super().read(10)
+            return super().read1(10)
 
     world.update._urlopen = lambda request, timeout: Broken(world.content)
     assert world.fails().code == "download"
+
+
+def test_a_download_that_trickles_ends(world, monkeypatch):
+    monkeypatch.setattr(update_prepare, "DOWNLOAD_LIMIT", 0.5, raising=False)
+    over = threading.Event()
+
+    class Trickle(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(world.content)))
+            self.end_headers()
+            with suppress(OSError):
+                for byte in world.content:
+                    self.wfile.write(bytes([byte]))
+                    if over.wait(0.05):
+                        break
+
+        def log_message(self, *args):
+            pass
+
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with ThreadingHTTPServer(("127.0.0.1", 0), Trickle) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        world.update._urlopen = lambda request, timeout: direct.open(
+            f"http://127.0.0.1:{server.server_port}/", timeout=timeout)
+        begun = time.monotonic()
+        try:
+            world.start()
+            wait_until(lambda: world.update.step == "", timeout=10)
+        finally:
+            over.set()
+            server.shutdown()
+    assert world.update.error.code == "download" and "0.5 seconds" in world.update.error.detail
+    assert time.monotonic() - begun < 5 and not (world.updates / "new").exists()
 
 
 def test_a_full_disk_is_no_failure_of_the_download(world, monkeypatch):
@@ -446,11 +536,31 @@ def test_a_zip_that_leaves_its_folder_is_refused(world, name):
     {k: v for k, v in package().items() if k not in INSTALLERS},
     {k: v for k, v in package().items() if "colliculus" not in k},
     {**package(), wheel("spine", "27a14p21"): b""},
-    {**package(), "INSTALL.SH": b""}],
-    ids=["no installer", "no wheel", "two wheels", "twice"])
+    {**package(), "INSTALL.SH": b""},
+    {k: v for k, v in package().items() if k != "thalamus-constraints.txt"}],
+    ids=["no installer", "no wheel", "two wheels", "twice", "no constraints"])
 def test_a_zip_that_is_not_ours_is_refused(world, files):
     world.content = zipped(files)
     assert world.fails(release_of(world.content)).code == "zip"
+
+
+@pytest.mark.parametrize(("platform", "needed"), [
+    ("darwin", ICONS[:2]), ("win32", ICONS[2:]), ("linux", ())])
+def test_the_icons_of_this_system_must_be_there(tmp_path, monkeypatch, platform, needed):
+    """An installer without them ends after it has stopped Spine."""
+    monkeypatch.setattr(update_prepare.sys, "platform", platform)
+    for name, data in package().items():
+        (tmp_path / name).write_bytes(data)
+    missing = []
+    for name in ICONS:
+        (tmp_path / name).unlink()
+        try:
+            update_prepare._check_package(tmp_path, "zip")
+        except PrepareError as exc:
+            assert exc.code == "zip" and name in exc.detail
+            missing.append(name)
+        (tmp_path / name).touch()
+    assert missing == list(needed)
 
 
 def test_a_file_that_is_no_zip_is_refused(world):
@@ -536,6 +646,33 @@ def test_a_helper_that_ends_without_a_word_is_an_error(world):
     assert (world.update.error.code, world.update.error.detail) == ("write", "No module named json")
 
 
+def test_what_the_helper_says_is_told_also_when_it_cut_the_log(world):
+    log = world.instance.logs_dir / "update.log"
+    log.write_text("of the last update\n" * 50, encoding="utf-8")
+    world.started()
+    log.write_text("Could not write state.json\n", encoding="utf-8")
+    world.helper.ended.set()
+    wait_until(world.free)
+    assert world.update.error.detail == "Could not write state.json"
+
+
+def test_no_helper_starts_once_spine_stops(world):
+    """It would bring back a Spine that the user has quit."""
+    while_downloading(world, world.update.stop)
+    assert world.fails().code == "write"
+
+
+def test_what_a_quit_left_of_a_download_is_removed_at_the_next_start(world):
+    new = world.updates / "new"
+    (new / "DrThimble").mkdir(parents=True)
+    with _only_one(world.updates):
+        update_prepare.remove_new(world.updates)
+        assert new.exists()
+    update_prepare.remove_new(world.updates)
+    assert not new.exists() and (world.updates / "installer").exists()
+    update_prepare.remove_new(world.updates / "nowhere")
+
+
 def test_nothing_is_removed_under_a_helper(world):
     world.started()
     with _only_one(world.updates):
@@ -588,6 +725,8 @@ def test_the_helper_understands_what_was_prepared(tmp_path, monkeypatch, fault):
     for folder, build in ((home / "updates" / "installer", OLD), (root / TOP, NEW)):
         for app in fake_update.PROGRAMS:
             (folder / wheel(app, build)).touch()
+        for name in (*CONSTRAINTS, *ICONS):
+            (folder / name).touch()
     instance = open_instance(None, home=home)
     monkeypatch.setattr(update_prepare, "locate_instance", lambda config: instance)
     monkeypatch.setattr(backup_list, "_build", lambda: OLD)

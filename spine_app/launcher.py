@@ -34,6 +34,7 @@ from spine_app.instance import (Instance, InstanceError, load_or_create_secret, 
 from spine_app.running import (HOST, START_TIMEOUT, accepts_connections, fail, print_url,
                                quit_running, remove_own_app_json, start_url, wait_for_turn)
 from spine_app.ssot_copies import remove_ssot_copies
+from spine_app.update_prepare import remove_new
 
 LOG_MAX_BYTES = 1_000_000
 LOG_BACKUPS = 3
@@ -205,7 +206,8 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
     """Serve the app of `instance` with waitress on 127.0.0.1:`port` (0: a port of the OS) until
     POST /quit (the page's "Quit", spine-app --quit), Ctrl-C, or (called on the main thread) SIGTERM
     or SIGHUP: kill, a closed terminal or logging out stop it as a quit does (_stop_on_signals).
-    First it removes the copies of the SSOT an earlier app left (remove_ssot_copies), sets up the
+    First it removes the copies of the SSOT an earlier app left (remove_ssot_copies) and the
+    download of an update that it did not finish (remove_new), sets up the
     home wiki (home_wiki.ensure_home_wiki; a message of it, or an error it raises, is logged, its
     waiting for an author as information) and starts the companion apps [app] switches on, without
     waiting for them (_start_companions). Once it listens, it writes app.json ({"port", "pid",
@@ -217,8 +219,10 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
     import waitress
     from spine_app import home_wiki
     from spine_app.web import create_app
+    from spine_app.web.state import EXTENSION
 
     remove_ssot_copies(instance)
+    remove_new(instance.updates_dir)
     # Before the app answers: its pages read the home wiki that this sets up. A failure stops
     # nothing, not even an unforeseen error: its message goes into the log, and the next start
     # tries again.
@@ -240,12 +244,14 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
         # from this thread would pull the sockets from under the loop's select (EBADF). The
         # first call only: the trigger is closed by the stop.
         if once.acquire(blocking=False):
+            update.stop()
             server.trigger.pull_trigger(lambda: _stop(server))
 
     runner = Runner(instance.config_path, instance.logs_dir)
     replaced: dict[int, object] = {}
     try:
         app = create_app(instance, secret=secret, port=port, shutdown=shutdown, runner=runner)
+        update = app.extensions[EXTENSION].update
         server = waitress.create_server(app, host=HOST, port=port, threads=4)
         port = int(server.effective_port)       # waitress gives it as a string (getnameinfo)
         app.config["PORT"] = port               # the guard's port: the real one when `port` was 0
@@ -262,6 +268,7 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
             # the threads; an app.json that could not be written has done neither. From here on
             # a shutdown (a late signal) does nothing: the trigger it would pull is closed below.
             once.acquire(blocking=False)
+            update.stop()
             server.task_dispatcher.shutdown()
             server.close()
             remove_own_app_json(instance)

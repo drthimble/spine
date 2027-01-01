@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -34,7 +35,7 @@ from spine_app.companions import COMPANIONS, Companion, _spawn_detached
 from spine_app.instance import Instance, locate_instance
 from spine_app.names import COMMAND
 from spine_app.release_check import HttpsOnly, Release
-from spine_app.update_data import HELPERS, MANIFEST, SIDE_FILES
+from spine_app.update_data import HELPERS, MANIFEST, SIDE_FILES, StepFailed
 from spine_app.update_helper import (BACKUP_NEW, NEW, STATE, TITLES, helper_runs,
                                      installer_command)
 
@@ -44,6 +45,7 @@ MAX_UNPACKED = 500 * MB         # of all files together, against a zip that unpa
 SPARE = 200 * MB                # free beside two copies of the data
 LIST_TIMEOUT = 30.0             # seconds an app may take to say what must be saved
 DOWNLOAD_TIMEOUT = 30.0         # seconds per connect and read
+DOWNLOAD_LIMIT = 15 * 60.0      # seconds for all of it: meanwhile no run can start
 _BLOCK = 256 * 1024
 _MAX_DETAIL = 2000              # characters kept of a program's output, the last ones
 INSTALLER = "installer"         # in updates/: the installer of the version that runs, kept by itself
@@ -208,6 +210,9 @@ class Update:
         self._updates = Path(os.path.abspath(instance.updates_dir))
         self.step = ""
         self.error: PrepareError | None = None
+        # Reentrant: a signal may call stop() while the main thread is in it.
+        self._starting = threading.RLock()
+        self._stopped = False
 
     def start(self, release: Release) -> None:
         """Prepare the update to `release` in a thread of its own and start the helper. The thread
@@ -228,6 +233,12 @@ class Update:
             hold.close()
             raise
 
+    def stop(self) -> None:
+        """Spine is stopping: no helper starts from here on, for it would bring back a Spine that
+        the user has quit. One that has started goes on."""
+        with self._starting:
+            self._stopped = True
+
     def _work(self, hold: ExitStack, release: Release) -> None:
         with hold:
             error = None
@@ -241,18 +252,9 @@ class Update:
             except Exception as exc:
                 logger.exception("the update to %s did not begin", release.build)
                 error = PrepareError(STEPS[self.step], typed_text(exc))
-            self._clean_up()
+            remove_new(self._updates)
             self.error = error
             self.step = ""
-
-    def _clean_up(self) -> None:
-        """Remove new/, unless a helper runs from it."""
-        if _helper_at_work(self._updates):
-            return
-        try:
-            update_data.remove(self._updates / NEW)
-        except OSError as exc:
-            logger.warning("cannot remove %s: %s", self._updates / NEW, os_reason(exc))
 
     def _prepare(self, release: Release) -> list[str]:
         """Everything up to the command that starts the helper. What costs nothing comes first."""
@@ -264,16 +266,11 @@ class Update:
             raise PrepareError("checksum", "GitHub names no checksum")
         if not 0 < release.size <= MAX_ZIP:
             raise PrepareError("download", f"GitHub names a size of {release.size} bytes")
-        programs = _programs()
-        lists = {"spine": self._own_list(),
-                 **{app.key: _listed_by(app, programs[app.key]) for app in COMPANIONS}}
-        build = _one_build(self._updates, {app: lists[app]["build"] for app in TITLES})
+        self._installed()
         new = self._updates / NEW
         try:
-            self._updates.mkdir(mode=0o700, parents=True, exist_ok=True)
             if os.name != "nt":
                 self._updates.chmod(0o700)
-            _check_space(self._updates, lists)
             update_data.remove(new)
             new.mkdir(mode=0o700)
         except OSError as exc:
@@ -286,6 +283,9 @@ class Update:
         name = f"DrThimble-{release.build}"
         _unpack(package, new, name)
         _check_package(new / name, "zip")
+        # Once more, and this is what the plan says: the settings and the apps may have changed during
+        # the download.
+        programs, lists, build = self._installed()
         plan = {"version": 1, "from": dict.fromkeys(TITLES, build), "to": release.build,
                 "updates": str(self._updates), "installer": str(new / name),
                 "programs": {app: str(path) for app, path in programs.items()}, "lists": lists}
@@ -296,6 +296,17 @@ class Update:
         except OSError as exc:
             raise _unwritable(new, exc) from exc
         return [python, "-I", str(new / HELPERS[0]), "update", str(new / PLAN)]
+
+    def _installed(self) -> tuple[dict[str, Path], dict[str, dict], str]:
+        """The programs of the three apps, what each lists and the build of all, which an update
+        can save and bring back; else PrepareError."""
+        programs = _programs()
+        lists = {"spine": self._own_list(),
+                 **{app.key: _listed_by(app, programs[app.key]) for app in COMPANIONS}}
+        build = _one_build(self._updates, {app: lists[app]["build"] for app in TITLES})
+        _check_overlap(self._updates, lists)
+        _check_space(self._updates, lists)
+        return programs, lists, build
 
     def _own_list(self) -> dict:
         try:
@@ -311,7 +322,9 @@ class Update:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             # The helper writes its log itself; here goes what it says when it cannot.
-            with path.open("ab") as log:
+            with path.open("ab") as log, self._starting:
+                if self._stopped:
+                    raise PrepareError("write", "Spine is being quit")
                 offset = log.seek(0, os.SEEK_END)
                 process = self._spawn(command, log, "The update")
         except OSError as exc:
@@ -322,6 +335,17 @@ class Update:
             raise PrepareError("write", said or f"The update ended at once (exit code {code})")
 
 
+def remove_new(updates: Path) -> None:
+    """Remove new/, unless a helper runs from it: after an update that failed, and as Spine starts,
+    for a quit in the middle of a download leaves it. One that stays is logged."""
+    if _helper_at_work(updates):
+        return
+    try:
+        update_data.remove(updates / NEW)
+    except OSError as exc:
+        logger.warning("cannot remove %s: %s", updates / NEW, os_reason(exc))
+
+
 def _state_bytes(updates: Path) -> bytes | None:
     try:
         return (updates / STATE).read_bytes()
@@ -330,9 +354,10 @@ def _state_bytes(updates: Path) -> bytes | None:
 
 
 def _read_from(path: Path, offset: int) -> str:
+    """What was written to a log since it ended at `offset`: all of one that was cut since."""
     try:
         with path.open("rb") as file:
-            file.seek(offset)
+            file.seek(offset if offset <= file.seek(0, os.SEEK_END) else 0)
             return _tail(file.read())
     except OSError:
         return ""
@@ -430,19 +455,35 @@ def _one_build(updates: Path, builds: dict[str, str | None]) -> str:
     return kept
 
 
+def _check_overlap(updates: Path, lists: dict[str, dict]) -> None:
+    """The helper refuses a path that overlaps its own folder, but only once Spine is gone."""
+    for listed in lists.values():
+        for path in _paths(listed):
+            try:
+                update_data._refuse_overlap(path, updates)
+            except StepFailed as exc:
+                raise PrepareError("list", str(exc)) from exc
+
+
+def _paths(listed: dict) -> list[Path]:
+    return [Path(path) for key in ("databases", "files", "folders") for path in listed[key]]
+
+
 def _check_space(updates: Path, lists: dict[str, dict]) -> None:
     """Room for the data twice: the backup, and a second copy when it is put back beside what is
     there then."""
     size = 0
     for listed in lists.values():
-        for path in (*listed["databases"], *listed["files"], *listed["folders"]):
-            size += _size(Path(path))
+        size += sum(map(_size, _paths(listed)))
         for path in listed["databases"]:
             for side in SIDE_FILES:
                 with suppress(FileNotFoundError):       # they come and go while the app runs
                     size += os.lstat(path + side).st_size
     need = 2 * size + SPARE
-    free = shutil.disk_usage(updates).free
+    try:
+        free = shutil.disk_usage(updates).free
+    except OSError as exc:
+        raise PrepareError("space", f"{updates}: {_reason(exc)}") from exc
     if free < need:
         raise PrepareError("space", f"{need / MB:.0f} MB needed, {free / MB:.0f} MB free "
                                     f"({updates})")
@@ -493,12 +534,15 @@ def _download(release: Release, target: Path, urlopen: Callable | None) -> None:
 def _fetch(release: Release, urlopen: Callable | None) -> Iterator[bytes]:
     """The zip from GitHub in blocks, at most release.size bytes; PrepareError when that fails."""
     request = urllib.request.Request(release.zip_url, headers={"User-Agent": "drthimble"})
-    left = release.size
+    left, end = release.size, time.monotonic() + DOWNLOAD_LIMIT
     try:
         urlopen = urlopen or urllib.request.build_opener(HttpsOnly).open
         with urlopen(request, timeout=DOWNLOAD_TIMEOUT) as answer:
-            # One byte more than there should be is asked for, and never handed on.
-            while block := answer.read(min(_BLOCK, left + 1)):
+            # One byte more than there should be is asked for, and never handed on. read1 takes what
+            # is there: read would wait for a whole block, however slowly it comes.
+            while block := answer.read1(min(_BLOCK, left + 1)):
+                if time.monotonic() >= end:
+                    raise PrepareError("download", f"Not done after {DOWNLOAD_LIMIT:g} seconds")
                 left -= len(block)
                 if left < 0:
                     raise PrepareError("download", f"More than the {release.size} bytes that "
@@ -562,11 +606,16 @@ def _check_entries(entries: list[zipfile.ZipInfo], name: str) -> None:
 
 
 def _check_package(folder: Path, code: str) -> None:
-    """`folder` holds the installer of this system and one wheel of each app; else a PrepareError of
-    `code`."""
-    script = Path(installer_command(folder)[-1])
-    if not script.is_file():
-        raise PrepareError(code, f"{script.name} is missing in {folder}")
+    """`folder` holds all that the installer of this system needs: itself, of each app one wheel and
+    the versions of its dependencies, and the icons of the shortcut; else a PrepareError of `code`.
+    The installer would miss some of it only after it has changed something."""
+    icons = {"darwin": "icns", "win32": "ico"}.get(sys.platform)
+    names = [Path(installer_command(folder)[-1]).name,
+             *(f"{app}-constraints.txt" for app in TITLES),
+             *(f"{name}.{icons}" for name in ("drthimble", "drthimble-night") if icons)]
+    for name in names:
+        if not (folder / name).is_file():
+            raise PrepareError(code, f"{name} is missing in {folder}")
     for app, title in TITLES.items():
         wheels = list(folder.glob(f"drthimble_{app}-*-py3-none-any.whl"))
         if len(wheels) != 1:

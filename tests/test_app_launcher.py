@@ -1004,6 +1004,25 @@ def test_serve_removes_the_copies_of_the_ssot_an_earlier_app_left(tmp_path):
         assert not thread.is_alive() and outcome == [None]
 
 
+def test_serve_removes_a_download_cut_off_and_stops_the_update_at_its_end(tmp_path, monkeypatch):
+    _needs_the_extra()
+    from spine_app.update_prepare import Update
+    stopped = []
+    monkeypatch.setattr(Update, "stop", lambda self: stopped.append(self), raising=False)
+    inst = open_instance(None, home=tmp_path / "inst")
+    secret = load_or_create_secret(inst)
+    (inst.updates_dir / "new").mkdir(parents=True)
+    ready = queue.Queue()
+    thread, outcome = _in_thread(launcher.serve, inst, port=0, secret=secret,
+                                 on_ready=ready.put)
+    port = ready.get(timeout=5)
+    assert not (inst.updates_dir / "new").exists() and stopped == []
+    with _quitting(port, secret):
+        thread.join(timeout=5)
+        assert not thread.is_alive() and outcome == [None]
+    assert stopped
+
+
 def _thalamus_on(tmp_path):
     """An instance whose [app] switches Thalamus on, and its secret."""
     inst = open_instance(None, home=tmp_path / "inst")
