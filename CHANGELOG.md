@@ -4,7 +4,7 @@ What changed in each release of Spine. A release counts major.feature.bugfix on 
 from Thalamus's (see [Versions](https://github.com/drthimble/drthimble/blob/main/docs/versions.md)
 in Dr.Thimble's docs); each entry says which Thalamus it works with.
 
-## Unreleased
+## 2.3.0 (2027-01-01)
 
 Works with Thalamus 2.1.x. Colliculus needs this release of Spine.
 
