@@ -220,3 +220,78 @@ def test_a_path_that_may_not_be_looked_at_is_an_error(tmp_path, capsys, what):
         locked.chmod(0o700)
     out, err = capsys.readouterr()
     assert out == "" and err.startswith("spine-app: ")
+
+
+def side_wiki(inst, repo: str) -> None:
+    """A spine.toml with a side wiki at `repo` that holds the tag list and both kinds of prompt."""
+    for name in ("tags.txt", "prompt.md", "page.md"):
+        (inst.home / repo).mkdir(parents=True, exist_ok=True)
+        (inst.home / repo / name).write_text("x", encoding="utf-8")
+    inst.config_path.write_text(
+        CONFIG.replace('"tags.txt"', f'"{repo}/tags.txt"')
+        .replace('"prompt.md"', f'"{repo}/prompt.md"').replace('language = "xx"\n', "")
+        .replace('"wikis/team"', f'"{repo}"\npage_prompt = "{repo}/page.md"'), encoding="utf-8")
+
+
+def test_settings_in_a_side_wiki_that_is_not_saved_whole_are_listed(tmp_path):
+    inst = open_instance(None, home=tmp_path.resolve() / "inst")
+    side_wiki(inst, "knowledge/team")
+    assert set(backup_list(inst)["files"]) >= {
+        str(inst.home / "knowledge" / "team" / name)
+        for name in ("tags.txt", "prompt.md", "page.md")}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a symlink needs a privilege on Windows")
+def test_settings_in_a_side_wiki_linked_out_of_wikis_are_listed(tmp_path):
+    base = tmp_path.resolve()
+    inst = open_instance(None, home=base / "inst")
+    (base / "elsewhere").mkdir()
+    (inst.home / "wikis").mkdir()
+    (inst.home / "wikis" / "team").symlink_to(base / "elsewhere")
+    side_wiki(inst, "wikis/team")
+    assert set(backup_list(inst)["files"]) >= {
+        str(base / "elsewhere" / name) for name in ("tags.txt", "prompt.md", "page.md")}
+
+
+def test_settings_in_a_wiki_below_wikis_are_saved_with_its_folder(tmp_path):
+    inst = open_instance(None, home=tmp_path.resolve() / "inst")
+    side_wiki(inst, "wikis/team")
+    assert backup_list(inst)["files"] == [str(inst.config_path)]
+
+
+def test_a_layout_like_the_example_config_is_listed(tmp_path):
+    inst = open_instance(None, home=tmp_path.resolve() / "inst")
+    knowledge = inst.home / "knowledge"
+    (knowledge / "wiki").mkdir(parents=True)
+    for name in ("spine.db", "tags.txt", "enrich-prompt.md"):
+        (knowledge / name).write_text("x", encoding="utf-8")
+    inst.config_path.write_text(
+        'db = "knowledge/spine.db"\n' + AUTHOR_LINE
+        + '[enrich]\nbase_url = "http://127.0.0.1:9"\nmodel = "m"\n'
+          'tags = "knowledge/tags.txt"\nprompt = "knowledge/enrich-prompt.md"\n'
+          '[sinks.home]\nprovider = "wiki"\nrepo = "knowledge/wiki"\n', encoding="utf-8")
+    found = backup_list(inst)
+    assert found["databases"] == [str(knowledge / "spine.db")]
+    assert found["files"] == [str(p) for p in (inst.config_path, knowledge / "tags.txt",
+                                               knowledge / "enrich-prompt.md")]
+    assert str(knowledge / "wiki") in found["folders"]
+
+
+@pytest.mark.parametrize("path, make", [
+    ("spine.db", "folder"), ("tags.txt", "folder"), ("prompt.md", "folder"),
+    ("secrets", "file"), ("wikis", "file"), ("notes", "file"),
+])
+def test_a_path_of_the_wrong_kind_is_an_error(tmp_path, path, make):
+    inst = open_instance(None, home=tmp_path.resolve() / "inst")
+    fill(inst, CONFIG.replace('"wikis/home"', '"notes"') if path == "notes" else CONFIG)
+    target = inst.home / path
+    if target.is_dir():
+        shutil.rmtree(target)
+    else:
+        target.unlink(missing_ok=True)
+    if make == "folder":
+        target.mkdir()
+    else:
+        target.write_text("x", encoding="utf-8")
+    with pytest.raises(ListError, match=path):
+        backup_list(inst)
