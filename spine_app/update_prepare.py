@@ -36,8 +36,8 @@ from spine_app.instance import Instance, locate_instance
 from spine_app.names import COMMAND
 from spine_app.release_check import HttpsOnly, Release
 from spine_app.update_data import HELPERS, MANIFEST, SIDE_FILES, StepFailed
-from spine_app.update_helper import (BACKUP_NEW, NEW, STATE, TITLES, helper_runs,
-                                     installer_command)
+from spine_app.update_helper import (BACKUP_NEW, NEW, SAVING, STATE, TITLES, UNTOUCHED,
+                                     helper_runs, installer_command)
 
 MB = 1024 * 1024
 MAX_ZIP = 200 * MB
@@ -102,8 +102,7 @@ def read_result(updates: Path) -> Result | None:
     result = _read_state(updates)
     if result is None or result.status != "running":
         return result
-    untouched = result.step in ("quit", "backup")
-    return replace(result, status="aborted" if untouched else "interrupted")
+    return replace(result, status="aborted" if result.step in UNTOUCHED else "interrupted")
 
 
 def clear_result(updates: Path) -> None:
@@ -159,13 +158,12 @@ def _helper_at_work(updates: Path) -> bool:
 
 
 def saving(instance: Instance) -> bool:
-    """Whether the helper stops the apps or copies their data just now: a Spine started meanwhile
-    would write into what is copied. Only the user's own instance is ever updated."""
+    """Whether the helper stops the apps, copies their data or puts them back just now: a Spine
+    started meanwhile would write into them. Only the user's own instance is ever updated."""
     if not _is_default(instance):
         return False
     result = read_result(instance.updates_dir)
-    return (result is not None and result.status == "running"
-            and result.step in ("quit", "backup"))
+    return result is not None and result.status == "running" and result.step in SAVING
 
 
 # --- whether an update can be offered ---

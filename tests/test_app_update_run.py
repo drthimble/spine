@@ -293,7 +293,8 @@ def test_an_app_that_does_not_stop_keeps_the_restore_from_the_data(world):
 
 @pytest.mark.parametrize("state", [
     {"status": "failed", "step": "restore"}, {"status": "running", "step": "install"},
-    {"status": "running", "step": "check"}, {"status": "running", "step": "restore"}])
+    {"status": "running", "step": "check"}, {"status": "running", "step": "restore"},
+    {"status": "running", "step": "reinstall"}])
 def test_an_open_failure_keeps_its_backup(world, state):
     """backup-new/ is the only good copy then."""
     world.write_state(**state)
@@ -616,6 +617,56 @@ def test_a_restore_by_hand_that_changes_nothing_leaves_the_state(world, fault, s
         assert "restart the computer" in world.done.stdout
         assert world.spine_runs()
     assert "Nothing was changed" in world.done.stdout
+
+
+NOTE_STEPS = """
+    import json
+    def noting(name):
+        real = getattr(h, name)
+        def call(run, *args, **kw):
+            updates = getattr(run, "updates", None) or run.parent       # restore_data has a folder
+            state = json.loads((updates / "state.json").read_text(encoding="utf-8"))
+            with open(%r, "a", encoding="utf-8") as file:
+                print(name, state["status"], state["step"], file=file)
+            return real(run, *args, **kw)
+        setattr(h, name, call)
+    for name in ("_quit_apps", "restore_data", "_install"):
+        noting(name)
+"""
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_the_way_back_says_when_spine_may_start_again(world, by_hand):
+    """`restore` from before the apps are quit until the data are back, then `reinstall`: in that
+    the former installer starts Spine."""
+    if by_hand:
+        assert world.run() == 0, world.log()
+        command = world.state()["restore"]
+    else:
+        world.fault("one_app_keeps_the_old_build")
+        command = None
+    noted = world.root / "noted"
+    assert world.run(world.patched(NOTE_STEPS % str(noted), command)) == (0 if by_hand else 1)
+    assert world.state()["status"] == "restored", world.log()
+    assert noted.read_text(encoding="utf-8").splitlines()[-3:] == [
+        "_quit_apps running restore", "restore_data running restore", "_install running reinstall"]
+
+
+def test_spine_starts_also_when_the_step_that_lets_it_cannot_be_written(world):
+    """A full disk: state.json would go on saying `restore`, and Spine would refuse to start."""
+    before = world.snapshot()
+    world.fault("one_app_keeps_the_old_build", spoils_data=True)
+    assert world.run(world.patched("""
+        real = h.Run._replace
+        def replace(self, content):
+            if b'"running"' in content and b'"reinstall"' in content:
+                raise OSError(28, "No space left on device")
+            real(self, content)
+        h.Run._replace = replace
+    """)) == 1
+    assert "No space left" in world.log()
+    assert world.state()["status"] == "restored", world.log()
+    assert world.snapshot() == before and world.spine_runs()
 
 
 def test_a_failed_way_back_starts_spine_where_it_can(world):

@@ -13,7 +13,8 @@ State lies in the folder <world>:
 - `data/`: what the apps listed, which the new version changes with the fault spoils_data.
 
 The installer does what the real one does: it stops Spine and refuses one that cannot run, keeps
-itself in updates/installer and starts Spine.
+itself in updates/installer and starts Spine, which refuses to start while state.json says that the
+data are saved or put back.
 """
 import json
 import os
@@ -142,7 +143,17 @@ def install(world: Path, folder: Path) -> int:
     if folder != updates / "installer":
         shutil.rmtree(updates / "installer", ignore_errors=True)
         shutil.copytree(folder, updates / "installer")
+    if _data_in_use(updates / "state.json"):
+        print("spine-app: an update is saving the data or putting them back", file=sys.stderr)
+        return 2
     return run_spine(world)
+
+
+def _data_in_use(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    state = json.loads(path.read_text(encoding="utf-8"))
+    return state["status"] == "running" and state["step"] in ("quit", "backup", "restore")
 
 
 def run_spine(world: Path, *args: str) -> int:

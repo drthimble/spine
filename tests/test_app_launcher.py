@@ -428,24 +428,26 @@ def _updating(inst, step, status="running"):
         json.dumps({"status": status, "step": step}), encoding="utf-8")
 
 
-@pytest.mark.parametrize("step", ["quit", "backup"])
-def test_main_does_not_start_while_an_update_saves_the_data(tmp_path, monkeypatch, capsys, step):
+@pytest.mark.parametrize("step", ["quit", "backup", "restore"])
+def test_main_does_not_start_while_an_update_works_on_the_data(tmp_path, monkeypatch, capsys, step):
     monkeypatch.setattr("spine_app.instance.default_home", lambda: tmp_path / "home")
     monkeypatch.setattr(launcher, "serve", _must_not_serve)
     monkeypatch.setattr(launcher, "wait_for_turn", _must_not_serve)     # nor takes the lock
     monkeypatch.setattr(webbrowser, "open", _no_browser)
+    monkeypatch.setattr(launcher, "SAVING_WAIT", 0.0)
     inst = open_instance(None)
     _updating(inst, step)
     with _only_one(inst.updates_dir):
         assert launcher.main([]) == 2
-    message = ("an update of Dr.Thimble is saving the data; Spine opens again when it is done")
+    message = ("an update of Dr.Thimble is saving the data or putting them back; Spine opens again "
+               "when it is done")
     assert capsys.readouterr().err == f"spine-app: {message}\n"
     assert message in (inst.logs_dir / "app.log").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("status, step, runs, own", [
     ("running", "install", True, True), ("running", "check", True, True),
-    ("running", "restore", True, True), ("aborted", "backup", True, True),
+    ("running", "reinstall", True, True), ("aborted", "backup", True, True),
     ("running", "backup", False, True),     # the helper died
     ("running", "backup", True, False)])    # of an instance no update is about
 def test_main_starts_at_any_other_time_of_an_update(tmp_path, monkeypatch, status, step, runs, own):
@@ -459,6 +461,53 @@ def test_main_starts_at_any_other_time_of_an_update(tmp_path, monkeypatch, statu
     with _only_one(inst.updates_dir) if runs else nullcontext():
         assert launcher.main(["--no-browser", *(["--config", config] if config else [])]) == 0
     assert len(served) == 1
+
+
+@pytest.mark.parametrize("step", ["backup", "restore"])
+def test_main_waits_for_a_helper_that_starts_it_and_ends(tmp_path, monkeypatch, step):
+    """It starts Spine just before it ends, and state.json may still tell of the data: the helper
+    could not write it, or put back what a helper that died had left."""
+    _needs_the_extra()
+    monkeypatch.setattr("spine_app.instance.default_home", lambda: tmp_path / "home")
+    served = []
+    monkeypatch.setattr(launcher, "serve", lambda instance, **kwargs: served.append(instance))
+    inst = open_instance(None)
+    _updating(inst, step)
+    held, ends = threading.Event(), threading.Event()
+
+    def helper():
+        with _only_one(inst.updates_dir):
+            held.set()
+            ends.wait(10)
+
+    thread = threading.Thread(target=helper)
+    thread.start()
+    assert held.wait(10)
+    real, asked = launcher.saving, []
+
+    def saving(instance):
+        asked.append(real(instance))
+        ends.set()                              # only after the first answer
+        return asked[-1]
+
+    monkeypatch.setattr(launcher, "saving", saving)
+    try:
+        assert launcher.main(["--no-browser"]) == 0
+    finally:
+        ends.set()
+        thread.join()
+    assert asked[0] and not asked[-1] and len(served) == 1
+
+
+@pytest.mark.parametrize("option, code", [("--quit", 0), ("--url", 1), ("--backup-list", 0)])
+def test_the_other_commands_do_not_ask_whether_the_data_are_saved(tmp_path, monkeypatch, option,
+                                                                  code):
+    monkeypatch.setattr("spine_app.instance.default_home", lambda: tmp_path / "home")
+    inst = open_instance(None)
+    _updating(inst, "backup")
+    monkeypatch.setattr(launcher, "saving", _must_not_serve)
+    with _only_one(inst.updates_dir):
+        assert launcher.main([option]) == code
 
 
 def test_main_creates_the_secret_only_with_the_lock(tmp_path, monkeypatch):

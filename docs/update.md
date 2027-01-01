@@ -98,7 +98,7 @@ Updating by hand, with the installer of a downloaded zip, makes **no backup**.
 - Set only in your shell, `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR` or `XDG_BIN_HOME` are unknown to an
   app started from the shortcut. A proxy set only in macOS' network settings is unknown to uv,
   which needs `HTTPS_PROXY`. In both cases the update fails and the former version comes back.
-- While the data are being saved, Spine does not start.
+- While the data are being saved or put back, Spine does not start.
 - If you ended the process of the update yourself, the installer it started may still run. Wait
   for it to end before you run the restore command.
 - Installing and updating from Spine has not been run on Windows yet.

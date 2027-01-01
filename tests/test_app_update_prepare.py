@@ -748,7 +748,8 @@ def test_the_helper_understands_what_was_prepared(tmp_path, monkeypatch, fault):
 
 @pytest.mark.parametrize(("step", "status"), [
     ("quit", "aborted"), ("backup", "aborted"), ("install", "interrupted"),
-    ("check", "interrupted"), ("restore", "interrupted"), (None, "interrupted")])
+    ("check", "interrupted"), ("restore", "interrupted"), ("reinstall", "interrupted"),
+    (None, "interrupted")])
 def test_the_result_of_a_helper_that_died(world, step, status):
     world.write_state(status="running", step=step)
     with _only_one(world.updates):

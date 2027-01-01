@@ -21,6 +21,7 @@ import signal
 import socket
 import sys
 import threading
+import time
 import webbrowser
 from collections.abc import Callable
 from logging.handlers import RotatingFileHandler
@@ -43,6 +44,9 @@ LOG_BACKUPS = 3
 # STOP_GRACE before the kill); derived from it, so that the two cannot drift apart. A running
 # restore is waited for until it is done (Runner.shutdown): it takes seconds.
 QUIT_TIMEOUT = STOP_GRACE + 10.0
+# Seconds a start asks again whether an update works on the data, before it refuses: the helper
+# starts Spine just before it ends, and where it could not write state.json that still says so.
+SAVING_WAIT = 5.0
 
 log = logging.getLogger(__name__)
 
@@ -50,16 +54,17 @@ log = logging.getLogger(__name__)
 def main(argv: list[str] | None = None) -> int:
     """spine-app [--config PATH] [--no-browser | --quit | --url | --backup-list].
     Exit code 0 once the app has quit or after handing over to a running one; 2 when the instance
-    cannot be opened (the message on stderr names the path, never the secret), another start of
-    the instance holds its lock and does not answer within START_TIMEOUT, an update is saving the
-    data (update_prepare.saving), the app extra is missing, or the server cannot start (its
-    port was taken meanwhile, app.json cannot be written). Once the log is set up, a message of
-    exit code 2 goes there as well. A spine.toml the app cannot use (no UTF-8, no TOML, a bad
-    [app]) stops nothing: its error goes to stderr and the log, and the app starts with the
-    default settings and shows the error on its pages. The lock is held from before the secret is
-    created (on the first start; later ones read it) and the port is chosen until the server has
-    stopped and the app's Runner has shut down after it (a running job cancelled, its child
-    waited for): two starts at once make one server and one secret, the other hands over to it.
+    cannot be opened (the message on stderr names the path, never the secret), another start of the
+    instance holds its lock and does not answer within START_TIMEOUT, an update is saving the data
+    or putting them back (update_prepare.saving) and still is after SAVING_WAIT, the app extra is
+    missing, or the server cannot start (its port was taken meanwhile, app.json cannot be written).
+    Once the log is set up, a message of exit code 2 goes there as well. A spine.toml the app cannot
+    use (no UTF-8, no TOML, a bad [app]) stops nothing: its error goes to stderr and the log, and
+    the app starts with the default settings and shows the error on its pages. The lock is held from
+    before the secret is created (on the first start; later ones read it) and the port is chosen
+    until the server has stopped and the app's Runner has shut down after it (a running job
+    cancelled, its child waited for): two starts at once make one server and one secret, the other
+    hands over to it.
 
     With --quit it stops the app of the instance instead (running.stop_running) and creates nothing, not
     even the instance folder, its log or app.lock: exit code 0 when no app of the instance runs
@@ -109,10 +114,9 @@ def main(argv: list[str] | None = None) -> int:
     if settings.error is not None:
         print(f"spine-app: {settings.error}", file=sys.stderr)
         log.warning("%s", settings.error)
-    # Not in a later step: there the installer, or the way back, starts Spine itself.
-    if saving(instance):
-        return fail("spine-app: an update of Dr.Thimble is saving the data; Spine opens again when "
-                    "it is done", logged=True)
+    if _still_saving(instance):
+        return fail("spine-app: an update of Dr.Thimble is saving the data or putting them back; "
+                    "Spine opens again when it is done", logged=True)
 
     timeout = START_TIMEOUT                 # read now, so that a test can lower it
     try:
@@ -133,6 +137,16 @@ def main(argv: list[str] | None = None) -> int:
         except (InstanceError, OSError) as exc:
             return fail(f"spine-app: {exc}", logged=True)
         return _serve_locked(instance, secret, settings.port, browser=not args.no_browser)
+
+
+def _still_saving(instance: Instance) -> bool:
+    """update_prepare.saving, asked for up to SAVING_WAIT until it says no."""
+    end = time.monotonic() + SAVING_WAIT
+    while saving(instance):
+        if time.monotonic() >= end:
+            return True
+        time.sleep(0.1)
+    return False
 
 
 def print_backup_list(config: str | None) -> int:

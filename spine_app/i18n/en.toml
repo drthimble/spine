@@ -420,7 +420,7 @@ helper = "Spine stops now. Then your data are backed up and the new version is i
 [release.errors]
 download = "The new version could not be downloaded."
 checksum = "The checksum of the download could not be confirmed."
-zip = "The downloaded zip is not as it should be."
+zip = "The downloaded zip is damaged or incomplete."
 space = "There is not enough free disk space for the backup."
 builds = "The three apps are not all of the same version, or the installer for the way back is missing. Download the zip and run its installer yourself."
 list = "It could not be determined what has to be backed up."

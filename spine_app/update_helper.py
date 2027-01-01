@@ -78,6 +78,11 @@ NOT_STOPPED = 2         # what the apps' `--quit` ends with when one does not st
 
 NEW, BACKUP, BACKUP_NEW, BACKUP_OLD = "new", "backup", "backup-new", "backup-old"
 STATE = "state.json"
+# The steps of state.json in which nothing was changed yet, and those in which no Spine may start,
+# as it would write into data that are copied or put back (update_prepare.saving). In the others,
+# `install`, `check` and `reinstall`, an installer starts Spine itself.
+UNTOUCHED = ("quit", "backup")
+SAVING = (*UNTOUCHED, "restore")
 LOCK = "helper.lock"
 # In backup-new/ from the moment its update installs, or a restore from it touches the data, until
 # the way back is done: with it, that backup is the good one, whatever became of state.json. Without
@@ -161,7 +166,7 @@ def update(plan_path: Path) -> int:
 def _update(updates: Path, plan_path: Path) -> int:
     former = _read_state(updates)
     if former.get("status") == "failed" or (former.get("status") == "running"
-                                            and former.get("step") not in ("quit", "backup")):
+                                            and former.get("step") not in UNTOUCHED):
         # backup-new/ is the only good copy then, and a new backup would empty it.
         print("An earlier update did not end well. Bring the former version back first; "
               f"{updates / STATE} names the command.", file=sys.stderr)
@@ -257,8 +262,9 @@ def _bring_back(run: Run, folder: Path, builds: dict, error: str | None) -> int:
     marked = not spent or (folder / MARKER).is_file()
     if not by_hand:
         run.log(f"The update did not work: {error}")
-        run.step("restore", must=False, error=error, restore=command)
     try:
+        # Before the apps are quit: no Spine may come up again until the data are back.
+        run.step("restore", must=False, error=error, restore=command)
         if not _script(folder / "installer").is_file():
             raise StepFailed(f"The installer of the former version is missing: "
                              f"{_script(folder / 'installer')}")
@@ -267,8 +273,6 @@ def _bring_back(run: Run, folder: Path, builds: dict, error: str | None) -> int:
             # From here on the data may be half put back, and this is the only good copy.
             _mark(folder)
         run.log("Putting the data back.")
-        if by_hand:
-            run.step("restore", must=False, restore=command)
         former, changed = changed, True
         try:
             left = restore_data(folder)
@@ -282,6 +286,7 @@ def _bring_back(run: Run, folder: Path, builds: dict, error: str | None) -> int:
         if broken:
             # The installer refuses to replace a Spine that cannot answer, but not one that is gone.
             remove(Path(run.programs["spine"]))
+        _let_spine_start(run)
         _install(run, folder / "installer")
         _check(run, builds)
     except (Exception, KeyboardInterrupt) as exc:
@@ -305,6 +310,17 @@ def _bring_back(run: Run, folder: Path, builds: dict, error: str | None) -> int:
     if run.end("restored", error=error, restore=None if spent else command) and spent:
         run.discard(folder)
     return 0 if by_hand else 1
+
+
+def _let_spine_start(run: Run) -> None:
+    """The data are back, and the installer starts Spine, which refuses as long as state.json says
+    `restore`. Could the next step not be written (a full disk), the file goes: the marker in the
+    backup still tells the next update what it needs to know."""
+    if run.step("reinstall", must=False):
+        return
+    state = _read_state(run.updates)
+    if state.get("status") == "running" and state.get("step") in SAVING:
+        run.discard(run.updates / STATE)
 
 
 def _start_spine(run: Run) -> None:
@@ -536,10 +552,10 @@ class Run:
                 line = f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} {text}\n"
                 self._log.write(line.encode("utf-8", "replace"))
 
-    def step(self, step: str, *, must: bool = True, **fields: object) -> None:
-        """Say that `step` begins. Before the install it `must` be written down: a helper that died
-        in an install nobody knows of would pass for one that changed nothing."""
-        self._write({"status": "running", "step": step, **fields}, must=must)
+    def step(self, step: str, *, must: bool = True, **fields: object) -> bool:
+        """Say that `step` begins; whether that could be written. Before the install it `must` be: a
+        helper that died in an install nobody knows of would pass for one that changed nothing."""
+        return self._write({"status": "running", "step": step, **fields}, must=must)
 
     def end(self, status: str, **fields: object) -> bool:
         """Say how it ended; whether that could be written."""
