@@ -91,8 +91,8 @@ scheitert, und zeigt die Schritte auf einer Seite. Jeder Fehler hier bricht ab, 
 **Der Installer der alten Version liegt schon da:** Jeder Installer legt nach einer geglückten Installation
 seinen eigenen Ordner (Wheels, Versionslisten, Skripte, Icons, gut 2 MB) als `updates/installer/` in Spines
 Instanz ab, auch beim Start von Hand. Fehlt er, zeigt die Karte statt des Knopfs den Link zum Download.
-Er merkt sich dazu den Suchpfad, mit dem er lief: Eine App vom Shortcut findet ein uv von Homebrew sonst
-nicht, und der Installer lüde ein zweites (geprüft am 31.12.).
+Gestartet vom Shortcut aus findet er ein uv von Homebrew nicht über den PATH und lüde ein zweites. Er
+sucht deshalb auch in den Ordnern von Homebrew.
 
 **Gemischte Builds:** Tragen die drei Apps nicht alle den Build des abgelegten Installers, gibt es kein
 Update auf Knopfdruck. Das Zurücksetzen stellte sonst etwas anderes her als vorher.

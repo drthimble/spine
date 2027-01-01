@@ -25,7 +25,7 @@
 
 ## Was vorher getestet wurde (31.12., uv 0.14.0, macOS)
 
-- Eine App vom Shortcut hat nur den kurzen System-PATH. Ein uv von Homebrew findet `install.sh` darin nicht und lüde ein zweites. Darum `path.txt` (Task 4).
+- Eine App vom Shortcut hat nur den kurzen System-PATH. Ein uv von Homebrew findet `install.sh` darin nicht und lüde ein zweites. Darum sucht er auch in den Ordnern von Homebrew (Task 4).
 - Ein Fehler am Ende von `uv tool install --force` entfernt die alte App. Die alte Version ließ sich danach **ohne Netz** aus uvs Cache wieder installieren.
 - `sys._base_executable` liegt außerhalb der Umgebung und kann `sqlite3`.
 
@@ -51,7 +51,7 @@ Absolute Pfade, nur was es gibt. `build` ist `null` ohne Build. Fehler: rc 2, Gr
 
 | Pfad | Inhalt |
 |---|---|
-| `installer/` | Dateien des zuletzt installierten Zips, dazu `build.txt` und `path.txt` |
+| `installer/` | Dateien des zuletzt installierten Zips, dazu `build.txt` |
 | `new/` | geladenes Zip, entpackter Ordner, `plan.json`, `update_helper.py`; nach dem Ende gelöscht |
 | `backup-new/`, `backup/` | `manifest.json`, Kopien je App, `installer/`, `update_helper.py`, `RESTORE.txt` |
 | `state.json` | Stand und Ergebnis |
@@ -151,7 +151,8 @@ Stand am 31.12.: `develop` ist 0456962, gleich dem Server und sauber. Gearbeitet
 - Test: `tests/test_install_sh.py`, `tests/test_install_windows.py`, `tests/test_install_windows_run.py`
 
 **Interfaces:**
-- Produces: `<Spines Instanz>/updates/installer/` mit den drei Wheels, drei `*-constraints.txt`, `install.sh`, `install.ps1`, `install.cmd`, `README.txt`, vier Icons, soweit sie im Zip liegen; `build.txt` (Build, eine Zeile); `path.txt` (UTF-8 ohne BOM, eine Zeile: der Ordner von uv, dann `PATH`; der Ordner nur, wenn er in `PATH` fehlt).
+- Produces: `<Spines Instanz>/updates/installer/` mit den drei Wheels, drei `*-constraints.txt`, `install.sh`, `install.ps1`, `install.cmd`, `README.txt`, vier Icons, soweit sie im Zip liegen; `build.txt` (Build, eine Zeile).
+- Produces: `install.sh` findet ein uv auch in `/opt/homebrew/bin`, `/usr/local/bin` und `/home/linuxbrew/.linuxbrew/bin`, nach den Ordnern des offiziellen Installers. Die drei stehen in einer Variable am Anfang (`uv_more_folders`), die das Kit der Tests durch einen eigenen Ordner ersetzt: Sonst fände ein Test das echte uv dieses Rechners. Windows braucht das nicht: Dort haben Apps den PATH des Kontos.
 
 - [ ] **Step 1: Tests schreiben**
 
@@ -164,10 +165,8 @@ def kept(kit) -> Path:
 def test_an_install_keeps_its_own_files_for_the_way_back(kit):
     assert kit.run().returncode == 0
     names = {p.name for p in kept(kit).iterdir()}
-    assert {WHEEL, THALAMUS_WHEEL, COLLICULUS_WHEEL, *CONSTRAINTS, "install.sh", "build.txt",
-            "path.txt"} <= names
+    assert {WHEEL, THALAMUS_WHEEL, COLLICULUS_WHEEL, *CONSTRAINTS, "install.sh", "build.txt"} <= names
     assert (kept(kit) / "build.txt").read_text() == f"{BUILD}\n"
-    assert (kept(kit) / "path.txt").read_text() == f"{kit.stubs}:/usr/bin:/bin\n"
     assert stat.S_IMODE(kept(kit).parent.stat().st_mode) == 0o700
 
 
@@ -187,12 +186,12 @@ def test_the_kept_installer_can_be_run_itself(kit):
 Dazu:
 - `test_a_failed_install_keeps_the_former_installer`: uv scheitert, `installer/` ist unverändert.
 - `test_an_installer_that_cannot_be_kept_does_not_fail_the_install`: `updates` ist eine Datei: rc 0, eine Zeile mit dem Grund.
-- `test_uv_beside_the_path_goes_first_in_path_txt`: uv nur in `~/.local/bin`.
+- `test_a_uv_from_homebrew_is_found_without_path`: uv nur im Ordner aus `uv_more_folders`, nicht auf PATH: Es wird benutzt, `curl` nicht gerufen. Ein weiterer Test hält die drei echten Ordner fest.
 - `test_uninstall_removes_the_kept_installer_and_no_backup`: `installer/` weg, `updates/backup/` bleibt.
 - Windows: Textprüfungen wie die vorhandenen; der echte Lauf prüft Inhalt, `build.txt` und nach `-Uninstall` das Fehlen.
 
 - [ ] **Step 2: Laufen lassen.** Run: `uv run --with pytest pytest -q tests/test_install_sh.py`. Expected: FAIL.
-- [ ] **Step 3: Umsetzen.** `keep_installer` in `run_install` nach `make_bundle` und **vor** `start_app`; `Save-Installer` an derselben Stelle. Nach `installer.new` kopieren, dann tauschen. Nur die Dateien aus der Liste kopieren, nie den ganzen Ordner: Jemand kann das Zip in „Downloads“ entpackt haben. Läuft das Skript aus `installer/` selbst, nur `path.txt` neu schreiben.
+- [ ] **Step 3: Umsetzen.** `keep_installer` in `run_install` nach `make_bundle` und **vor** `start_app`; `Save-Installer` an derselben Stelle. Nach `installer.new` kopieren, dann tauschen. Nur die Dateien aus der Liste kopieren, nie den ganzen Ordner: Jemand kann das Zip in „Downloads“ entpackt haben. Läuft das Skript aus `installer/` selbst, nichts tun.
 - [ ] **Step 4: Alle Tests.** Run: `uv run --with pytest pytest -q && uvx ruff check`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(installer): keep the installer beside Spine's data for the way back`
 
@@ -206,7 +205,7 @@ Dazu:
 
 **Interfaces:**
 - Produces:
-  - `plan`: dict aus `plan.json` mit `version`, `from` (`{app: build}`), `to`, `updates` (Ordner), `installer` (neuer Ordner), `programs` (`{"spine": …, "thalamus": …, "colliculus": …}`), `path`, `lists` (`{app: --backup-list}`)
+  - `plan`: dict aus `plan.json` mit `version`, `from` (`{app: build}`), `to`, `updates` (Ordner), `installer` (neuer Ordner), `programs` (`{"spine": …, "thalamus": …, "colliculus": …}`), `lists` (`{app: --backup-list}`)
   - `back_up(plan: dict, folder: Path) -> None`
   - `restore_data(folder: Path) -> None`
   - `class StepFailed(Exception)`
@@ -331,7 +330,6 @@ def test_a_restore_that_fails_too_keeps_the_backup(world):
 ```
 
 Dazu:
-- `test_the_installer_runs_with_the_path_of_the_former_one`: Der Installer sieht `PATH` aus `path.txt`.
 - `test_the_state_is_touched_while_the_installer_runs`: `mtime` von `state.json` rückt vor.
 - `test_a_later_restore_from_backup`: `restore updates/backup` nach einem geglückten Update stellt Programme und Daten her und lässt `backup/` stehen.
 - `test_restore_txt_names_the_folder_it_lies_in`: nach dem Umbenennen in `backup/` stimmt der Pfad.
@@ -360,7 +358,7 @@ Dazu:
   - `can_update(instance: Instance, build: str, release: Release) -> bool`: Standardinstanz, `release.sha256` da, `installer/build.txt` gleich `build`, kein ungeklärter Fehlschlag. Ohne Aufruf eines Programms.
   - `read_result(updates: Path, now: float | None = None) -> Result | None`; `Result(status, step, error, restore, new, old, at)`, `status` wie oben oder `interrupted`; `clear_result(updates: Path)`
   - `class Update` mit `start(release)`, `step: str`, `error: PrepareError | None`; einer je App in `AppState`
-  - `class PrepareError(Exception)` mit `code`: `download`, `checksum`, `zip`, `space`, `builds`, `list`, `path`, `write`, dazu `detail`
+  - `class PrepareError(Exception)` mit `code`: `download`, `checksum`, `zip`, `space`, `builds`, `list`, `write`, dazu `detail`
 
 - [ ] **Step 1: Tests schreiben**
 
@@ -371,14 +369,13 @@ Ein nachgestelltes `urlopen` liefert das Zip; `spawn` ist ersetzt und schreibt n
 - `test_a_zip_that_leaves_its_folder_is_refused`, parametrisiert mit `../x`, `/x`, `C:\\x`, `DrThimble-x/../../y`, einem Link-Eintrag und einem zweiten Ordner auf oberster Ebene: `zip`, außerhalb liegt nichts.
 - `test_too_little_space_stops`: Bedarf ist das Doppelte der Sicherung plus 200 MB (Zurücklegen braucht beides nebeneinander).
 - `test_mixed_builds_stop`: Colliculus trägt einen anderen Build als der abgelegte Installer: `builds`, beide genannt.
-- `test_another_uv_folder_stops`: `uv tool dir --bin` mit dem PATH aus `path.txt` nennt nicht den Ordner, in dem Spines Programm liegt: `path`. Sonst installierte der Helfer an Spine vorbei.
 - `test_a_run_and_an_update_exclude_each_other`: Während eines Laufs `Busy`; während des Updates ist „Jetzt aktualisieren“ (Chats) abgelehnt.
 - `test_the_hold_ends_when_the_helper_gives_up`: Endet der Helfer, während Spine noch läuft, geht die Übersicht wieder normal.
 - `test_the_result_of_a_helper_that_died`: `running`, 31 Sekunden alt: `quit` → `aborted`, `install` → `interrupted`; 5 Sekunden alt → `running`.
 - `test_can_update`, parametrisiert über jede der vier Bedingungen.
 
 - [ ] **Step 2: Laufen lassen.** Expected: FAIL.
-- [ ] **Step 3: Umsetzen.** Reihenfolge: Listen und Builds, uv-Ordner, Platz, dann erst laden; so scheitert das Billige zuerst. In Blöcken laden, höchstens `release.size` Bytes, höchstens 200 MB. Jede `PrepareError` räumt `new/` weg.
+- [ ] **Step 3: Umsetzen.** Reihenfolge: Listen und Builds, Platz, dann erst laden; so scheitert das Billige zuerst. In Blöcken laden, höchstens `release.size` Bytes, höchstens 200 MB. Jede `PrepareError` räumt `new/` weg.
 - [ ] **Step 4: Laufen lassen.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat(update): download and check everything while Spine still runs`
 
@@ -435,7 +432,7 @@ Schritte und Vorbereitungsfehler bekommen je einen Satz im selben Ton unter `[re
 
 ### Task 9: Doku (alle vier Repos)
 
-- [ ] **Step 1: `drthimble`.** `docs/contract.md`: `--backup-list`, `updates/installer/` mit `build.txt` und `path.txt`, `SHA-256` aus GitHubs Antwort; der Satz „instance folders, which the installers name and never touch“ bekommt diese Ausnahme. `README.md`: **Update** (Knopf, Zurücksetzen, von Hand ohne Sicherung), **Network**, **Uninstall** (die Sicherung bleibt und enthält Schlüssel). `installer/README.txt`, `CHANGELOG.md`.
+- [ ] **Step 1: `drthimble`.** `docs/contract.md`: `--backup-list`, `updates/installer/` mit `build.txt`, `SHA-256` aus GitHubs Antwort; der Satz „instance folders, which the installers name and never touch“ bekommt diese Ausnahme. `README.md`: **Update** (Knopf, Zurücksetzen, von Hand ohne Sicherung), **Network**, **Uninstall** (die Sicherung bleibt und enthält Schlüssel). `installer/README.txt`, `CHANGELOG.md`.
 - [ ] **Step 2: `spine`.** Neue Seite `docs/update.md`: was gesichert wird und was nicht, wo es liegt, der Weg zurück, „hilft nicht gegen einen Plattendefekt“, Schlüsseldateien außerhalb der Instanz sind nicht dabei. Verweise aus `app.md`, `app-settings.md`, `app-daily-work.md`, `backup.md`, `install.md`, `architecture.md`; `CHANGELOG.md`.
 - [ ] **Step 3: Commits** `docs: updating with one click`
 
