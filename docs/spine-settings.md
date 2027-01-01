@@ -31,6 +31,6 @@ you like. A click on a picture shows it larger. The chats and the user are inven
 
 ![Banks: whole chats or summaries, by tag, automatic or approved by you](images/spine-settings/07.png)
 
-## 8. Backup, restore, and Thalamus for your AI clients
+## 8. Backup and restore, and the companion apps Thalamus and Colliculus
 
-![Backup, restore, and Thalamus for your AI clients](images/spine-settings/08.png)
+![Backup and restore, and the companion apps Thalamus and Colliculus](images/spine-settings/08.png)
