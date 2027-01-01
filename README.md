@@ -35,6 +35,10 @@ Too fast? [The same tour, step by step](docs/spine-tour.md).
   pages writes them through the same LLM when it syncs. In a wiki every page says in its `author`
   line whose it is (a person, a chat, a topic, an agent); Spine writes only its own files and
   never moves a page. Pages of people and agents join the topic pages through their tags.
+- **Share what you choose.** Your memory stays yours, and your team gets what you approve: a wiki
+  shared on a forge takes the summaries of the chats you release for it, each under its author's
+  name, and topic pages made from everyone's. A summary you correct at home is corrected there as
+  well ([a shared wiki](docs/wiki-sharing.md#a-shared-wiki)).
 - **Facts (beta).** Spine can compare the hard facts of your chats (a port, a path, a date) with
   the wiki pages you wrote and propose exact edits; it writes none without your yes. Off unless
   a wiki accepts facts ([facts](docs/facts.md)).
