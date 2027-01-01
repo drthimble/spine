@@ -1,0 +1,380 @@
+"""The helper that updates Dr.Thimble while Spine, Thalamus and Colliculus are stopped.
+
+Spine copies this one file beside the download and runs it with uv's own Python, so it imports
+nothing but the standard library, and nothing of Spine, which it replaces. A copy of it lies in
+each backup, for the way back later.
+
+A backup is complete once it has its manifest.json, which is written last. It saves what the apps
+listed (`--backup-list`) and nothing else, and a restore touches nothing else."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sqlite3
+import stat
+import time
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager, suppress
+from pathlib import Path
+
+MANIFEST = "manifest.json"
+HELPER = "update_helper.py"
+# Beside an SQLite file: its WAL, its shared memory and its rollback journal. SQLite would apply
+# those of another database to the one it finds beside them.
+SIDE_FILES = ("-wal", "-shm", "-journal")
+# What a restore appends to the name of what it replaces, until all of it is put back.
+ASIDE = ".update-aside"
+# Seconds to wait for a database another program still holds.
+BUSY_WAIT = 10.0
+# Seconds to try again while a file is still open, which keeps Windows from renaming it.
+RENAME_WAIT = 10.0 if os.name == "nt" else 0.0
+
+
+class StepFailed(Exception):
+    """A step of the update failed; the message tells the user why and names the file."""
+
+
+# --- the backup ---
+
+def back_up(plan: dict, folder: Path) -> None:
+    """Save the installer of the present version, this helper and all that the apps listed in
+    `folder`, which starts empty. Only reads the data. StepFailed when anything cannot be saved;
+    the half-made backup is removed then, as it may have filled the disk."""
+    updates = Path(plan["updates"])
+    installer = updates / "installer"
+    if not installer.is_dir():
+        raise StepFailed(f"The installer of the present version is missing: {installer}")
+    entries = _entries(plan["lists"])
+    for entry in entries:
+        for ours in (updates, folder):
+            _refuse_overlap(Path(entry["path"]), ours)
+    with _private_files():
+        try:
+            _remove_backup(folder)
+            folder.mkdir(parents=True)
+        except OSError as exc:
+            raise StepFailed(f"Could not empty the folder {folder}: {_reason(exc)}") from exc
+        try:
+            _fill(plan, folder, installer, entries)
+        except BaseException:
+            with suppress(OSError):
+                _remove_backup(folder)
+            raise
+
+
+def _entries(lists: dict) -> list[dict]:
+    """What to save, as the manifest keeps it: {"kind", "path", "copy"}, each path once. Folders
+    come first: a restore puts a database within a listed folder into the folder it has just put
+    back. Files and folders within a listed folder come with that folder."""
+    entries: list[dict] = []
+    saved: list[Path] = []
+    folders = [Path(path) for listed in lists.values() for path in listed["folders"]]
+    for kind, key in (("folder", "folders"), ("database", "databases"), ("file", "files")):
+        for app, listed in lists.items():
+            for path in map(Path, listed[key]):
+                if any(_same(path, other) for other in saved):
+                    continue
+                if kind != "database" and any(
+                        _within(path, other) and not _same(path, other) for other in folders):
+                    continue
+                saved.append(path)
+                entries.append({"kind": kind, "path": str(path),
+                                "copy": f"{app}/{len(entries) + 1}-{path.name}"})
+    return entries
+
+
+def _refuse_overlap(path: Path, ours: Path) -> None:
+    """A backup within a folder it saves would copy itself, and a restore would move it away."""
+    ours = ours.resolve()
+    if _within(ours, path) or _within(path, ours):
+        raise StepFailed(f"{path} cannot be saved or put back, as it overlaps {ours}, a folder "
+                         "of the updates")
+
+
+def _fill(plan: dict, folder: Path, installer: Path, entries: list[dict]) -> None:
+    _save(installer, folder / "installer")
+    _save(Path(__file__), folder / HELPER)
+    databases = [Path(entry["path"]) for entry in entries if entry["kind"] == "database"]
+    apart = [_beside(path, side) for path in databases for side in ("", *SIDE_FILES)]
+    for entry in entries:
+        source, target = Path(entry["path"]), folder / entry["copy"]
+        target.parent.mkdir(exist_ok=True)
+        if entry["kind"] == "database":
+            _save_database(source, target)
+        else:
+            _save(source, target, apart)
+    manifest = {key: plan[key] for key in ("version", "from", "programs", "updates")}
+    manifest["entries"] = entries
+    try:
+        _sync()
+        # Under another name first: a manifest that is there is whole.
+        temp = folder / f"{MANIFEST}.tmp"
+        with temp.open("w", encoding="utf-8") as file:
+            json.dump(manifest, file, indent=2)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temp, folder / MANIFEST)
+    except OSError as exc:
+        raise StepFailed(f"Could not write {folder / MANIFEST}: {_reason(exc)}") from exc
+
+
+def _save(source: Path, target: Path, apart: list[Path] | None = None) -> None:
+    try:
+        _copy(source, target, apart or [])
+    except OSError as exc:
+        raise StepFailed(f"Could not save {source}: {_reason(exc)}") from exc
+
+
+def _save_database(source: Path, target: Path) -> None:
+    """A copy by SQLite itself, which takes in what is still in the WAL, as one file without side
+    files, and checked."""
+    try:
+        # mode=rw: never makes a missing database, but may roll back what a killed app left in
+        # its journal, as the app's next start would.
+        with closing(sqlite3.connect(source.as_uri() + "?mode=rw", uri=True, timeout=BUSY_WAIT,
+                                     isolation_level=None)) as con, \
+                closing(sqlite3.connect(target)) as copy:
+            # Read first: Connection.backup would wait for a locked database without end.
+            con.execute("BEGIN")
+            con.execute("SELECT count(*) FROM sqlite_master").fetchone()
+            con.backup(copy)
+            copy.execute("PRAGMA journal_mode=DELETE")
+            (result,) = copy.execute("PRAGMA quick_check(1)").fetchone()
+        if result != "ok":
+            raise StepFailed(f"The database {source} is damaged: {result}")
+        shutil.copystat(source, target)
+    except OSError as exc:
+        raise StepFailed(f"Could not save the database {source}: {_reason(exc)}") from exc
+    except sqlite3.Error as exc:
+        raise StepFailed(f"Could not save the database {source}: {exc}") from exc
+
+
+def _remove_backup(folder: Path) -> None:
+    """The manifest goes first: what is left when this is cut off does not pass for a backup."""
+    (folder / MANIFEST).unlink(missing_ok=True)
+    _remove(folder)
+
+
+# --- the way back ---
+
+def restore_data(folder: Path) -> None:
+    """Put back what the backup in `folder` holds. What is there now is renamed first and removed
+    only once everything is back, so a failure (StepFailed) leaves it as it was. The backup stays
+    as it is: a restore that was cut off is simply run again."""
+    entries = _read_entries(folder)
+    done: list[tuple[Path, bool]] = []      # (place, whether something was there and is aside now)
+    made: list[Path] = []                   # folders that were gone
+    with _private_files():
+        for entry in entries:
+            for place in _places(entry):
+                _remove_leftover(_aside(place))
+        try:
+            for entry in entries:
+                _put_back(entry, folder, done, made)
+        except BaseException as exc:
+            stuck = _undo(done, made)
+            if stuck:
+                raise StepFailed(f"{_failure(exc)} These could not be undone, and what was there "
+                                 f"is kept beside them: {', '.join(stuck)}") from exc
+            if isinstance(exc, OSError):
+                raise StepFailed(_failure(exc)) from exc
+            raise
+        _sync()
+        for place, _ in done:
+            with suppress(OSError):         # the data are back; the next restore removes the rest
+                _remove(_aside(place))
+
+
+def _read_entries(folder: Path) -> list[dict]:
+    """The manifest's entries. StepFailed unless the backup is complete, each copy included."""
+    path = folder / MANIFEST
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8"))["entries"]
+        named = [(entry["kind"], Path(entry["path"]), folder / entry["copy"]) for entry in entries]
+    except OSError as exc:
+        raise StepFailed(f"The backup is not complete, {path} cannot be read: "
+                         f"{_reason(exc)}") from exc
+    except (ValueError, KeyError, TypeError) as exc:
+        raise StepFailed(f"The backup cannot be used, {path} is damaged") from exc
+    for _, target, copy in named:
+        if not copy.exists():
+            raise StepFailed(f"The backup is not complete, {copy} is missing")
+        _refuse_overlap(target, folder)
+    return entries
+
+
+def _places(entry: dict) -> list[Path]:
+    """The path of an entry; a database's side files go with it."""
+    path = Path(entry["path"])
+    if entry["kind"] != "database":
+        return [path]
+    return [path, *(_beside(path, side) for side in SIDE_FILES)]
+
+
+def _remove_leftover(aside: Path) -> None:
+    """What a restore that was cut off left: the backup counts, not that."""
+    try:
+        _remove(aside)
+    except OSError as exc:
+        raise StepFailed(f"Could not remove {aside}, left by an earlier attempt: "
+                         f"{_reason(exc)}") from exc
+
+
+def _put_back(entry: dict, folder: Path, done: list[tuple[Path, bool]], made: list[Path]) -> None:
+    for place in _places(entry):
+        there = os.path.lexists(place)
+        if there:
+            _retry(os.rename, place, _aside(place))
+        done.append((place, there))
+    path = Path(entry["path"])
+    missing = [parent for parent in path.parents if not os.path.lexists(parent)]
+    for parent in reversed(missing):
+        parent.mkdir()
+        made.append(parent)
+    _copy(folder / entry["copy"], path, [])
+
+
+def _undo(done: list[tuple[Path, bool]], made: list[Path]) -> list[str]:
+    """Take back what a failed restore did, the last first. Returns what could not be taken back:
+    the names under which it is kept."""
+    stuck = []
+    for place, was_there in reversed(done):
+        try:
+            _remove(place)
+            if was_there:
+                _retry(os.rename, _aside(place), place)
+        except OSError:
+            stuck.append(str(_aside(place) if was_there else place))
+    for parent in reversed(made):
+        with suppress(OSError):
+            parent.rmdir()
+    return stuck
+
+
+def _failure(exc: BaseException) -> str:
+    why = _reason(exc) if isinstance(exc, OSError) else repr(exc)
+    return f"Could not put the data back: {why}."
+
+
+# --- files ---
+
+def _copy(source: Path, target: Path, apart: list[Path]) -> None:
+    """Copy a file or a folder with its modes and times. Links within a folder stay links and are
+    never followed; `apart` and what holds no data (sockets, pipes) are left out of it."""
+    def left_out(folder: str, names: list[str]) -> set[str]:
+        out = set()
+        for name in names:
+            path = Path(folder, name)
+            if os.path.isjunction(path):        # copytree would copy what it points to
+                raise StepFailed(f"{path} is a junction, which cannot be saved")
+            mode = path.lstat().st_mode
+            if stat.S_ISSOCK(mode) or stat.S_ISFIFO(mode) or any(_same(path, x) for x in apart):
+                out.add(name)
+        return out
+
+    if source.is_dir():
+        shutil.copytree(source, target, symlinks=True, ignore=left_out)
+    else:
+        shutil.copy2(source, target)
+
+
+def _remove(path: Path) -> None:
+    """Remove a file, a link or a folder, if it is there; folders and files that may not be
+    written included."""
+    if path.is_dir(follow_symlinks=False) and not os.path.isjunction(path):
+        try:
+            shutil.rmtree(path)
+        except PermissionError:
+            _make_writable(path)
+            _retry(shutil.rmtree, path)
+    else:
+        _retry(_unlink, path)
+
+
+def _unlink(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except PermissionError:
+        if os.name != "nt" or path.is_symlink():
+            raise
+        path.chmod(stat.S_IWRITE)       # Windows deletes no read-only file
+        path.unlink(missing_ok=True)
+
+
+def _make_writable(folder: Path) -> None:
+    """What rmtree needs: folders that may be written, on Windows files too. Not elsewhere, where
+    a file may be a hard link to one that stays."""
+    folder.chmod(0o700)
+    for top, folders, files in os.walk(folder):
+        for name in folders + (files if os.name == "nt" else []):
+            path = Path(top, name)
+            if not path.is_symlink() and not os.path.isjunction(path):
+                path.chmod(0o700)
+
+
+def _retry(action: Callable[..., object], *args: Path) -> None:
+    """`action`, again for RENAME_WAIT seconds while a file is still open."""
+    end = time.monotonic() + RENAME_WAIT
+    while True:
+        try:
+            action(*args)
+            return
+        except PermissionError:
+            if time.monotonic() >= end:
+                raise
+        time.sleep(0.2)
+
+
+@contextmanager
+def _private_files() -> Iterator[None]:
+    """New files and folders are the user's alone until they get the mode of what they copy: keys
+    are among them."""
+    before = os.umask(0o077)
+    try:
+        yield
+    finally:
+        os.umask(before)
+
+
+def _sync() -> None:
+    """Have the system write all to the disk, so that after a power cut nothing counts as saved
+    that is not. (Windows has no such call for everything.)"""
+    if hasattr(os, "sync"):
+        os.sync()
+
+
+def _beside(path: Path, suffix: str) -> Path:
+    return path.with_name(path.name + suffix)
+
+
+def _aside(path: Path) -> Path:
+    return _beside(path, ASIDE)
+
+
+def _same(one: Path, other: Path) -> bool:
+    """Whether both name the same file, also where upper and lower case are one. (samefile alone
+    would take two hard links for one.)"""
+    if one == other:
+        return True
+    if str(one).casefold() != str(other).casefold():
+        return False
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        return False
+
+
+def _within(path: Path, folder: Path) -> bool:
+    """Whether `path` is `folder` or lies in it."""
+    return any(_same(each, folder) for each in (path, *path.parents))
+
+
+def _reason(exc: OSError) -> str:
+    """Why a file could not be used, with its name. copytree collects an error for each file; the
+    first one tells enough."""
+    if isinstance(exc, shutil.Error) and exc.args and isinstance(exc.args[0], list):
+        source, _, why = exc.args[0][0]
+        return f"{why} ({source})"
+    why = exc.strerror or str(exc)
+    return f"{why} ({exc.filename})" if exc.filename else why
